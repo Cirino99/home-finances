@@ -74,6 +74,38 @@ public protocol TransferRepository: Sendable {
     func observeItem(_ id: TransferID) -> AsyncThrowingStream<TransferListItem?, any Error>
 }
 
+/// Asset nei conti e i loro movimenti (§ 8.9).
+///
+/// Ogni scrittura di un movimento controlla, nella stessa transazione, che un acquisto non superi la liquidità
+/// del conto e che nessuna vendita superi la quantità posseduta in quel momento, anche dopo la modifica o
+/// l'eliminazione di un movimento passato (§ 6.2). Gli errori sono `AssetTradeError` e `AssetDraftError`.
+public protocol AssetRepository: Sendable {
+    /// Crea un asset nel conto e, se c'è, il suo primo movimento, nella stessa transazione: se il movimento
+    /// non è valido, l'asset non resta.
+    @discardableResult
+    func createAsset(_ draft: AssetDraft, in account: AccountID, firstTrade: AssetTradeDraft?) async throws -> Asset
+    func updateAsset(_ id: AssetID, with draft: AssetDraft) async throws
+    /// Prezzo per unità con 8 decimali, ≥ 0.
+    func updatePrice(_ id: AssetID, price: Int64, date: Day) async throws
+    func setArchived(_ id: AssetID, isArchived: Bool) async throws
+    /// Cancella l'asset, o lo archivia se ha movimenti.
+    func remove(_ id: AssetID) async throws -> RemovalOutcome
+
+    /// Dopo un acquisto o una vendita, il prezzo attuale diventa quello del movimento, se è più recente (§ 8.9).
+    @discardableResult
+    func createTrade(_ draft: AssetTradeDraft, for asset: AssetID) async throws -> AssetTrade
+    @discardableResult
+    func updateTrade(_ id: AssetTradeID, with draft: AssetTradeDraft) async throws -> AssetTrade
+    func deleteTrade(_ id: AssetTradeID) async throws
+
+    /// Asset di un conto nell'ordine scelto, con la posizione.
+    func observeHoldings(account: AccountID, includingArchived: Bool) -> AsyncThrowingStream<[AssetHolding], any Error>
+    func observeHolding(_ id: AssetID) -> AsyncThrowingStream<AssetHolding?, any Error>
+    /// Movimenti di un asset, dal più recente.
+    func observeTrades(asset: AssetID) -> AsyncThrowingStream<[AssetTradeListItem], any Error>
+    func observeTrade(_ id: AssetTradeID) -> AsyncThrowingStream<AssetTradeListItem?, any Error>
+}
+
 /// Letture che uniscono operazioni e trasferimenti: elenchi dei movimenti e saldi dei conti (§ 6.3).
 public protocol MovementRepository: Sendable {
     /// Ordinati per data, poi per creazione, poi per id: l'ordine resta stabile tra le pagine.

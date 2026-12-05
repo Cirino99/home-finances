@@ -13,7 +13,38 @@ public enum MinorUnits {
     public static let perUnit = 100
 
     public static func from(_ value: Decimal) throws -> Int64 {
-        var scaled = value * Decimal(perUnit)
+        try DecimalText.scaled(value, by: Int64(perUnit))
+    }
+
+    /// Unità minori più vicine a `value`, per i risultati dei calcoli: valore degli asset, costo di carico.
+    public static func rounding(_ value: Decimal) -> Int64 {
+        (try? from(DecimalText.rounded(value, scale: 2))) ?? (value < 0 ? .min : .max)
+    }
+
+    public static func decimal(_ minorUnits: Int64) -> Decimal {
+        Decimal(minorUnits) / Decimal(perUnit)
+    }
+}
+
+/// Numero scritto dall'utente, per importi, quantità e prezzi.
+enum DecimalText {
+    /// Cifre con al massimo `maxFractionDigits` decimali. Accetta sia `,` sia `.` come separatore, qualunque
+    /// sia la `Locale`, e non ammette separatori delle migliaia: "1.234" con 2 decimali non è valido invece
+    /// di diventare 1,23 o 1234.
+    static func value(from text: String, maxFractionDigits: Int) -> Decimal? {
+        let parts = text
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .split(separator: /[.,]/, omittingEmptySubsequences: false)
+        guard (1...2).contains(parts.count),
+              parts.allSatisfy({ !$0.isEmpty && $0.utf8.allSatisfy { (48...57).contains($0) } }),
+              parts.count == 1 || parts[1].count <= maxFractionDigits
+        else { return nil }
+        return Decimal(string: parts.joined(separator: "."), locale: Locale(identifier: "en_US_POSIX"))
+    }
+
+    /// Valore × `factor`, che deve risultare intero e stare in un `Int64`.
+    static func scaled(_ value: Decimal, by factor: Int64) throws -> Int64 {
+        var scaled = value * Decimal(factor)
         var rounded = Decimal()
         NSDecimalRound(&rounded, &scaled, 0, .plain)
         guard rounded == scaled else { throw MoneyError.tooManyDecimals }
@@ -21,8 +52,12 @@ public enum MinorUnits {
         return NSDecimalNumber(decimal: rounded).int64Value
     }
 
-    public static func decimal(_ minorUnits: Int64) -> Decimal {
-        Decimal(minorUnits) / Decimal(perUnit)
+    /// Arrotondato a `scale` decimali, a metà verso l'alto in valore assoluto (`.plain`).
+    static func rounded(_ value: Decimal, scale: Int) -> Decimal {
+        var value = value
+        var rounded = Decimal()
+        NSDecimalRound(&rounded, &value, scale, .plain)
+        return rounded
     }
 }
 
@@ -31,15 +66,7 @@ public enum AmountInput {
     /// Cifre con al massimo 2 decimali. Accetta sia `,` sia `.` come separatore, qualunque sia la `Locale`,
     /// e non ammette separatori delle migliaia: "1.234" non è valido invece di diventare 1,23 o 1234.
     public static func minorUnits(from text: String) -> Int64? {
-        let parts = text
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .split(separator: /[.,]/, omittingEmptySubsequences: false)
-        guard (1...2).contains(parts.count),
-              parts.allSatisfy({ !$0.isEmpty && $0.utf8.allSatisfy { (48...57).contains($0) } }),
-              parts.count == 1 || parts[1].count <= 2,
-              let value = Decimal(string: parts.joined(separator: "."), locale: Locale(identifier: "en_US_POSIX"))
-        else { return nil }
-        return try? MinorUnits.from(value)
+        DecimalText.value(from: text, maxFractionDigits: 2).flatMap { try? MinorUnits.from($0) }
     }
 
     /// Testo con cui precompilare il campo, con il separatore della `Locale`.

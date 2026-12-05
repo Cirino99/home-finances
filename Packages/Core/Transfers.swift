@@ -243,24 +243,66 @@ public struct AccountBalance: Identifiable, Equatable, Sendable {
     public let received: Int64
     /// Trasferimenti inviati.
     public let sent: Int64
+    /// Acquisti di asset: escono dalla liquidità.
+    public let bought: Int64
+    /// Vendite di asset: entrano nella liquidità.
+    public let sold: Int64
+    /// Valore degli asset del conto, archiviati compresi (§ 6.4).
+    public let assetsValue: Int64
+    /// Asset con quantità diversa da zero: il conto "ha asset" anche se valgono zero.
+    public let openAssetCount: Int
 
-    public init(account: Account, income: Int64 = 0, expense: Int64 = 0, received: Int64 = 0, sent: Int64 = 0) {
+    public init(
+        account: Account,
+        income: Int64 = 0,
+        expense: Int64 = 0,
+        received: Int64 = 0,
+        sent: Int64 = 0,
+        bought: Int64 = 0,
+        sold: Int64 = 0,
+        assetsValue: Int64 = 0,
+        openAssetCount: Int = 0
+    ) {
         self.account = account
         self.income = income
         self.expense = expense
         self.received = received
         self.sent = sent
+        self.bought = bought
+        self.sold = sold
+        self.assetsValue = assetsValue
+        self.openAssetCount = openAssetCount
     }
 
     public var id: AccountID { account.id }
 
-    /// Saldo iniziale + entrate − uscite + trasferimenti ricevuti − trasferimenti inviati.
+    /// Liquidità: saldo iniziale + entrate − uscite + trasferimenti ricevuti − trasferimenti inviati
+    /// − acquisti + vendite. I carichi di asset già posseduti non contano.
     public var balance: Int64 {
-        account.initialBalance + income - expense + received - sent
+        account.initialBalance + income - expense + received - sent - bought + sold
     }
 
-    /// Saldo totale: tutti i conti, archiviati compresi (§ 6.4).
+    public var hasAssets: Bool {
+        openAssetCount > 0
+    }
+
+    /// Liquidità + valore degli asset.
+    public var netWorth: Int64 {
+        balance + assetsValue
+    }
+
+    /// Saldo totale, cioè la liquidità di tutti i conti, archiviati compresi (§ 6.4).
     public static func total(of balances: [AccountBalance]) -> Int64 {
         balances.reduce(0) { $0 + $1.balance }
+    }
+
+    /// Valore degli asset di tutti i conti, archiviati compresi.
+    public static func totalAssets(of balances: [AccountBalance]) -> Int64 {
+        balances.reduce(0) { $0 + $1.assetsValue }
+    }
+
+    /// Patrimonio totale: liquidità + asset di tutti i conti, archiviati compresi (§ 6.4).
+    public static func totalNetWorth(of balances: [AccountBalance]) -> Int64 {
+        balances.reduce(0) { $0 + $1.netWorth }
     }
 }
