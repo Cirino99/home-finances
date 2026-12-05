@@ -4,8 +4,9 @@
 
 > Documento base per lo sviluppo. Raccoglie le decisioni prese su piattaforme, stack, sicurezza, modello dati, navigazione e schermate.
 > Le voci marcate **[DA CONFERMARE]** sono proposte non ancora approvate.
-> Versione 1.18 — 15 novembre 2026
+> Versione 1.19 — 5 dicembre 2026
 > **Modifiche:**
+> - 1.19 — asset nei conti (azioni, ETF, criptovalute, materie prime): acquisto, vendita, asset già posseduti, prezzo medio di carico e profitto/perdita con il prezzo inserito a mano. Nuove tabelle `asset` e `asset_trade` con la migrazione `v3` (§ 6.2), calcoli (§ 6.4), Conti e dettaglio asset (§ 7, § 8.7, § 8.9), Storico e Home (§ 8.2, § 8.3), export e CSV (§ 10). Piano e decisioni in [PIANO-ASSET.md](PIANO-ASSET.md).
 > - 1.18 — cifratura del database completata (§ 5.7): i § 5.1–5.5 descrivono ora il comportamento con la cifratura, il § 5.6 resta come storico. Licenze di terze parti nelle Impostazioni (§ 3, § 8.6). Con la cifratura, il PIN dimenticato con dati presenti permette di cancellarli e ricominciare (§ 5.2, § 5.7). Dati di un altro dispositivo: si ricomincia da zero e poi si importa un file (§ 5.7).
 > - 1.17 — decisa la cifratura del database con SQLCipher, ora in sviluppo (§ 5.7), tolta dagli sviluppi futuri (§ 13). Seconda dipendenza esterna (§ 3). Piano in [PIANO-CIFRATURA.md](PIANO-CIFRATURA.md).
 > - 1.16 — trasferimenti tra conti e tab Conti, tolti dagli sviluppi futuri (§ 13). Nuova tabella `transfer` con la migrazione `v2` (§ 6.2), saldi dei conti (§ 6.4), tab Conti (§ 7, § 8.7), editor e dettaglio del trasferimento (§ 8.8), Storico con trasferimenti e filtro per conto (§ 8.3), export e CSV (§ 10). Piano e decisioni in [PIANO-CONTI-TRASFERIMENTI.md](PIANO-CONTI-TRASFERIMENTI.md).
@@ -29,7 +30,7 @@
 
 ## 1. Obiettivo
 
-App nativa per la gestione delle finanze personali. Registra entrate, uscite e trasferimenti tra conti, mostra un riepilogo mensile, il saldo di ogni conto e uno storico consultabile per operazione, mese e anno.
+App nativa per la gestione delle finanze personali. Registra entrate, uscite, trasferimenti tra conti e investimenti (asset nei conti), mostra un riepilogo mensile, il saldo di ogni conto, il valore degli investimenti e uno storico consultabile per operazione, mese e anno.
 
 Principi guida:
 
@@ -237,12 +238,13 @@ Decisa il 14 novembre 2026, completata il 15 novembre 2026. Piano, motivazioni, 
 
 - **ID:** UUID come `TEXT` su ogni tabella, stabili anche in vista di una futura sincronizzazione.
 - **Importi:** `INTEGER` in **unità minori** (centesimi), sempre positivi. Il segno dipende dal `kind`. Nell'app si usa `Decimal`. **Mai `Double`.** La scala è fissa a 100 per ogni valuta, coerente con il limite di 2 decimali dell'editor: valute con 3 decimali non sono rappresentabili in v1.
+- **Quantità e prezzi degli asset:** `INTEGER` con **8 decimali** (scala 10^8), per le frazioni di criptovalute ed ETF e per i prezzi sotto il centesimo. Il controvalore di un acquisto o di una vendita è invece un importo, in centesimi.
 - **Valuta:** codice ISO 4217 (`EUR`). **In v1 una sola valuta per tutta l'app**, scelta al primo avvio (default dalla `Locale`) **[DA CONFERMARE]**. Lo schema salva comunque la valuta per non precludere il multi-valuta.
 - **Data dell'operazione:** **data di calendario** gregoriana `TEXT` `YYYY-MM-DD`, senza fuso orario, così un'operazione non cambia mese viaggiando. Resta gregoriana anche se il dispositivo usa un altro calendario.
 - **Timestamp tecnici** (`created_at`, `updated_at`): `TEXT` ISO 8601 in UTC.
-- **Cancellazioni:** fisiche in v1. Categorie e conti si **archiviano** invece di essere cancellati, se hanno operazioni collegate. Per i conti contano anche i trasferimenti.
+- **Cancellazioni:** fisiche in v1. Categorie e conti si **archiviano** invece di essere cancellati, se hanno operazioni collegate. Per i conti contano anche i trasferimenti e gli asset. Un asset con movimenti si archivia.
 
-### 6.2 Schema (migrazioni `v1` e `v2`)
+### 6.2 Schema (migrazioni `v1`, `v2` e `v3`)
 
 ```sql
 CREATE TABLE account (
@@ -314,11 +316,44 @@ CREATE TABLE transfer (
 CREATE INDEX idx_transfer_date ON transfer(date DESC, created_at DESC);
 CREATE INDEX idx_transfer_from ON transfer(from_account_id);
 CREATE INDEX idx_transfer_to   ON transfer(to_account_id);
+
+-- Migrazione v3: asset nei conti (PIANO-ASSET.md).
+CREATE TABLE asset (
+    id                  TEXT PRIMARY KEY NOT NULL,
+    account_id          TEXT NOT NULL REFERENCES account(id) ON DELETE RESTRICT,
+    name                TEXT NOT NULL,
+    symbol              TEXT,                         -- ticker, facoltativo
+    kind                TEXT NOT NULL CHECK (kind IN ('stock','etf','bond','crypto','commodity','other')),
+    currency            TEXT NOT NULL,                -- quella del conto
+    current_price       INTEGER CHECK (current_price >= 0), -- per unità, scala 10^8; NULL se mai inserito
+    current_price_date  TEXT,                         -- YYYY-MM-DD
+    is_archived         INTEGER NOT NULL DEFAULT 0,
+    sort_order          INTEGER NOT NULL DEFAULT 0,
+    created_at          TEXT NOT NULL,
+    updated_at          TEXT NOT NULL
+);
+
+CREATE TABLE asset_trade (
+    id          TEXT PRIMARY KEY NOT NULL,
+    asset_id    TEXT NOT NULL REFERENCES asset(id) ON DELETE RESTRICT,
+    kind        TEXT NOT NULL CHECK (kind IN ('buy','sell','opening')),
+    quantity    INTEGER NOT NULL CHECK (quantity > 0), -- scala 10^8
+    amount      INTEGER NOT NULL CHECK (amount > 0),   -- controvalore in unità minori
+    date        TEXT NOT NULL,                         -- YYYY-MM-DD
+    note        TEXT,
+    created_at  TEXT NOT NULL,
+    updated_at  TEXT NOT NULL
+);
+
+CREATE INDEX idx_asset_account     ON asset(account_id);
+CREATE INDEX idx_asset_trade_asset ON asset_trade(asset_id, date, created_at);
+CREATE INDEX idx_asset_trade_date  ON asset_trade(date DESC, created_at DESC);
 ```
 
 - `last_modified_at` e `last_modified_by` sono aggiornati dal repository nella **stessa transazione** di ogni scrittura, compresa quella su `transfer`.
 - Una migrazione rilasciata non si modifica mai: i cambiamenti arrivano con una migrazione nuova.
 - **Trasferimenti:** tabella propria invece di un tipo nuovo in `operation`, così non serve una categoria finta e gli aggregati di entrate e uscite non cambiano. La valuta è quella del conto di origine; il repository verifica che coincida con quella di destinazione.
+- **Asset:** un asset appartiene a un solo conto; lo stesso strumento su due conti sono due asset. `asset_trade` registra acquisti (`buy`), vendite (`sell`) e carichi di asset già posseduti (`opening`), che non toccano la liquidità. Il prezzo unitario di un movimento non si salva: è controvalore ÷ quantità. Il repository verifica, nella stessa transazione della scrittura, che un acquisto non superi la liquidità del conto e che nessuna vendita superi la quantità posseduta in quel momento, anche dopo la modifica o l'eliminazione di un movimento passato.
 
 - `PRAGMA foreign_keys = ON` all'apertura (GRDB lo attiva di default).
 - **Coerenza tipo/categoria:** `operation.kind` deve coincidere con `category.kind`. Lo verifica il repository, con un test dedicato.
@@ -338,16 +373,27 @@ CREATE INDEX idx_transfer_to   ON transfer(to_account_id);
 | Totali raggruppati per anno (`substr(date,1,4)`) | Storico › Anni |
 | Movimenti (operazioni e trasferimenti, `UNION ALL`) di un periodo, con ricerca e filtri | Storico › Operazioni, Home, dettaglio conto |
 | Saldo di ogni conto e saldo totale | Conti |
+| Liquidità, valore degli asset e patrimonio di ogni conto, e totali | Conti |
+| Posizione di ogni asset: quantità, costo di carico, realizzato | Dettaglio conto, dettaglio asset |
 
 Tutte esposte come `ValueObservation`: la UI si aggiorna da sola dopo ogni inserimento, modifica o eliminazione.
 
 ### 6.4 Regole di calcolo
 
-- **Entrate del mese** = somma `amount` con `kind = 'income'` nel mese.
-- **Uscite del mese** = somma `amount` con `kind = 'expense'` nel mese.
+- **Entrate del mese** = somma `amount` con `kind = 'income'` nel mese, più le **vendite** di asset.
+- **Uscite del mese** = somma `amount` con `kind = 'expense'` nel mese, più gli **acquisti** di asset.
+- Acquisti e vendite contano per l'intero controvalore: vendere un ETF da 10.000 € è un'entrata di 10.000 €, non solo del guadagno. I carichi di asset già posseduti non contano.
 - **Saldo del mese** = Entrate − Uscite. Positivo in colore neutro/verde, negativo in rosso. Il segno è sempre esplicito.
 - **I trasferimenti non contano** in entrate, uscite e saldo del mese, né nei grafici: spostare soldi tra i propri conti non è guadagnare né spendere.
-- **Saldo di un conto** = `initial_balance` + entrate − uscite + trasferimenti ricevuti − trasferimenti inviati. Contano tutti i movimenti, anche quelli con data futura.
+- **Saldo di un conto (liquidità)** = `initial_balance` + entrate − uscite + trasferimenti ricevuti − trasferimenti inviati − acquisti + vendite. Contano tutti i movimenti, anche quelli con data futura. I carichi di asset già posseduti non contano.
+- **Posizione di un asset**, con il **metodo del costo medio**, ripercorrendo i movimenti per data e creazione:
+  - acquisto o carico: quantità + q, costo di carico + controvalore;
+  - vendita: quantità − q, costo di carico − PMC × q, realizzato + controvalore − PMC × q; il prezzo medio di chi resta non cambia;
+  - a quantità zero il costo di carico si azzera.
+- **Prezzo medio di carico (PMC)** = costo di carico ÷ quantità.
+- **Valore di un asset** = quantità × prezzo attuale. Senza prezzo attuale vale il costo di carico, con l'indicazione "prezzo da inserire", e resta fuori dal profitto/perdita.
+- **Profitto o perdita non realizzati** = valore − costo di carico, anche in percentuale sul costo di carico.
+- **Patrimonio di un conto** = liquidità + valore degli asset. **Patrimonio totale** = somma su tutti i conti, archiviati compresi.
 - **Saldo totale** = somma dei saldi di tutti i conti, archiviati compresi.
 - **Mese corrente:** definito dal calendario e dal fuso orario correnti del dispositivo.
 - **Formattazione:** `Decimal.FormatStyle.Currency` con la `Locale` dell'utente.
@@ -378,14 +424,16 @@ App
      │    └── Anni → Mesi dell'anno → Operazioni del mese → Dettaglio
      │
      ├── Tab "Conti"           (SF Symbol: building.columns)
-     │    ├── Card: Saldo totale
-     │    ├── Conti attivi con saldo → Dettaglio conto
+     │    ├── Card: Patrimonio totale (liquidità e investimenti)
+     │    ├── Conti attivi con liquidità e asset → Dettaglio conto
+     │    │      ├── Asset → Dettaglio asset → Movimenti dell'asset
      │    │      ├── Ultime 5 movimentazioni → Dettaglio
-     │    │      └── "Vedi tutte nello Storico" → Storico filtrato sul conto
+     │    │      ├── "Vedi tutte nello Storico" → Storico filtrato sul conto
+     │    │      └── "+": Compra asset · Aggiungi asset posseduto
      │    ├── Conti archiviati con saldo diverso da zero
      │    └── Toolbar: Trasferisci · Gestisci conti
      │
-     └── Editor operazione / trasferimento (sheet modale, aperto da più punti)
+     └── Editor operazione / trasferimento / acquisto e vendita (sheet modale, aperto da più punti)
 ```
 
 L'ordine dei tab è Home · Storico · Conti.
@@ -466,13 +514,13 @@ Il database viene aperto e migrato all'avvio. Il passo della valuta compare finc
 **Contenuto, dall'alto verso il basso:**
 
 1. **Selettore del mese:** "‹ Ottobre 2026 ›". Le frecce cambiano mese, il tap sul titolo torna al mese corrente. Freccia "›" disabilitata oltre il mese corrente.
-2. **Card riepilogo:**
+2. **Card riepilogo** (con acquisti e vendite di asset, § 6.4):
    - Entrate (verde, `arrow.down.circle`);
    - Uscite (rosso, `arrow.up.circle`);
    - Saldo del mese (evidenziato).
 3. **Aggiunta rapida:** due pulsanti affiancati **[+ Entrata]** e **[+ Uscita]**, che aprono l'editor con il tipo già impostato.
 4. **Ultime operazioni:**
-   - le **3 più recenti in assoluto**, non filtrate per il mese selezionato, trasferimenti compresi;
+   - le **3 più recenti in assoluto**, non filtrate per il mese selezionato, trasferimenti e acquisti e vendite di asset compresi;
    - riga: icona categoria, nome categoria, nota troncata, data relativa ("Oggi", "Ieri", "12 ott"), importo con segno;
    - tap sulla riga → dettaglio operazione (push nel tab Home);
    - link "Vedi tutte" → tab Storico.
@@ -486,9 +534,10 @@ Il database viene aperto e migrato all'avvio. Il passo della valuta compare finc
 
 **Segmento Operazioni:**
 - elenco di tutte le operazioni e dei trasferimenti, raggruppati per giorno con intestazioni ("Oggi", "Ieri", "Lunedì 26 ottobre");
-- `.searchable`: ricerca su nota, nome della categoria e nome del conto (per un trasferimento, dei due conti);
-- menu filtri in toolbar: tipo (Tutte/Entrate/Uscite/Trasferimenti), categoria, conto;
-  - una categoria scelta esclude i trasferimenti, che non ne hanno;
+- `.searchable`: ricerca su nota, nome della categoria e nome del conto (per un trasferimento, dei due conti), nome e simbolo dell'asset;
+- menu filtri in toolbar: tipo (Tutte/Entrate/Uscite/Trasferimenti/Investimenti), categoria, conto;
+  - una categoria scelta esclude trasferimenti e investimenti, che non ne hanno;
+  - "Investimenti" mostra acquisti e vendite di asset; i carichi di asset già posseduti non sono movimenti di liquidità e compaiono solo nel dettaglio dell'asset;
   - il filtro per conto mostra i trasferimenti in cui il conto è origine o destinazione, con "−" se escono da quel conto e "+" se ci entrano. Senza filtro un trasferimento non ha segno;
   - il filtro per conto attivo compare anche come etichetta sopra l'elenco, chiudibile con una ×;
 - swipe a sinistra → **Elimina**, con conferma;
@@ -561,17 +610,18 @@ Il database viene aperto e migrato all'avvio. Il passo della valuta compare finc
 
 **Titolo:** "Conti", grande ma fisso nella barra su iOS (§ 9).
 
-- **Card del saldo totale**, con il segno esplicito.
-- **Elenco dei conti attivi**, nell'ordine scelto in Gestisci conti: nome e saldo. Tap → dettaglio del conto.
+- **Card del patrimonio totale**, con il segno esplicito, e sotto liquidità e investimenti. Senza asset resta il saldo totale di prima.
+- **Elenco dei conti attivi**, nell'ordine scelto in Gestisci conti: nome e liquidità; sotto, se il conto ha asset, il loro valore. Tap → dettaglio del conto.
 - **Conti archiviati** con saldo diverso da zero, in una sezione a parte comprimibile.
 - **Toolbar:** **Trasferisci** · **Gestisci conti** (la stessa schermata delle Impostazioni).
 - Con un solo conto attivo, "Trasferisci" apre l'avviso "Per trasferire servono almeno due conti", con il pulsante "Aggiungi un conto".
 
 **Dettaglio conto:**
-- saldo del conto, grande;
+- liquidità del conto, grande; sotto, se ci sono asset, il loro valore e il patrimonio;
+- **sezione Asset** (§ 8.9), con "Mostra chiusi" per gli asset a quantità zero;
 - **ultime 5 movimentazioni** del conto, con il segno relativo al conto anche per i trasferimenti → dettaglio;
 - **"Vedi tutte nello Storico"** → Storico › Operazioni filtrato sul conto;
-- toolbar: **Trasferisci**, con il conto già impostato come origine. Non c'è nel dettaglio di un conto archiviato, perché l'editor propone solo conti attivi.
+- toolbar: **Trasferisci**, con il conto già impostato come origine, e menu **"+"**: **Compra asset** · **Aggiungi asset posseduto**. Non ci sono nel dettaglio di un conto archiviato, perché gli editor propongono solo conti attivi.
 
 ### 8.8 Trasferimento
 
@@ -594,6 +644,41 @@ Il database viene aperto e migrato all'avvio. Il passo della valuta compare finc
 - In modifica, un conto archiviato già usato dal trasferimento resta selezionato e visibile.
 - Annulla, modifiche non salvate, ⏎ ed ⎋ e feedback aptico come nell'editor di operazione.
 
+### 8.9 Asset
+
+Calcoli nel § 6.4, motivazioni in [PIANO-ASSET.md](PIANO-ASSET.md). Tipi: Azioni, ETF, Obbligazioni, Criptovalute, Materie prime, Altro, ognuno con il suo simbolo.
+
+**Riga nel dettaglio del conto:** simbolo del tipo, nome e simbolo (`VWCE`), quantità, valore, profitto/perdita in valore e percentuale, verde o rosso con il segno. VoiceOver: "ETF, VWCE, 12 quote, 1.320 euro, in profitto del 6,4 %".
+
+**Dettaglio asset:**
+- valore, grande; profitto/perdita non realizzati in valore e percentuale; realizzati;
+- quantità, prezzo medio di carico, prezzo attuale con la data dell'ultimo aggiornamento, o "prezzo da inserire";
+- **Aggiorna prezzo**: prezzo per unità (fino a 8 decimali) e data, default oggi;
+- movimenti dell'asset, compresi i carichi di asset già posseduti → dettaglio del movimento con Modifica ed Elimina;
+- toolbar: **Compra** · **Vendi** · menu con **Modifica** (nome, simbolo, tipo) e **Archivia** o **Elimina**.
+
+**Riga di acquisto e vendita negli elenchi:** simbolo `chart.line.uptrend.xyaxis` sul colore `investment` del DesignSystem, titolo "Acquisto VWCE" / "Vendita BTC", sotto quantità e conto, importo con "−" per l'acquisto e "+" per la vendita.
+
+**Editor Compra / Vendi** (sheet, come § 8.5):
+
+| Campo | Controllo | Default | Validazione |
+|---|---|---|---|
+| Asset | `Picker` degli asset del conto, più "Nuovo asset…" in acquisto | L'asset da cui si è partiti | Obbligatorio |
+| Quantità | Campo numerico, fino a 8 decimali | Vuoto | > 0; in vendita non oltre il posseduto alla data |
+| Prezzo unitario | Campo numerico, fino a 8 decimali | Il prezzo attuale, se c'è | > 0 |
+| Totale | Quantità × prezzo, arrotondato al centesimo; correggibile con l'importo esatto del broker | — | > 0; in acquisto non oltre la liquidità del conto |
+| Data | `DatePicker` (solo data) | Oggi | Nessun limite |
+| Nota | `TextField` multilinea | Vuota | Facoltativa, massimo 200 caratteri |
+
+- Sotto il totale: liquidità disponibile (acquisto) o quantità posseduta (vendita). Oltre il limite non si salva.
+- Nessun campo per le commissioni: si includono nel totale.
+- Dopo il salvataggio, il prezzo attuale diventa quello del movimento, se è più recente dell'ultimo aggiornamento.
+- **Nuovo asset:** nome, simbolo facoltativo, tipo.
+
+**Aggiungi asset posseduto:** nuovo asset o asset del conto, quantità, prezzo medio di carico oppure costo totale, data (default oggi). "Non cambia la liquidità del conto."
+
+**Archiviazione:** un asset senza movimenti si elimina; con movimenti si archivia e non si può più comprare. Con quantità diversa da zero, archiviarlo chiede conferma: il suo valore resta nel patrimonio.
+
 ---
 
 ## 9. Linee guida UI trasversali
@@ -601,7 +686,7 @@ Il database viene aperto e migrato all'avvio. Il passo della valuta compare finc
 - **HIG:**
   - nelle sezioni principali (Home, Storico, Conti) titolo grande ma fisso nella barra (`.inlineLarge`), uguale ovunque: un titolo che si comprime, con selettore e ricerca fissati sotto, scattava nel rimbalzo in cima (§ 8.3);
   - SF Symbols per tutte le icone;
-  - colori semantici di sistema più tre token del DesignSystem: `income` (verde), `expense` (rosso) e `transfer` (blu/indaco), con varianti chiare e scure.
+  - colori semantici di sistema più quattro token del DesignSystem: `income` (verde), `expense` (rosso), `transfer` (blu/indaco) e `investment` (per acquisti e vendite di asset), con varianti chiare e scure.
 - **Accessibilità:**
   - Dynamic Type supportato fino alle dimensioni di accessibilità;
   - etichette VoiceOver sugli importi (es. "Uscita, 45 euro e 20, Spesa, oggi");
@@ -672,8 +757,9 @@ Con la cifratura (§ 5.7) il file controllato viene cifrato con la chiave del di
 1. Copia del file scelto in una cartella temporanea dell'app (con `startAccessingSecurityScopedResource` se serve). Se il file è protetto si chiede la password e lo si decifra; con una password errata si può riprovare.
 2. **Validazione** del file copiato, aperto in sola lettura:
    - è un database SQLite valido, `PRAGMA integrity_check` restituisce `ok` e `foreign_key_check` non trova errori;
-   - contiene le tabelle attese e `app_metadata`. Un file con la sola migrazione `v1` non ha `transfer` ed è accettato: la `v2` si esegue dopo l'import;
+   - contiene le tabelle attese e `app_metadata`. Un file con la sola migrazione `v1` non ha `transfer`, uno fino alla `v2` non ha `asset` e `asset_trade`: sono accettati, e le migrazioni mancanti si eseguono dopo l'import;
    - ogni trasferimento ha conti di origine e destinazione diversi;
+   - ogni movimento di asset ha tipo, quantità e importo validi, e nessuna vendita supera la quantità posseduta in quel momento;
    - il file non è attendibile: si rifiuta se contiene trigger o viste, che eseguirebbero codice del file, se le migrazioni applicate non sono una sequenza iniziale di quelle dell'app, se lo schema è diverso da quello che l'app crea con le stesse migrazioni, o se una riga non è leggibile;
    - versione dello schema:
      - **uguale o precedente** → accettato; le migrazioni si eseguono dopo l'import;
@@ -683,7 +769,7 @@ Con la cifratura (§ 5.7) il file controllato viene cifrato con la chiave del di
 | | Dati attuali (questo dispositivo) | File da importare |
 |---|---|---|
 | Ultima modifica | data/ora + dispositivo | data/ora + dispositivo |
-| Movimenti (operazioni + trasferimenti) | numero | numero |
+| Movimenti (operazioni, trasferimenti, acquisti e vendite di asset) | numero | numero |
 | Movimento più recente | data | data |
 
    - Se i dati attuali sono **più recenti** del file, compare un avviso in evidenza: "I dati su questo dispositivo sono più recenti del file. Importando perderai le modifiche successive al [data]."
@@ -707,6 +793,7 @@ Con la cifratura (§ 5.7) il file controllato viene cifrato con la chiave del di
 - Impostazioni › Dati › **Esporta CSV**, per l'uso in Excel o Numbers.
 - Campi: `data;tipo;importo;valuta;categoria;conto;nota`, separatore `;`, UTF-8 con BOM, importi con la virgola decimale.
 - Un trasferimento è una riga sola: `tipo` = "Trasferimento", `categoria` vuota, `conto` = "Conto A → Conto B".
+- Acquisti e vendite di asset: una riga per movimento, `tipo` = "Acquisto" / "Vendita", `categoria` vuota, nella nota l'asset e la quantità. I carichi di asset già posseduti non sono movimenti di liquidità e non ci sono.
 - Non è reimportabile: per spostare i dati tra dispositivi si usa il file `.homefinances`.
 - Un testo che inizia con `=`, `+`, `-` o `@` viene preceduto da `'`, perché Excel lo eseguirebbe come formula.
 
@@ -728,8 +815,10 @@ Con la cifratura (§ 5.7) il file controllato viene cifrato con la chiave del di
   - vincoli (importo > 0, coerenza tipo/categoria, `RESTRICT` sulle FK);
   - aggregati mensili e annuali, compresi i casi limite: fine mese, anni bisestili, mesi senza operazioni;
   - trasferimenti: vincoli (conti diversi, stessa valuta, `RESTRICT`), elenco dei movimenti con ordine, pagine, filtri e ricerca, saldi dei conti, totali del mese invariati;
-  - migrazione di un database `v1` con dati.
-- Feature (modelli `@Observable`): editor di operazione e di trasferimento, Home, Storico con i movimenti e i filtri, tab Conti.
+  - migrazione di un database `v1` con dati;
+  - asset: costo medio (acquisti a prezzi diversi, vendita parziale, vendita totale e nuovo acquisto, carico pregresso), realizzato e non realizzato, quantità e prezzi a 8 decimali, liquidità con acquisti e vendite ma senza carichi, aggregati del mese con gli investimenti, acquisto oltre la liquidità e vendita oltre il posseduto rifiutati anche modificando o eliminando un movimento passato;
+  - migrazione di un database `v2` con dati.
+- Feature (modelli `@Observable`): editor di operazione, di trasferimento, di acquisto e vendita e di asset posseduto, Home, Storico con i movimenti e i filtri, tab Conti con gli asset.
 - `Security`:
   - verifica del PIN corretto e di uno errato;
   - progressione dei tempi di attesa;
@@ -742,6 +831,7 @@ Con la cifratura (§ 5.7) il file controllato viene cifrato con la chiave del di
 - export → import: i dati importati sono identici (conteggi e checksum per tabella), incluso `app_metadata`;
 - import di un file con schema precedente → migrazioni eseguite correttamente, anche di un file `v1` senza trasferimenti;
 - export → import con trasferimenti: stessi conti e stessi saldi;
+- export → import con asset: stesse posizioni, stessi prezzi e stessa liquidità; import di un file `v2`;
 - import rifiutato in questi casi:
   - schema più recente;
   - file non SQLite;
@@ -749,6 +839,7 @@ Con la cifratura (§ 5.7) il file controllato viene cifrato con la chiave del di
   - `integrity_check` fallito;
   - migrazioni non in sequenza, o schema diverso da quello della stessa versione;
   - trasferimento da un conto a sé stesso;
+  - vendita di un asset oltre la quantità posseduta;
 - errore simulato durante la sostituzione → ripristino automatico della copia di sicurezza, senza perdita di dati;
 - rotazione delle copie di sicurezza (ne restano 3) e "Annulla ultimo import";
 - export eseguito mentre è in corso una scrittura → file consistente.
@@ -766,7 +857,11 @@ Con la cifratura (§ 5.7) il file controllato viene cifrato con la chiave del di
 - "Trasferisci" con un solo conto attivo → avviso e "Aggiungi un conto";
 - rimozione di un conto con saldo → avviso, "Trasferisci" e "Rimuovi comunque", anche dalla finestra delle Impostazioni su Mac;
 - su Mac e iPad un solo "Trasferisci" con un conto selezionato, e ⇧⌘N / ⌘3 da tastiera;
-- VoiceOver e dimensioni di accessibilità sulle righe dei trasferimenti e dei conti.
+- VoiceOver e dimensioni di accessibilità sulle righe dei trasferimenti e dei conti;
+- asset già posseduto su un conto → liquidità invariata → "Aggiorna prezzo" → profitto/perdita;
+- acquisto oltre la liquidità rifiutato; acquisto valido → liquidità ridotta, uscita nel mese, riga nello Storico e filtro "Investimenti";
+- vendita parziale → prezzo medio invariato, realizzato corretto, entrata nel mese;
+- VoiceOver e dimensioni di accessibilità sulle righe degli asset e nel loro dettaglio.
 
 **Prove manuali per piattaforma:** iPhone (compatto), iPad (regolare + Split View/Stage Manager), Mac (finestra ridimensionata al minimo).
 
@@ -800,6 +895,7 @@ Dopo la v1: **conti e trasferimenti**, in 8 step, descritti in [PIANO-CONTI-TRAS
 - Widget, App Intents / Siri, Apple Watch.
 - Import da CSV o estratti conto bancari.
 - Allegati (foto degli scontrini).
+- Asset: prezzi scaricati dalla rete, facoltativi, che però violerebbero il principio "nessun dato in rete" (§ 2); commissioni come campo a sé; dividendi e cedole collegati all'asset (oggi si registrano come entrate); asset in un'altra valuta; frazionamenti; metodi FIFO o per lotti; storico dei prezzi e grafici del portafoglio.
 
 ---
 
@@ -816,3 +912,4 @@ Dopo la v1: **conti e trasferimenti**, in 8 step, descritti in [PIANO-CONTI-TRAS
 | 7 | ~~Database incluso nel backup di sistema~~ | **Decisa:** a scelta dell'utente nelle Impostazioni, incluso di default |
 | 8 | ~~Trasferimenti tra conti e tab Conti~~ | **Decise** il 7 novembre 2026: le 10 scelte sono in [PIANO-CONTI-TRASFERIMENTI.md § 4](PIANO-CONTI-TRASFERIMENTI.md#4-decisioni) |
 | 9 | ~~Cifratura del database~~ | **Decisa** il 14 novembre 2026: SQLCipher, chiave protetta da PIN, Secure Enclave e biometria; le 7 scelte sono in [PIANO-CIFRATURA.md § 5](PIANO-CIFRATURA.md#5-decisioni) |
+| 10 | ~~Asset nei conti~~ | **Decisi** il 5 dicembre 2026: prezzo inserito a mano, acquisti e vendite nelle entrate e uscite, costo medio; le 14 scelte sono in [PIANO-ASSET.md § 4](PIANO-ASSET.md#4-decisioni) |
