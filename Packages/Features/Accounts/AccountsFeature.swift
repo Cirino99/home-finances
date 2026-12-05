@@ -34,7 +34,7 @@ public struct AccountsView: View {
                 switch route {
                 case .account: nil
                 case .asset: String(localized: "Asset")
-                case .operation, .transfer, .assetTrade: String(localized: "Dettaglio")
+                case .operation, .transfer, .assetTrade, .assetTransfer: String(localized: "Dettaglio")
                 }
             }
         ) { selection in
@@ -63,6 +63,10 @@ public struct AccountsView: View {
             }
         case .assetTrade(let id):
             AssetTradeDetailView(id: id, assets: repositories.assets) {
+                router.accountsPath.removeAll { $0 == route }
+            }
+        case .assetTransfer(let id):
+            AssetTransferDetailView(id: id, assets: repositories.assets) {
                 router.accountsPath.removeAll { $0 == route }
             }
         }

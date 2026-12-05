@@ -136,6 +136,16 @@ struct RootTabView: View {
             AssetEditorView(model: AssetEditorModel(assetID: id, assets: database.assets), onSaved: { savedCount += 1 })
         case .updatePrice(let id):
             AssetPriceView(model: AssetPriceModel(assetID: id, assets: database.assets), onSaved: { savedCount += 1 })
+        case .newAssetTransfer(let asset):
+            AssetTransferEditorView(
+                model: AssetTransferEditorModel(from: asset, assets: database.assets, movements: database.movements),
+                onSaved: { savedCount += 1 }
+            )
+        case .editAssetTransfer(let id):
+            AssetTransferEditorView(
+                model: AssetTransferEditorModel(transferID: id, assets: database.assets, movements: database.movements),
+                onSaved: { savedCount += 1 }
+            )
         case .new, .edit:
             OperationEditorView(
                 model: OperationEditorModel(

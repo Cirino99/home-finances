@@ -37,7 +37,7 @@ struct TransferEditorModelTests {
             model = TransferEditorModel(
                 transferID: id, transfers: database.transfers, movements: database.movements, now: today, calendar: calendar
             )
-        case .new, .edit, .newTrade, .editTrade, .editAsset, .updatePrice:
+        case .new, .edit, .newTrade, .editTrade, .editAsset, .updatePrice, .newAssetTransfer, .editAssetTransfer:
             Issue.record("Non è una richiesta di trasferimento")
             throw CancellationError()
         }

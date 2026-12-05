@@ -273,6 +273,31 @@ struct AccountsModelsTests {
         #expect(!model.canBuy)
     }
 
+    @Test func assetDetailListsTradesAndTransfersTogether() async throws {
+        let broker = try await addAccount("Broker", initialBalance: 100_000)
+        let wallet = try await addAccount("Wallet")
+        let asset = try await addAsset("ETF", to: broker, .buy, quantity: 10, amount: 10_000)
+        let transfer = try await database.assets.createTransfer(
+            AssetTransferDraft(quantity: 4 * AssetUnits.perUnit, date: try #require(Day(string: "2026-12-02"))),
+            from: asset.id,
+            to: .newAsset(in: wallet.id)
+        )
+
+        let model = AssetDetailModel(assetID: asset.id, assets: database.assets)
+        let tasks = [
+            Task { await model.observeHolding() },
+            Task { await model.observeTrades() },
+            Task { await model.observeTransfers() },
+        ]
+        defer { tasks.forEach { $0.cancel() } }
+        try await waitUntil { model.hasLoaded && model.entries.count == 2 }
+
+        let buy = try #require(model.trades.first)
+        #expect(model.entries.map(\.id) == [.transfer(transfer.id), .trade(buy.id)], "Dal più recente")
+        #expect(model.canTransfer)
+        #expect(model.holding?.position.quantity == 6 * AssetUnits.perUnit)
+    }
+
     @Test func routesForAssets() {
         let router = AppRouter()
         let account = AccountID()

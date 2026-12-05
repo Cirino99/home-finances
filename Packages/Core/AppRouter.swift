@@ -24,6 +24,9 @@ public enum EditorRequest: Hashable, Identifiable, Sendable {
     case editAsset(AssetID)
     /// "Aggiorna prezzo" (§ 8.9).
     case updatePrice(AssetID)
+    /// "Trasferisci" dal dettaglio di un asset: quote verso un altro conto (PIANO-ASSET § 5).
+    case newAssetTransfer(from: AssetID)
+    case editAssetTransfer(AssetTransferID)
 
     public var id: Self { self }
 
@@ -31,14 +34,14 @@ public enum EditorRequest: Hashable, Identifiable, Sendable {
     public var isTransfer: Bool {
         switch self {
         case .newTransfer, .editTransfer: true
-        case .new, .edit, .newTrade, .editTrade, .editAsset, .updatePrice: false
+        case .new, .edit, .newTrade, .editTrade, .editAsset, .updatePrice, .newAssetTransfer, .editAssetTransfer: false
         }
     }
 
     /// `true` per le richieste che riguardano gli asset.
     public var isAsset: Bool {
         switch self {
-        case .newTrade, .editTrade, .editAsset, .updatePrice: true
+        case .newTrade, .editTrade, .editAsset, .updatePrice, .newAssetTransfer, .editAssetTransfer: true
         case .new, .edit, .newTransfer, .editTransfer: false
         }
     }
@@ -73,6 +76,7 @@ public enum AccountsRoute: Hashable, Sendable {
     case transfer(TransferID)
     case asset(AssetID)
     case assetTrade(AssetTradeID)
+    case assetTransfer(AssetTransferID)
 }
 
 /// Azioni sui dati chieste dalle Impostazioni o dal menu del Mac (§ 10). Le esegue la radice dell'app:

@@ -6,6 +6,38 @@ import SwiftUI
 
 // MARK: Modello
 
+/// Una riga tra i movimenti di un asset: acquisto, vendita, asset già posseduto o trasferimento.
+enum AssetEntry: Identifiable, Equatable {
+    case trade(AssetTradeListItem)
+    case transfer(AssetTransferListItem)
+
+    enum ID: Hashable {
+        case trade(AssetTradeID)
+        case transfer(AssetTransferID)
+    }
+
+    var id: ID {
+        switch self {
+        case .trade(let item): .trade(item.id)
+        case .transfer(let item): .transfer(item.id)
+        }
+    }
+
+    var date: Day {
+        switch self {
+        case .trade(let item): item.trade.date
+        case .transfer(let item): item.transfer.date
+        }
+    }
+
+    var createdAt: Date {
+        switch self {
+        case .trade(let item): item.trade.createdAt
+        case .transfer(let item): item.transfer.createdAt
+        }
+    }
+}
+
 /// Un asset con la sua posizione e i suoi movimenti (§ 8.9). Si aggiorna da solo dopo ogni movimento.
 @MainActor
 @Observable
@@ -13,8 +45,22 @@ final class AssetDetailModel {
     let assetID: AssetID
     private(set) var holding: AssetHolding?
     private(set) var trades: [AssetTradeListItem] = []
+    private(set) var transfers: [AssetTransferListItem] = []
     private(set) var hasLoaded = false
     private(set) var loadFailed = false
+
+    /// Movimenti e trasferimenti insieme, dal più recente (PIANO-ASSET § 5.3).
+    var entries: [AssetEntry] {
+        (trades.map(AssetEntry.trade) + transfers.map(AssetEntry.transfer)).sorted { lhs, rhs in
+            if lhs.date != rhs.date { return lhs.date > rhs.date }
+            return lhs.createdAt > rhs.createdAt
+        }
+    }
+
+    /// Con quote possedute si possono spostare su un altro conto; l'editor dice se non ce n'è uno.
+    var canTransfer: Bool {
+        canSell
+    }
 
     private let assets: any AssetRepository
 
@@ -61,6 +107,16 @@ final class AssetDetailModel {
         do {
             for try await value in assets.observeTrades(asset: assetID) {
                 trades = value
+            }
+        } catch {
+            loadFailed = true
+        }
+    }
+
+    func observeTransfers() async {
+        do {
+            for try await value in assets.observeTransfers(asset: assetID) {
+                transfers = value
             }
         } catch {
             loadFailed = true
@@ -124,6 +180,7 @@ struct AssetDetailView: View {
         }
         .task { await model.observeHolding() }
         .task { await model.observeTrades() }
+        .task { await model.observeTransfers() }
     }
 
     @ToolbarContentBuilder
@@ -143,7 +200,7 @@ struct AssetDetailView: View {
                         }
                     }
                 }
-                if model.trades.isEmpty {
+                if model.entries.isEmpty {
                     Button("Elimina", systemImage: "trash", role: .destructive) { isConfirmingRemoval = true }
                 }
             }
@@ -158,6 +215,13 @@ struct AssetDetailView: View {
             }
             .confirmationDialog("Eliminare questo asset?", isPresented: $isConfirmingRemoval, titleVisibility: .visible) {
                 Button("Elimina", role: .destructive, action: remove)
+            }
+        }
+        if model.canTransfer {
+            ToolbarItem(placement: .primaryAction) {
+                Button("Trasferisci", systemImage: "arrow.left.arrow.right") {
+                    router.editor = .newAssetTransfer(from: model.assetID)
+                }
             }
         }
         if model.canSell {
@@ -245,9 +309,16 @@ struct AssetDetailView: View {
             }
 
             Section("Movimenti") {
-                ForEach(model.trades) { item in
-                    AccountsRouteRow(route: .assetTrade(item.id), isSelectable: false) {
-                        AssetTradeRow(item: item)
+                ForEach(model.entries) { entry in
+                    switch entry {
+                    case .trade(let item):
+                        AccountsRouteRow(route: .assetTrade(item.id), isSelectable: false) {
+                            AssetTradeRow(item: item)
+                        }
+                    case .transfer(let item):
+                        AccountsRouteRow(route: .assetTransfer(item.id), isSelectable: false) {
+                            AssetTransferRow(item: item, asset: model.assetID)
+                        }
                     }
                 }
             }
@@ -347,6 +418,33 @@ struct AssetHoldingRow: View {
             parts.append(String(localized: "prezzo da inserire"))
         }
         return parts.joined(separator: ", ")
+    }
+}
+
+/// Un trasferimento tra i movimenti di un asset, visto da quell'asset: "Trasferito a Wallet" se le quote
+/// escono, "Ricevuto da Broker" se entrano, con la quantità al posto dell'importo (PIANO-ASSET § 5.3).
+struct AssetTransferRow: View {
+    let item: AssetTransferListItem
+    let asset: AssetID
+
+    var body: some View {
+        let transfer = item.transfer
+        let isOutgoing = transfer.fromAssetID == asset
+        HStack(spacing: 12) {
+            TransferIcon()
+            VStack(alignment: .leading, spacing: 2) {
+                Text(isOutgoing ? "Trasferito a \(item.toAccountName)" : "Ricevuto da \(item.fromAccountName)")
+                Text(DayFormat.long(transfer.date))
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+            Text(verbatim: "\(isOutgoing ? "−" : "+")\(String(localized: "\(AssetUnitsFormat.quantity(transfer.quantity)) quote"))")
+                .monospacedDigit()
+                .foregroundStyle(Color.investment)
+        }
+        .padding(.vertical, 2)
+        .accessibilityElement(children: .combine)
     }
 }
 
