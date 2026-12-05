@@ -138,12 +138,32 @@ public struct AccountsCatalogView: View {
         let id: AccountID
     }
 
-    /// Conto da rimuovere che ha ancora un saldo, letto al momento della richiesta.
+    /// Conto da rimuovere che ha ancora liquidità o asset, letti al momento della richiesta.
     private struct PendingRemoval: Identifiable {
         let account: Account
         let balance: Int64
+        /// Valore degli asset posseduti; `nil` se il conto non ne ha (§ 8.9).
+        let assetsValue: Int64?
 
         var id: AccountID { account.id }
+
+        /// Con asset il conto si archivia: il repository non cancella un conto che ne ha (§ 6.1).
+        var title: LocalizedStringKey {
+            assetsValue == nil ? "Il conto ha ancora un saldo" : "Il conto ha ancora degli asset"
+        }
+
+        var message: String {
+            let currency = account.currency
+            let amount = MoneyFormat.string(minorUnits: balance, currency: currency)
+            guard let assetsValue else {
+                return String(localized: "Su questo conto restano \(amount). Prima di rimuoverlo puoi trasferirli su un altro conto.")
+            }
+            let assets = MoneyFormat.string(minorUnits: assetsValue, currency: currency)
+            if balance == 0 {
+                return String(localized: "Su questo conto ci sono asset per \(assets). Il conto verrà archiviato e il loro valore resta nel patrimonio.")
+            }
+            return String(localized: "Su questo conto restano \(amount) e asset per \(assets). Puoi trasferire la liquidità su un altro conto; il conto verrà archiviato e gli asset restano nel patrimonio.")
+        }
     }
 
     private let repository: any AccountRepository
@@ -194,20 +214,19 @@ public struct AccountsCatalogView: View {
                     }
                     // Sulla riga e non sull'elenco: su iOS 26 la conferma è un popover che punta a chi la apre.
                     .confirmationDialog(
-                        "Il conto ha ancora un saldo",
+                        pendingRemoval?.title ?? "Il conto ha ancora un saldo",
                         isPresented: isConfirmingRemoval(of: account),
                         titleVisibility: .visible,
                         presenting: pendingRemoval
                     ) { removal in
-                        if canTransfer(from: removal.account) {
+                        if removal.balance != 0, canTransfer(from: removal.account) {
                             Button("Trasferisci") { transferSource = TransferSource(id: removal.account.id) }
                         }
                         Button("Rimuovi comunque", role: .destructive) {
                             perform { _ = try await repository.remove(removal.account.id) }
                         }
                     } message: { removal in
-                        let amount = MoneyFormat.string(minorUnits: removal.balance, currency: removal.account.currency)
-                        Text("Su questo conto restano \(amount). Prima di rimuoverlo puoi trasferirli su un altro conto.")
+                        Text(removal.message)
                     }
                 }
                 .onMove { source, destination in
@@ -317,14 +336,17 @@ public struct AccountsCatalogView: View {
         .accessibilityElement(children: .combine)
     }
 
-    /// Con un saldo diverso da zero si avvisa prima e si propone di trasferirlo (§ 8.6). Il saldo si legge
-    /// adesso: quello osservato per le righe potrebbe non essere ancora arrivato, e senza saldo non si rimuove.
+    /// Con un saldo diverso da zero o con asset posseduti si avvisa prima e, per la liquidità, si propone
+    /// di trasferirla (§ 8.6, § 8.9). Il saldo si legge adesso: quello osservato per le righe potrebbe non
+    /// essere ancora arrivato.
     private func remove(_ account: Account) {
         perform {
             let current = try await movements.observeBalances().currentValue()
-            let balance = current.first { $0.account.id == account.id }?.balance ?? 0
-            if balance != 0 {
-                pendingRemoval = PendingRemoval(account: account, balance: balance)
+            let found = current.first { $0.account.id == account.id }
+            let balance = found?.balance ?? 0
+            let assetsValue = found.flatMap { $0.hasAssets ? $0.assetsValue : nil }
+            if balance != 0 || assetsValue != nil {
+                pendingRemoval = PendingRemoval(account: account, balance: balance, assetsValue: assetsValue)
             } else {
                 _ = try await repository.remove(account.id)
             }

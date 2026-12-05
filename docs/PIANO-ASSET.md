@@ -1,6 +1,7 @@
 # Piano di sviluppo — Asset nei conti
 
 > Funzionalità nuova. Le specifiche di riferimento sono in [SPECIFICHE.md](SPECIFICHE.md): i rimandi `§` puntano lì.
+> Versione 1.1 — 5 dicembre 2026: aggiunto il trasferimento di asset tra conti (§ 5), con tutte le decisioni confermate.
 > Versione 1.0 — 5 dicembre 2026: tutte le decisioni del § 4 sono confermate.
 
 ---
@@ -236,6 +237,18 @@ Ogni step si chiude con il codice che compila e i test che passano. Compilazione
 - Vendita parziale → PMC invariato, realizzato corretto, entrata nel mese.
 - iPhone, iPad e Mac per le nuove schermate; VoiceOver e Dynamic Type.
 
+### 3.3 Stato
+
+| Step | Commit | Note |
+|---|---|---|
+| 0 | `652991e` | |
+| 1 | `920f294` | Il nuovo caso di `MovementListItem` e il CSV passano allo step 5 (§ 3.1) |
+| 2 | `040a568` | Il valore degli asset nei saldi si calcola in Swift, non in SQL: serve il costo medio. Il test della corruzione del file ora danneggia tutto dopo l'intestazione |
+| 3 | `53943fd` | Gli editor si aprono dall'interfaccia dallo step 4. In modifica tipo e asset del movimento restano fissi |
+| 4 | `0a134f8` | Archivia, Ripristina ed Elimina dell'asset sono già qui, nel dettaglio dell'asset |
+| 5 | `9cb0512` | "Entrate" e "Uscite" dello Storico restano le sole operazioni: acquisti e vendite stanno sotto "Investimenti", pur contando nei totali del mese |
+| 6 | — | Avviso alla rimozione di un conto con asset: ne cita il valore e dice che il conto verrà archiviato. Validazione dell'import e test di export e import erano già nello step 2 |
+
 ---
 
 ## 4. Decisioni
@@ -256,3 +269,89 @@ Ogni step si chiude con il codice che compila e i test che passano. Compilazione
 | 12 | Carichi pregressi (§ 2.8) | Solo tra i movimenti dell'asset, fuori da Storico, statistiche e CSV | Confermata il 5 dicembre 2026 |
 | 13 | Asset senza prezzo attuale (§ 2.3) | Valgono il costo di carico, con "prezzo da inserire" | Confermata il 5 dicembre 2026 |
 | 14 | Dove si compra (§ 2.6) | Menu "+" nel dettaglio del conto e pulsanti nel dettaglio dell'asset | Confermata il 5 dicembre 2026 |
+
+---
+
+## 5. Estensione: trasferimento di asset tra conti
+
+Come per la liquidità (trasferimenti, § 8.8 delle specifiche), si possono spostare quote di un asset da un conto a un altro: per esempio da un exchange a un wallet, o da un broker a un altro.
+
+### 5.1 Regole
+
+- **Si sposta una quantità**, anche solo una parte di quella posseduta; di default tutta (decisione 15).
+- **Il prezzo medio di carico si conserva:** chi riceve prende la quota del costo di carico di ciò che arriva. Nessun profitto o perdita realizzati, nessun cambiamento della liquidità, nessun effetto sulle entrate e uscite del mese.
+- **Origine e destinazione sono asset di conti diversi**, con la stessa valuta. Nello stesso conto un trasferimento non avrebbe senso.
+- **Asset di destinazione:** uno del conto di destinazione, oppure uno nuovo creato nella stessa transazione, con nome, simbolo, tipo e prezzo attuale dell'origine. L'editor propone l'asset del conto con lo stesso simbolo, o lo stesso nome, se c'è.
+- **Quantità:** non oltre quella posseduta dall'origine alla data del trasferimento. Come per le vendite, si ricontrolla tutta la storia anche dopo una modifica o un'eliminazione: se la destinazione ha venduto quote arrivate con il trasferimento, toglierlo non è possibile.
+
+### 5.2 Modello dati
+
+Tabella nuova con la migrazione `v4` (decisione 17): la `v3` resta com'è.
+
+```sql
+CREATE TABLE asset_transfer (
+    id             TEXT PRIMARY KEY NOT NULL,
+    from_asset_id  TEXT NOT NULL REFERENCES asset(id) ON DELETE RESTRICT,
+    to_asset_id    TEXT NOT NULL REFERENCES asset(id) ON DELETE RESTRICT,
+    quantity       INTEGER NOT NULL CHECK (quantity > 0), -- scala 10^8
+    date           TEXT NOT NULL,                         -- YYYY-MM-DD
+    note           TEXT,
+    created_at     TEXT NOT NULL,
+    updated_at     TEXT NOT NULL,
+    CHECK (from_asset_id <> to_asset_id)
+);
+
+CREATE INDEX idx_asset_transfer_from ON asset_transfer(from_asset_id);
+CREATE INDEX idx_asset_transfer_to   ON asset_transfer(to_asset_id);
+CREATE INDEX idx_asset_transfer_date ON asset_transfer(date DESC, created_at DESC);
+```
+
+- **Il costo trasferito non si salva** (decisione 19): si ricava ripercorrendo i movimenti. Così una modifica a un acquisto precedente si riflette da sola sul prezzo medio della destinazione. Il ripercorso diventa unico per tutti gli asset collegati da trasferimenti, in ordine di data, creazione e id.
+- **Calcolo:** in uscita, quantità − q e costo − costo × q ÷ quantità, senza realizzato; in entrata, quantità + q e costo + quel costo.
+- Un asset con trasferimenti ha movimenti: si archivia invece di cancellarsi.
+
+### 5.3 Dove si vede
+
+- **Dettaglio dell'asset:** tra i movimenti, "Trasferito a Wallet" e "Ricevuto da Broker", con la quantità.
+- **Dettaglio dell'asset, toolbar:** nuovo pulsante "Trasferisci" accanto a Compra e Vendi, se l'asset è posseduto e ci sono altri conti attivi.
+- **Storico** (decisione 16): movimento sotto il filtro "Investimenti", titolo "Trasferimento VWCE", sotto "Broker → Wallet" e la quantità. Al posto dell'importo la quantità, senza segno, nel colore degli investimenti (decisione 22): non è denaro che entra o esce. Il filtro per conto lo mostra per entrambi i conti. Nessun effetto sui totali.
+- **Home:** tra le ultime operazioni, come gli altri movimenti.
+- **CSV** (decisione 21): una riga con tipo "Trasferimento asset", importo vuoto, conto "Broker → Wallet", nella nota l'asset e la quantità.
+- **Export e import:** la tabella è nel file `.homefinances`; un file `v3` resta importabile. La validazione controlla le righe e ripercorre tutti gli asset insieme.
+
+### 5.4 Editor
+
+| Campo | Controllo | Default | Validazione |
+|---|---|---|---|
+| Asset | Fisso: quello da cui si è partiti | — | Posseduto |
+| Quantità | Campo numerico, fino a 8 decimali | Tutta la quantità posseduta | > 0, non oltre il posseduto alla data |
+| A | `Picker` dei conti attivi, escluso quello dell'asset | Il primo | Obbligatorio |
+| Asset di destinazione | `Picker` degli asset del conto, più "Nuovo asset (copia)" | Lo stesso simbolo o nome, altrimenti nuovo | Obbligatorio |
+| Data | `DatePicker` | Oggi | Nessun limite |
+| Nota | `TextField` multilinea | Vuota | Facoltativa, 200 caratteri |
+
+Sotto la quantità: posseduti e prezzo medio che arriva a destinazione. In modifica, asset di origine e di destinazione restano fissi (decisione 20).
+
+### 5.5 Step
+
+Si inseriscono prima dello step 7 (rifinitura), che a quel punto copre anche i trasferimenti di asset.
+
+| Step | Contenuto | File principali | Uscita |
+|---|---|---|---|
+| **6a** | **Core e Persistence.** `AssetTransfer` e il suo draft; ripercorso unico degli asset in `Core` (`AssetPortfolio`), usato da posizioni, saldi e controlli. Migrazione `v4`, scritture nel repository degli asset con i controlli, asset di destinazione nuovo nella stessa transazione, letture per il dettaglio, inspector. Specifiche alla 1.20 | `Core/Assets.swift`, `Persistence/AppDatabase.swift`, `Persistence/AssetRepository.swift`, `DatabaseInspector.swift` + test | Trasferimenti salvati, prezzo medio conservato |
+| **6b** | **Editor e dettaglio.** Editor del trasferimento, dettaglio con Modifica ed Elimina, "Trasferisci" nel dettaglio dell'asset, righe nei movimenti dell'asset | `Features/OperationEditor/`, `Features/Accounts/AssetDetail.swift`, router + test | Si trasferisce dall'app |
+| **6c** | **Storico, Home e CSV.** Nuovo caso di `MovementListItem`, `UNION ALL`, righe, filtro e ricerca, CSV | `Core`, `Persistence/MovementRepository.swift`, `DesignSystem/MovementRow.swift`, Storico, Home + test | Trasferimenti visibili ovunque |
+
+### 5.6 Decisioni
+
+| # | Decisione | Scelta | Stato |
+|---|---|---|---|
+| 15 | Quantità trasferibile (§ 5.1) | Anche solo una parte; di default tutta | Confermata il 5 dicembre 2026 |
+| 16 | Trasferimenti nello Storico (§ 5.3) | Sì, sotto "Investimenti", senza effetto sui totali | Confermata il 5 dicembre 2026 |
+| 17 | Migrazione (§ 5.2) | Nuova `v4`; la `v3` non cambia | Confermata il 5 dicembre 2026 |
+| 18 | Asset di destinazione (§ 5.1) | Uno del conto, proposto per simbolo o nome, oppure uno nuovo copiato dall'origine | Confermata il 5 dicembre 2026 |
+| 19 | Costo trasferito (§ 5.2) | Calcolato ripercorrendo i movimenti, non salvato | Confermata il 5 dicembre 2026 |
+| 20 | Modifica di un trasferimento (§ 5.4) | Quantità, data e nota; asset di origine e destinazione fissi | Confermata il 5 dicembre 2026 |
+| 21 | CSV (§ 5.3) | Una riga, importo vuoto, conto "A → B" | Confermata il 5 dicembre 2026 |
+| 22 | Riga nello Storico (§ 5.3) | Quantità al posto dell'importo, senza segno | Confermata il 5 dicembre 2026 |
+| 23 | Conti dello stesso trasferimento (§ 5.1) | Sempre diversi, con la stessa valuta | Confermata il 5 dicembre 2026 |
