@@ -10,6 +10,7 @@ I dati restano sul dispositivo: nessun server, nessun account.
 - **Home:** entrate, uscite e saldo del mese, con le ultime operazioni e l'aggiunta rapida.
 - **Storico:** operazioni e trasferimenti per giorno, con ricerca e filtri, anche per conto; riepiloghi per mese e per anno con grafici.
 - **Conti:** saldo totale e saldo di ogni conto, ultime movimentazioni di un conto e trasferimenti da un conto all'altro, che non contano come entrate o uscite.
+- **Asset:** azioni, ETF, criptovalute, materie prime e altro dentro i conti. Acquisti entro la liquidità del conto e vendite, che contano come uscite ed entrate; asset già posseduti, che non toccano la liquidità; prezzo medio di carico e profitto o perdita, con il prezzo attuale inserito a mano; trasferimento di quote da un conto all'altro, con il loro prezzo medio. Il tab Conti mostra liquidità, investimenti e patrimonio.
 - **Blocco e cifratura:** PIN a 6 cifre, Face ID o Touch ID, blocco automatico; il database è cifrato con SQLCipher.
 - **Categorie e conti:** personalizzabili; le categorie con icona e colore.
 - **Export e import:** del database tra i tuoi dispositivi, con protezione opzionale tramite password, ed export in CSV.
@@ -28,6 +29,8 @@ I dati restano sul dispositivo: nessun server, nessun account.
 - **La chiave non lascia il dispositivo.** Un backup di sistema ripristinato su un altro dispositivo non si apre: per spostare i dati usa l'export.
 - **Se dimentichi il PIN, i dati non si possono recuperare.** Puoi solo cancellarli e ricominciare, poi importare un file esportato in precedenza. Lo stesso vale per la password di un file esportato.
 - Il CSV e gli export senza password sono leggibili da chiunque abbia il file.
+- I prezzi degli asset si inseriscono a mano: l'app non li scarica, perché nessun dato lascia il dispositivo. Profitti e perdite valgono quanto l'ultimo prezzo inserito.
+- Gli asset sono nella valuta del conto, senza commissioni a parte: si includono nel totale dell'acquisto.
 - Durante export e import esiste per poco tempo una copia in chiaro nella cartella temporanea dell'app, cancellata subito dopo.
 - Dopo l'aggiornamento da una versione senza cifratura, i dati vengono cifrati al primo sblocco con il PIN. Su memoria flash la cancellazione del vecchio file in chiaro non garantisce che i blocchi siano illeggibili: li proteggono comunque la Data Protection di iOS e FileVault su Mac.
 - Su un Mac senza Secure Enclave (Intel senza chip T2) la chiave del dispositivo è una chiave software nel Keychain: più debole contro chi ha accesso al Mac.

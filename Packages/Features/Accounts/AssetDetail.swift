@@ -426,35 +426,60 @@ struct AssetHoldingRow: View {
 struct AssetTransferRow: View {
     let item: AssetTransferListItem
     let asset: AssetID
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         let transfer = item.transfer
         let isOutgoing = transfer.fromAssetID == asset
-        HStack(spacing: 12) {
+        // Con le dimensioni di accessibilità il testo non sta su una riga: si impila (§ 9).
+        let isLarge = dynamicTypeSize.isAccessibilitySize
+        let layout = isLarge
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            : AnyLayout(HStackLayout(spacing: 12))
+        layout {
             TransferIcon()
             VStack(alignment: .leading, spacing: 2) {
-                Text(isOutgoing ? "Trasferito a \(item.toAccountName)" : "Ricevuto da \(item.fromAccountName)")
+                Text(verbatim: title(isOutgoing: isOutgoing))
                 Text(DayFormat.long(transfer.date))
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
-            Spacer()
-            Text(verbatim: "\(isOutgoing ? "−" : "+")\(String(localized: "\(AssetUnitsFormat.quantity(transfer.quantity)) quote"))")
+            if !isLarge {
+                Spacer()
+            }
+            Text(verbatim: "\(isOutgoing ? "−" : "+")\(quantityText)")
                 .monospacedDigit()
                 .foregroundStyle(Color.investment)
         }
         .padding(.vertical, 2)
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .ignore)
+        // Il segno "−" letto da solo non dice nulla: a voce la direzione è nel titolo.
+        .accessibilityLabel(Text(verbatim: "\(title(isOutgoing: isOutgoing)), \(quantityText), \(DayFormat.long(transfer.date))"))
+    }
+
+    private var quantityText: String {
+        String(localized: "\(AssetUnitsFormat.quantity(item.transfer.quantity)) quote")
+    }
+
+    private func title(isOutgoing: Bool) -> String {
+        isOutgoing
+            ? String(localized: "Trasferito a \(item.toAccountName)")
+            : String(localized: "Ricevuto da \(item.fromAccountName)")
     }
 }
 
 /// Un movimento tra quelli di un asset: tipo, data, quantità e importo con il segno della liquidità.
 struct AssetTradeRow: View {
     let item: AssetTradeListItem
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         let trade = item.trade
-        HStack(spacing: 12) {
+        let isLarge = dynamicTypeSize.isAccessibilitySize
+        let layout = isLarge
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            : AnyLayout(HStackLayout(spacing: 12))
+        layout {
             AssetTradeIcon()
             VStack(alignment: .leading, spacing: 2) {
                 Text(trade.kind.title)
@@ -462,7 +487,9 @@ struct AssetTradeRow: View {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
-            Spacer()
+            if !isLarge {
+                Spacer()
+            }
             Text(amountText)
                 .monospacedDigit()
                 .foregroundStyle(trade.kind == .opening ? Color.secondary : Color.investment)

@@ -2,6 +2,7 @@
 
 > Funzionalità nuova. Le specifiche di riferimento sono in [SPECIFICHE.md](SPECIFICHE.md): i rimandi `§` puntano lì.
 > Versione 1.1 — 5 dicembre 2026: aggiunto il trasferimento di asset tra conti (§ 5), con tutte le decisioni confermate.
+> Stato — 5 dicembre 2026: sviluppo completato, step 0–7 con 6a–6c (§ 3.3). Restano le prove manuali (§ 3.2, § 5.5.1).
 > Versione 1.0 — 5 dicembre 2026: tutte le decisioni del § 4 sono confermate.
 
 ---
@@ -250,7 +251,8 @@ Ogni step si chiude con il codice che compila e i test che passano. Compilazione
 | 6 | `4fa4a12` | Avviso alla rimozione di un conto con asset: ne cita il valore e dice che il conto verrà archiviato. Validazione dell'import e test di export e import erano già nello step 2 |
 | 6a | `71c0885` | Posizioni, saldi e controlli ripercorrono tutti gli asset insieme (`AssetPortfolio`) |
 | 6b | `af7b86a` | Nel dettaglio dell'asset movimenti e trasferimenti stanno nello stesso elenco |
-| 6c | (questo commit) | Nell'elenco dei movimenti il trasferimento usa le colonne dell'asset già presenti per l'origine e nuove colonne per la destinazione |
+| 6c | `2a80512` | Nell'elenco dei movimenti il trasferimento usa le colonne dell'asset già presenti per l'origine e nuove colonne per la destinazione |
+| 7 | — | Righe dei movimenti dell'asset impilate con le dimensioni di accessibilità; a voce il trasferimento dice la direzione invece del segno. README e prove manuali con asset e trasferimenti. Testi delle feature nel catalogo: come per i conti, Xcode non estrae quelli dei pacchetti (§ 9 delle specifiche) |
 
 ---
 
@@ -344,6 +346,15 @@ Si inseriscono prima dello step 7 (rifinitura), che a quel punto copre anche i t
 | **6a** | **Core e Persistence.** `AssetTransfer` e il suo draft; ripercorso unico degli asset in `Core` (`AssetPortfolio`), usato da posizioni, saldi e controlli. Migrazione `v4`, scritture nel repository degli asset con i controlli, asset di destinazione nuovo nella stessa transazione, letture per il dettaglio, inspector. Specifiche alla 1.20 | `Core/Assets.swift`, `Persistence/AppDatabase.swift`, `Persistence/AssetRepository.swift`, `DatabaseInspector.swift` + test | Trasferimenti salvati, prezzo medio conservato |
 | **6b** | **Editor e dettaglio.** Editor del trasferimento, dettaglio con Modifica ed Elimina, "Trasferisci" nel dettaglio dell'asset, righe nei movimenti dell'asset | `Features/OperationEditor/`, `Features/Accounts/AssetDetail.swift`, router + test | Si trasferisce dall'app |
 | **6c** | **Storico, Home e CSV.** Nuovo caso di `MovementListItem`, `UNION ALL`, righe, filtro e ricerca, CSV | `Core`, `Persistence/MovementRepository.swift`, `DesignSystem/MovementRow.swift`, Storico, Home + test | Trasferimenti visibili ovunque |
+
+### 5.5.1 Prove manuali
+
+- Trasferimento di una parte delle quote verso un conto senza quell'asset: "Nuovo asset (copia)", stesso prezzo medio nei due conti, liquidità invariata.
+- Trasferimento verso un conto che ha già lo stesso asset: proposto per simbolo, prezzo medio mescolato.
+- Correzione dell'acquisto originale: il prezzo medio della destinazione segue.
+- Vendita di quote ricevute, poi tentativo di eliminare il trasferimento: rifiutato con la spiegazione.
+- Storico: il trasferimento compare con il filtro "Investimenti" e con il filtro su ciascuno dei due conti, senza importo; i totali del mese non cambiano.
+- Senza un altro conto con la stessa valuta: l'editor lo spiega.
 
 ### 5.6 Decisioni
 

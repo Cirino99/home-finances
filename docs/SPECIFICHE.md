@@ -884,6 +884,8 @@ Con la cifratura (§ 5.7) il file controllato viene cifrato con la chiave del di
 - asset già posseduto su un conto → liquidità invariata → "Aggiorna prezzo" → profitto/perdita;
 - acquisto oltre la liquidità rifiutato; acquisto valido → liquidità ridotta, uscita nel mese, riga nello Storico e filtro "Investimenti";
 - vendita parziale → prezzo medio invariato, realizzato corretto, entrata nel mese;
+- trasferimento di parte delle quote su un altro conto, con "Nuovo asset (copia)" → stesso prezzo medio nei due conti, liquidità e totali del mese invariati → presente nello Storico per entrambi i conti, senza importo;
+- eliminazione di un trasferimento le cui quote sono già state vendute → rifiutata con la spiegazione;
 - VoiceOver e dimensioni di accessibilità sulle righe degli asset e nel loro dettaglio.
 
 **Prove manuali per piattaforma:** iPhone (compatto), iPad (regolare + Split View/Stage Manager), Mac (finestra ridimensionata al minimo).
