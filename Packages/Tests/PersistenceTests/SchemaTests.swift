@@ -91,7 +91,7 @@ struct SchemaTests {
                 #expect(indexes.contains(index), "Manca l'indice \(index)")
             }
         }
-        #expect(AppDatabase.migrator.migrations == ["v1", "v2", "v3"])
+        #expect(AppDatabase.migrator.migrations == ["v1", "v2", "v3", "v4"])
     }
 
     @Test func migrationCreatesAssetTables() throws {
@@ -183,7 +183,7 @@ struct SchemaTests {
         let applied = try await database.writer.read { db in
             try String.fetchAll(db, sql: "SELECT identifier FROM grdb_migrations ORDER BY identifier")
         }
-        #expect(applied == ["v1", "v2", "v3"])
+        #expect(applied == ["v1", "v2", "v3", "v4"])
         #expect(try await database.operations.allItems().count == 2)
         #expect(try await database.movements.allMovements().count == 2)
 

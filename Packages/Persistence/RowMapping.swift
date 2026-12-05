@@ -204,6 +204,34 @@ extension AssetTrade {
     }
 }
 
+extension AssetTransfer {
+    init(row: Row) throws {
+        self.init(
+            id: try row.entityID("id"),
+            fromAssetID: try row.entityID("from_asset_id"),
+            toAssetID: try row.entityID("to_asset_id"),
+            quantity: row["quantity"],
+            date: try row.day("date"),
+            note: row["note"],
+            createdAt: try row.timestamp("created_at"),
+            updatedAt: try row.timestamp("updated_at")
+        )
+    }
+}
+
+extension AssetTransferListItem {
+    /// I due asset hanno le colonne con i prefissi `fs_` e `ts_` (`GRDBAssetRepository.transferItemSelect`).
+    init(row: Row) throws {
+        self.init(
+            transfer: try AssetTransfer(row: row),
+            fromAsset: try Asset(row: row, prefix: "fs_"),
+            toAsset: try Asset(row: row, prefix: "ts_"),
+            fromAccountName: row["from_account_name"],
+            toAccountName: row["to_account_name"]
+        )
+    }
+}
+
 extension AssetTradeListItem {
     init(row: Row) throws {
         self.init(

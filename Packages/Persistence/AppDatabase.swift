@@ -354,6 +354,28 @@ public final class AppDatabase: Sendable {
                 CREATE INDEX idx_asset_trade_date  ON asset_trade(date DESC, created_at DESC);
                 """)
         }
+
+        // Trasferimenti di asset tra conti (PIANO-ASSET § 5). Il costo che si sposta non si salva:
+        // si ricava ripercorrendo i movimenti.
+        migrator.registerMigration("v4") { db in
+            try db.execute(sql: """
+                CREATE TABLE asset_transfer (
+                    id             TEXT PRIMARY KEY NOT NULL,
+                    from_asset_id  TEXT NOT NULL REFERENCES asset(id) ON DELETE RESTRICT,
+                    to_asset_id    TEXT NOT NULL REFERENCES asset(id) ON DELETE RESTRICT,
+                    quantity       INTEGER NOT NULL CHECK (quantity > 0),
+                    date           TEXT NOT NULL,
+                    note           TEXT,
+                    created_at     TEXT NOT NULL,
+                    updated_at     TEXT NOT NULL,
+                    CHECK (from_asset_id <> to_asset_id)
+                );
+
+                CREATE INDEX idx_asset_transfer_from ON asset_transfer(from_asset_id);
+                CREATE INDEX idx_asset_transfer_to   ON asset_transfer(to_asset_id);
+                CREATE INDEX idx_asset_transfer_date ON asset_transfer(date DESC, created_at DESC);
+                """)
+        }
         return migrator
     }
 }

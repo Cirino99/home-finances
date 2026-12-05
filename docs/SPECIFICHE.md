@@ -4,8 +4,9 @@
 
 > Documento base per lo sviluppo. Raccoglie le decisioni prese su piattaforme, stack, sicurezza, modello dati, navigazione e schermate.
 > Le voci marcate **[DA CONFERMARE]** sono proposte non ancora approvate.
-> Versione 1.19 — 5 dicembre 2026
+> Versione 1.20 — 5 dicembre 2026
 > **Modifiche:**
+> - 1.20 — trasferimento di asset tra conti: quote spostate con il loro prezzo medio di carico, senza effetti sulla liquidità e sui totali. Nuova tabella `asset_transfer` con la migrazione `v4` (§ 6.2), calcoli (§ 6.4), dettaglio asset e Storico (§ 8.3, § 8.9), export e CSV (§ 10). Piano in [PIANO-ASSET.md § 5](PIANO-ASSET.md#5-estensione-trasferimento-di-asset-tra-conti).
 > - 1.19 — asset nei conti (azioni, ETF, criptovalute, materie prime): acquisto, vendita, asset già posseduti, prezzo medio di carico e profitto/perdita con il prezzo inserito a mano. Nuove tabelle `asset` e `asset_trade` con la migrazione `v3` (§ 6.2), calcoli (§ 6.4), Conti e dettaglio asset (§ 7, § 8.7, § 8.9), Storico e Home (§ 8.2, § 8.3), export e CSV (§ 10). Piano e decisioni in [PIANO-ASSET.md](PIANO-ASSET.md).
 > - 1.18 — cifratura del database completata (§ 5.7): i § 5.1–5.5 descrivono ora il comportamento con la cifratura, il § 5.6 resta come storico. Licenze di terze parti nelle Impostazioni (§ 3, § 8.6). Con la cifratura, il PIN dimenticato con dati presenti permette di cancellarli e ricominciare (§ 5.2, § 5.7). Dati di un altro dispositivo: si ricomincia da zero e poi si importa un file (§ 5.7).
 > - 1.17 — decisa la cifratura del database con SQLCipher, ora in sviluppo (§ 5.7), tolta dagli sviluppi futuri (§ 13). Seconda dipendenza esterna (§ 3). Piano in [PIANO-CIFRATURA.md](PIANO-CIFRATURA.md).
@@ -244,7 +245,7 @@ Decisa il 14 novembre 2026, completata il 15 novembre 2026. Piano, motivazioni, 
 - **Timestamp tecnici** (`created_at`, `updated_at`): `TEXT` ISO 8601 in UTC.
 - **Cancellazioni:** fisiche in v1. Categorie e conti si **archiviano** invece di essere cancellati, se hanno operazioni collegate. Per i conti contano anche i trasferimenti e gli asset. Un asset con movimenti si archivia.
 
-### 6.2 Schema (migrazioni `v1`, `v2` e `v3`)
+### 6.2 Schema (migrazioni `v1`–`v4`)
 
 ```sql
 CREATE TABLE account (
@@ -348,12 +349,30 @@ CREATE TABLE asset_trade (
 CREATE INDEX idx_asset_account     ON asset(account_id);
 CREATE INDEX idx_asset_trade_asset ON asset_trade(asset_id, date, created_at);
 CREATE INDEX idx_asset_trade_date  ON asset_trade(date DESC, created_at DESC);
+
+-- Migrazione v4: trasferimenti di asset tra conti (PIANO-ASSET.md § 5).
+CREATE TABLE asset_transfer (
+    id             TEXT PRIMARY KEY NOT NULL,
+    from_asset_id  TEXT NOT NULL REFERENCES asset(id) ON DELETE RESTRICT,
+    to_asset_id    TEXT NOT NULL REFERENCES asset(id) ON DELETE RESTRICT,
+    quantity       INTEGER NOT NULL CHECK (quantity > 0), -- scala 10^8
+    date           TEXT NOT NULL,                         -- YYYY-MM-DD
+    note           TEXT,
+    created_at     TEXT NOT NULL,
+    updated_at     TEXT NOT NULL,
+    CHECK (from_asset_id <> to_asset_id)
+);
+
+CREATE INDEX idx_asset_transfer_from ON asset_transfer(from_asset_id);
+CREATE INDEX idx_asset_transfer_to   ON asset_transfer(to_asset_id);
+CREATE INDEX idx_asset_transfer_date ON asset_transfer(date DESC, created_at DESC);
 ```
 
 - `last_modified_at` e `last_modified_by` sono aggiornati dal repository nella **stessa transazione** di ogni scrittura, compresa quella su `transfer`.
 - Una migrazione rilasciata non si modifica mai: i cambiamenti arrivano con una migrazione nuova.
 - **Trasferimenti:** tabella propria invece di un tipo nuovo in `operation`, così non serve una categoria finta e gli aggregati di entrate e uscite non cambiano. La valuta è quella del conto di origine; il repository verifica che coincida con quella di destinazione.
 - **Asset:** un asset appartiene a un solo conto; lo stesso strumento su due conti sono due asset. `asset_trade` registra acquisti (`buy`), vendite (`sell`) e carichi di asset già posseduti (`opening`), che non toccano la liquidità. Il prezzo unitario di un movimento non si salva: è controvalore ÷ quantità. Il repository verifica, nella stessa transazione della scrittura, che un acquisto non superi la liquidità del conto e che nessuna vendita superi la quantità posseduta in quel momento, anche dopo la modifica o l'eliminazione di un movimento passato.
+- **Trasferimenti di asset:** spostano quote da un asset a un asset di un altro conto con la stessa valuta; la destinazione può essere creata nella stessa transazione, copia dell'origine. Il costo che si sposta non si salva: si ricava ripercorrendo i movimenti. Gli stessi controlli delle vendite valgono per le uscite verso un altro conto, e un asset con trasferimenti si archivia invece di cancellarsi.
 
 - `PRAGMA foreign_keys = ON` all'apertura (GRDB lo attiva di default).
 - **Coerenza tipo/categoria:** `operation.kind` deve coincidere con `category.kind`. Lo verifica il repository, con un test dedicato.
@@ -389,7 +408,9 @@ Tutte esposte come `ValueObservation`: la UI si aggiorna da sola dopo ogni inser
 - **Posizione di un asset**, con il **metodo del costo medio**, ripercorrendo i movimenti per data e creazione:
   - acquisto o carico: quantità + q, costo di carico + controvalore;
   - vendita: quantità − q, costo di carico − PMC × q, realizzato + controvalore − PMC × q; il prezzo medio di chi resta non cambia;
-  - a quantità zero il costo di carico si azzera.
+  - a quantità zero il costo di carico si azzera;
+  - trasferimento verso un altro conto: quantità − q e costo − costo × q ÷ quantità nell'origine, senza realizzato; quantità + q e costo + quel costo nella destinazione. Il prezzo medio si conserva;
+  - con i trasferimenti gli asset si ripercorrono tutti insieme, in ordine di data, creazione e id.
 - **Prezzo medio di carico (PMC)** = costo di carico ÷ quantità.
 - **Valore di un asset** = quantità × prezzo attuale. Senza prezzo attuale vale il costo di carico, con l'indicazione "prezzo da inserire", e resta fuori dal profitto/perdita.
 - **Profitto o perdita non realizzati** = valore − costo di carico, anche in percentuale sul costo di carico.
@@ -537,7 +558,7 @@ Il database viene aperto e migrato all'avvio. Il passo della valuta compare finc
 - `.searchable`: ricerca su nota, nome della categoria e nome del conto (per un trasferimento, dei due conti), nome e simbolo dell'asset;
 - menu filtri in toolbar: tipo (Tutte/Entrate/Uscite/Trasferimenti/Investimenti), categoria, conto;
   - una categoria scelta esclude trasferimenti e investimenti, che non ne hanno;
-  - "Investimenti" mostra acquisti e vendite di asset; i carichi di asset già posseduti non sono movimenti di liquidità e compaiono solo nel dettaglio dell'asset;
+  - "Investimenti" mostra acquisti, vendite e trasferimenti di asset; un trasferimento non ha importo né effetto sui totali, e con il filtro per conto compare per entrambi i conti; i carichi di asset già posseduti non sono movimenti di liquidità e compaiono solo nel dettaglio dell'asset;
   - il filtro per conto mostra i trasferimenti in cui il conto è origine o destinazione, con "−" se escono da quel conto e "+" se ci entrano. Senza filtro un trasferimento non ha segno;
   - il filtro per conto attivo compare anche come etichetta sopra l'elenco, chiudibile con una ×;
 - swipe a sinistra → **Elimina**, con conferma;
@@ -655,7 +676,8 @@ Calcoli nel § 6.4, motivazioni in [PIANO-ASSET.md](PIANO-ASSET.md). Tipi: Azion
 - quantità, prezzo medio di carico, prezzo attuale con la data dell'ultimo aggiornamento, o "prezzo da inserire";
 - **Aggiorna prezzo**: prezzo per unità (fino a 8 decimali) e data, default oggi;
 - movimenti dell'asset, compresi i carichi di asset già posseduti → dettaglio del movimento con Modifica ed Elimina;
-- toolbar: **Compra** · **Vendi** · menu con **Modifica** (nome, simbolo, tipo) e **Archivia** o **Elimina**.
+- toolbar: **Compra** · **Vendi** · **Trasferisci** (verso un altro conto) · menu con **Modifica** (nome, simbolo, tipo) e **Archivia** o **Elimina**.
+- **Trasferisci:** quantità (default tutta), conto di destinazione, asset di destinazione (quello con lo stesso simbolo o nome, oppure uno nuovo copiato dall'origine), data e nota. Sotto, il prezzo medio che arriva. In modifica i due asset restano fissi. Dettagli in [PIANO-ASSET.md § 5](PIANO-ASSET.md#5-estensione-trasferimento-di-asset-tra-conti).
 
 **Riga di acquisto e vendita negli elenchi:** simbolo `chart.line.uptrend.xyaxis` sul colore `investment` del DesignSystem, titolo "Acquisto VWCE" / "Vendita BTC", sotto quantità e conto, importo con "−" per l'acquisto e "+" per la vendita.
 
@@ -759,7 +781,7 @@ Con la cifratura (§ 5.7) il file controllato viene cifrato con la chiave del di
    - è un database SQLite valido, `PRAGMA integrity_check` restituisce `ok` e `foreign_key_check` non trova errori;
    - contiene le tabelle attese e `app_metadata`. Un file con la sola migrazione `v1` non ha `transfer`, uno fino alla `v2` non ha `asset` e `asset_trade`: sono accettati, e le migrazioni mancanti si eseguono dopo l'import;
    - ogni trasferimento ha conti di origine e destinazione diversi;
-   - ogni movimento di asset ha tipo, quantità e importo validi, e nessuna vendita supera la quantità posseduta in quel momento;
+   - ogni movimento di asset ha tipo, quantità e importo validi; ogni trasferimento di asset collega asset esistenti di conti diversi con la stessa valuta; ripercorrendo tutti gli asset insieme, nessuna vendita o trasferimento supera le quote possedute in quel momento;
    - il file non è attendibile: si rifiuta se contiene trigger o viste, che eseguirebbero codice del file, se le migrazioni applicate non sono una sequenza iniziale di quelle dell'app, se lo schema è diverso da quello che l'app crea con le stesse migrazioni, o se una riga non è leggibile;
    - versione dello schema:
      - **uguale o precedente** → accettato; le migrazioni si eseguono dopo l'import;
@@ -769,7 +791,7 @@ Con la cifratura (§ 5.7) il file controllato viene cifrato con la chiave del di
 | | Dati attuali (questo dispositivo) | File da importare |
 |---|---|---|
 | Ultima modifica | data/ora + dispositivo | data/ora + dispositivo |
-| Movimenti (operazioni, trasferimenti, acquisti e vendite di asset) | numero | numero |
+| Movimenti (operazioni, trasferimenti, acquisti, vendite e trasferimenti di asset) | numero | numero |
 | Movimento più recente | data | data |
 
    - Se i dati attuali sono **più recenti** del file, compare un avviso in evidenza: "I dati su questo dispositivo sono più recenti del file. Importando perderai le modifiche successive al [data]."
@@ -794,6 +816,7 @@ Con la cifratura (§ 5.7) il file controllato viene cifrato con la chiave del di
 - Campi: `data;tipo;importo;valuta;categoria;conto;nota`, separatore `;`, UTF-8 con BOM, importi con la virgola decimale.
 - Un trasferimento è una riga sola: `tipo` = "Trasferimento", `categoria` vuota, `conto` = "Conto A → Conto B".
 - Acquisti e vendite di asset: una riga per movimento, `tipo` = "Acquisto" / "Vendita", `categoria` vuota, nella nota l'asset e la quantità. I carichi di asset già posseduti non sono movimenti di liquidità e non ci sono.
+- Trasferimenti di asset: una riga, `tipo` = "Trasferimento asset", importo vuoto, `conto` = "Conto A → Conto B", nella nota l'asset e la quantità.
 - Non è reimportabile: per spostare i dati tra dispositivi si usa il file `.homefinances`.
 - Un testo che inizia con `=`, `+`, `-` o `@` viene preceduto da `'`, perché Excel lo eseguirebbe come formula.
 
@@ -912,4 +935,4 @@ Dopo la v1: **conti e trasferimenti**, in 8 step, descritti in [PIANO-CONTI-TRAS
 | 7 | ~~Database incluso nel backup di sistema~~ | **Decisa:** a scelta dell'utente nelle Impostazioni, incluso di default |
 | 8 | ~~Trasferimenti tra conti e tab Conti~~ | **Decise** il 7 novembre 2026: le 10 scelte sono in [PIANO-CONTI-TRASFERIMENTI.md § 4](PIANO-CONTI-TRASFERIMENTI.md#4-decisioni) |
 | 9 | ~~Cifratura del database~~ | **Decisa** il 14 novembre 2026: SQLCipher, chiave protetta da PIN, Secure Enclave e biometria; le 7 scelte sono in [PIANO-CIFRATURA.md § 5](PIANO-CIFRATURA.md#5-decisioni) |
-| 10 | ~~Asset nei conti~~ | **Decisi** il 5 dicembre 2026: prezzo inserito a mano, acquisti e vendite nelle entrate e uscite, costo medio; le 14 scelte sono in [PIANO-ASSET.md § 4](PIANO-ASSET.md#4-decisioni) |
+| 10 | ~~Asset nei conti~~ | **Decisi** il 5 dicembre 2026: prezzo inserito a mano, acquisti e vendite nelle entrate e uscite, costo medio; le 14 scelte sono in [PIANO-ASSET.md § 4](PIANO-ASSET.md#4-decisioni), le 9 sul trasferimento di asset nel § 5.6 |

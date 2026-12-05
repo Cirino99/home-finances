@@ -289,6 +289,43 @@ final class DatabaseStoreTests {
         #expect(holding.asset.currentPrice == 125 * AssetUnits.perUnit)
     }
 
+    @Test func importKeepsAssetTransfers() async throws {
+        let source = try await makeStore("source")
+        let assetID = try await addAssets(to: source)
+        let database = try currentDatabase(of: source)
+        let wallet = try await database.accounts.create(name: "Wallet", currency: "EUR", initialBalance: 0)
+        let transfer = try await database.assets.createTransfer(
+            AssetTransferDraft(quantity: 3 * AssetUnits.perUnit, date: try #require(Day(string: "2026-02-04"))),
+            from: assetID,
+            to: .newAsset(in: wallet.id)
+        )
+        let target = try await makeStore("target")
+
+        let preview = try await target.prepareImport(from: try await source.exportDatabase())
+        #expect(preview.incoming.movementCount == 3, "Acquisto, vendita e trasferimento")
+        _ = try await target.performImport(preview)
+
+        let imported = try #require(try await first(try currentDatabase(of: target).assets.observeHolding(transfer.toAssetID)))
+        #expect(imported.position.quantity == 3 * AssetUnits.perUnit)
+        #expect(imported.position.averageCost == 110, "Prezzo medio di carico conservato")
+    }
+
+    @Test func rejectsAssetTransferBeyondHoldings() async throws {
+        let file = try await tamperedExport { db in
+            try db.execute(sql: "UPDATE asset_transfer SET quantity = quantity * 100")
+        } prepare: { store in
+            let assetID = try await self.addAssets(to: store)
+            let database = try self.currentDatabase(of: store)
+            let wallet = try await database.accounts.create(name: "Wallet", currency: "EUR", initialBalance: 0)
+            try await database.assets.createTransfer(
+                AssetTransferDraft(quantity: AssetUnits.perUnit, date: try #require(Day(string: "2026-02-04"))),
+                from: assetID,
+                to: .newAsset(in: wallet.id)
+            )
+        }
+        try await expectRejected(file, .corruptedData)
+    }
+
     @Test func importsVersion2FileWithoutAssetTables() async throws {
         let file = try makeVersion1File(operations: 2)
         let queue = try DatabaseQueue(path: file.path)

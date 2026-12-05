@@ -331,3 +331,97 @@ struct AssetMovementTests {
         #expect(lines[2] == "2026-12-05;Vendita;1375,00;EUR;;Broker;Vanguard FTSE All-World, 12,5 quote")
     }
 }
+
+/// Trasferimenti di asset: il costo di carico segue le quote (PIANO-ASSET § 5).
+struct AssetPortfolioTests {
+    let source = AssetID()
+    let target = AssetID()
+    let start = Date(timeIntervalSince1970: 1_800_000_000)
+
+    func trade(_ asset: AssetID, _ kind: AssetTradeKind, _ quantity: Int64, _ amount: Int64, day: Int) -> AssetTrade {
+        AssetTrade(
+            id: AssetTradeID(), assetID: asset, kind: kind, quantity: quantity * AssetUnits.perUnit, amount: amount,
+            date: Day(year: 2026, month: 1, day: day)!, note: nil, createdAt: start, updatedAt: start
+        )
+    }
+
+    func transfer(_ quantity: Int64, day: Int, from: AssetID? = nil, to: AssetID? = nil) -> AssetTransfer {
+        AssetTransfer(
+            id: AssetTransferID(), fromAssetID: from ?? source, toAssetID: to ?? target,
+            quantity: quantity * AssetUnits.perUnit, date: Day(year: 2026, month: 1, day: day)!,
+            note: nil, createdAt: start, updatedAt: start
+        )
+    }
+
+    @Test func transferKeepsAverageCostOnBothSides() throws {
+        // 10 a 100 € e 10 a 120 €: PMC 110 €. Se ne spostano 5.
+        let portfolio = try AssetPortfolio(
+            trades: [trade(source, .buy, 10, 100_000, day: 1), trade(source, .buy, 10, 120_000, day: 2)],
+            transfers: [transfer(5, day: 3)]
+        )
+        let from = portfolio.position(of: source)
+        let to = portfolio.position(of: target)
+        #expect(from.quantity == 15 * AssetUnits.perUnit)
+        #expect(from.averageCost == 110)
+        #expect(to.quantity == 5 * AssetUnits.perUnit)
+        #expect(to.averageCost == 110)
+        #expect(from.realized == 0 && to.realized == 0, "Nessun profitto realizzato")
+        #expect(from.costBasisMinorUnits + to.costBasisMinorUnits == 220_000)
+    }
+
+    @Test func receivedQuotesMixWithExistingOnes() throws {
+        // La destinazione aveva 5 a 200 €; ne arrivano 5 a 100 €: PMC 150 €.
+        let portfolio = try AssetPortfolio(
+            trades: [trade(source, .buy, 5, 50_000, day: 1), trade(target, .buy, 5, 100_000, day: 1)],
+            transfers: [transfer(5, day: 2)]
+        )
+        #expect(portfolio.position(of: target).averageCost == 150)
+        #expect(!portfolio.position(of: source).isOpen)
+    }
+
+    @Test func destinationSalesUseTheReceivedCost() throws {
+        let portfolio = try AssetPortfolio(
+            trades: [trade(source, .buy, 4, 40_000, day: 1), trade(target, .sell, 2, 30_000, day: 3)],
+            transfers: [transfer(4, day: 2)]
+        )
+        #expect(portfolio.position(of: target).realizedMinorUnits == 10_000, "(150 − 100) × 2")
+    }
+
+    @Test func transferBeyondHoldingsIsRejected() {
+        #expect(throws: AssetTradeError.insufficientQuantity(available: 3 * AssetUnits.perUnit)) {
+            try AssetPortfolio(trades: [trade(source, .buy, 3, 3_000, day: 1)], transfers: [transfer(4, day: 2)])
+        }
+        // Prima dell'acquisto non c'era nulla.
+        #expect(throws: AssetTradeError.insufficientQuantity(available: 0)) {
+            try AssetPortfolio(trades: [trade(source, .buy, 3, 3_000, day: 2)], transfers: [transfer(1, day: 1)])
+        }
+    }
+
+    @Test func saleOfReceivedQuotesNeedsTheTransfer() {
+        // Senza il trasferimento la vendita della destinazione resta scoperta.
+        #expect(throws: AssetTradeError.insufficientQuantity(available: 0)) {
+            try AssetPortfolio(trades: [trade(source, .buy, 2, 2_000, day: 1), trade(target, .sell, 1, 1_500, day: 3)], transfers: [])
+        }
+    }
+
+    @Test func chainedTransfersCarryTheCost() throws {
+        let third = AssetID()
+        let portfolio = try AssetPortfolio(
+            trades: [trade(source, .opening, 2, 20_000, day: 1)],
+            transfers: [transfer(2, day: 2), transfer(1, day: 3, from: target, to: third)]
+        )
+        #expect(portfolio.position(of: third).averageCost == 100)
+        #expect(portfolio.position(of: target).quantity == AssetUnits.perUnit)
+    }
+
+    @Test func draftRules() {
+        let day = Day(year: 2026, month: 1, day: 1)!
+        #expect(throws: AssetTradeError.quantityNotPositive) {
+            try AssetTransferDraft(quantity: 0, date: day).validate()
+        }
+        #expect(throws: AssetTradeError.noteTooLong) {
+            try AssetTransferDraft(quantity: 1, date: day, note: String(repeating: "a", count: 201)).validate()
+        }
+        #expect(AssetTransferDraft(quantity: 1, date: day, note: "  ").normalizedNote == nil)
+    }
+}

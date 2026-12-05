@@ -47,6 +47,10 @@ enum DatabaseInspector {
         if try db.tableExists("asset_trade") {
             sources.append("SELECT date FROM asset_trade WHERE kind IN ('buy', 'sell')")
         }
+        // I trasferimenti di asset sono movimenti dello Storico (PIANO-ASSET § 5.3).
+        if try db.tableExists("asset_transfer") {
+            sources.append("SELECT date FROM asset_transfer")
+        }
         let movements = sources.joined(separator: " UNION ALL ")
         let row = try Row.fetchOne(db, sql: "SELECT COUNT(*) AS count, MAX(date) AS latest FROM (\(movements))")
         let latest: String? = row?["latest"]
@@ -122,8 +126,8 @@ enum DatabaseInspector {
         try checkAssets(db)
     }
 
-    /// Asset e movimenti leggibili, con importi e quantità positivi, prezzi non negativi e, per ogni asset,
-    /// nessuna vendita oltre la quantità posseduta in quel momento (§ 10.4).
+    /// Asset, movimenti e trasferimenti leggibili, con importi e quantità positivi, prezzi non negativi e,
+    /// ripercorrendo tutti gli asset insieme, nessuna vendita o trasferimento oltre le quote possedute (§ 10.4).
     private static func checkAssets(_ db: Database) throws {
         var assets: [AssetID: Asset] = [:]
         for row in try Row.fetchAll(db, sql: "SELECT * FROM asset") {
@@ -137,12 +141,22 @@ enum DatabaseInspector {
                 throw DataTransferError.corruptedData
             }
         }
-        for assetTrades in Dictionary(grouping: trades, by: \.assetID).values {
-            do {
-                _ = try AssetPosition(trades: assetTrades)
-            } catch {
+        var transfers: [AssetTransfer] = []
+        if try db.tableExists("asset_transfer") {
+            transfers = try Row.fetchAll(db, sql: "SELECT * FROM asset_transfer").map(AssetTransfer.init(row:))
+        }
+        for transfer in transfers {
+            guard transfer.quantity > 0, transfer.fromAssetID != transfer.toAssetID,
+                  let from = assets[transfer.fromAssetID], let to = assets[transfer.toAssetID],
+                  from.accountID != to.accountID, from.currency == to.currency
+            else {
                 throw DataTransferError.corruptedData
             }
+        }
+        do {
+            _ = try AssetPortfolio(trades: trades, transfers: transfers)
+        } catch {
+            throw DataTransferError.corruptedData
         }
     }
 

@@ -2,6 +2,7 @@ import Foundation
 
 public typealias AssetID = EntityID<Asset>
 public typealias AssetTradeID = EntityID<AssetTrade>
+public typealias AssetTransferID = EntityID<AssetTransfer>
 
 // MARK: Quantità e prezzi
 
@@ -335,6 +336,25 @@ public struct AssetPosition: Equatable, Sendable {
         }
     }
 
+    /// Quote che escono verso un altro conto (PIANO-ASSET § 5): il loro costo di carico le segue, in
+    /// proporzione, senza realizzato. Restituisce quel costo, in valuta.
+    public mutating func transferOut(_ quantity: Int64) throws -> Decimal {
+        guard quantity > 0 else { throw AssetTradeError.quantityNotPositive }
+        guard quantity <= self.quantity else {
+            throw AssetTradeError.insufficientQuantity(available: self.quantity)
+        }
+        let cost = costBasis * Decimal(quantity) / Decimal(self.quantity)
+        self.quantity -= quantity
+        costBasis = self.quantity == 0 ? 0 : costBasis - cost
+        return cost
+    }
+
+    /// Quote che arrivano da un altro conto con il loro costo di carico: il prezzo medio si conserva.
+    public mutating func transferIn(_ quantity: Int64, cost: Decimal) {
+        self.quantity += quantity
+        costBasis += cost
+    }
+
     public var isOpen: Bool {
         quantity > 0
     }
@@ -350,6 +370,149 @@ public struct AssetPosition: Equatable, Sendable {
 
     public var realizedMinorUnits: Int64 {
         MinorUnits.rounding(realized)
+    }
+}
+
+// MARK: Trasferimenti
+
+/// Quote di un asset spostate su un asset di un altro conto (PIANO-ASSET § 5, migrazione `v4`).
+/// Non è denaro: non cambia la liquidità né i totali del mese. Il costo che si sposta non si salva,
+/// si ricava ripercorrendo i movimenti (`AssetPortfolio`).
+public struct AssetTransfer: Identifiable, Equatable, Sendable {
+    public let id: AssetTransferID
+    public let fromAssetID: AssetID
+    public let toAssetID: AssetID
+    /// Con 8 decimali, sempre positiva.
+    public var quantity: Int64
+    public var date: Day
+    public var note: String?
+    public let createdAt: Date
+    public var updatedAt: Date
+
+    public init(
+        id: AssetTransferID,
+        fromAssetID: AssetID,
+        toAssetID: AssetID,
+        quantity: Int64,
+        date: Day,
+        note: String?,
+        createdAt: Date,
+        updatedAt: Date
+    ) {
+        self.id = id
+        self.fromAssetID = fromAssetID
+        self.toAssetID = toAssetID
+        self.quantity = quantity
+        self.date = date
+        self.note = note
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+    }
+}
+
+public enum AssetTransferError: Error, Equatable {
+    /// Origine e destinazione sono nello stesso conto: non c'è nulla da spostare.
+    case sameAccount
+    case currencyMismatch
+}
+
+/// Quantità, data e nota di un trasferimento da creare o modificare (PIANO-ASSET § 5.4). Gli asset
+/// si indicano a parte e non cambiano in modifica.
+public struct AssetTransferDraft: Equatable, Sendable {
+    public static let maxNoteLength = OperationDraft.maxNoteLength
+
+    public var quantity: Int64
+    public var date: Day
+    public var note: String?
+
+    public init(quantity: Int64, date: Day, note: String? = nil) {
+        self.quantity = quantity
+        self.date = date
+        self.note = note
+    }
+
+    public var normalizedNote: String? {
+        let trimmed = note?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
+    public func validate() throws {
+        guard quantity > 0 else { throw AssetTradeError.quantityNotPositive }
+        guard (normalizedNote?.count ?? 0) <= Self.maxNoteLength else { throw AssetTradeError.noteTooLong }
+    }
+}
+
+/// Dove arrivano le quote: un asset esistente di un altro conto, o uno nuovo, copia dell'origine.
+public enum AssetTransferDestination: Equatable, Sendable {
+    case existing(AssetID)
+    case newAsset(in: AccountID)
+}
+
+/// Riga di un elenco: il trasferimento con i due asset e i due conti.
+public struct AssetTransferListItem: Identifiable, Equatable, Sendable {
+    public let transfer: AssetTransfer
+    public let fromAsset: Asset
+    public let toAsset: Asset
+    public let fromAccountName: String
+    public let toAccountName: String
+
+    public init(transfer: AssetTransfer, fromAsset: Asset, toAsset: Asset, fromAccountName: String, toAccountName: String) {
+        self.transfer = transfer
+        self.fromAsset = fromAsset
+        self.toAsset = toAsset
+        self.fromAccountName = fromAccountName
+        self.toAccountName = toAccountName
+    }
+
+    public var id: AssetTransferID { transfer.id }
+
+    /// "Broker → Wallet".
+    public var accountsTitle: String {
+        "\(fromAccountName) → \(toAccountName)"
+    }
+}
+
+/// Posizioni di tutti gli asset, ripercorrendo insieme movimenti e trasferimenti in ordine di data,
+/// creazione e id (PIANO-ASSET § 5.2): un trasferimento porta con sé il costo di carico che le quote
+/// hanno in quel momento nell'origine.
+public struct AssetPortfolio: Equatable, Sendable {
+    public private(set) var positions: [AssetID: AssetPosition] = [:]
+
+    /// Lancia `insufficientQuantity` se una vendita o un trasferimento supera le quote possedute
+    /// in quel momento.
+    public init(trades: [AssetTrade], transfers: [AssetTransfer]) throws {
+        enum Event {
+            case trade(AssetTrade)
+            case transfer(AssetTransfer)
+
+            var key: (Day, Date, String) {
+                switch self {
+                case .trade(let trade): (trade.date, trade.createdAt, trade.id.rawValue.uuidString)
+                case .transfer(let transfer): (transfer.date, transfer.createdAt, transfer.id.rawValue.uuidString)
+                }
+            }
+        }
+        let events = (trades.map(Event.trade) + transfers.map(Event.transfer)).sorted { lhs, rhs in
+            let (lDay, lDate, lID) = lhs.key
+            let (rDay, rDate, rID) = rhs.key
+            if lDay != rDay { return lDay < rDay }
+            if lDate != rDate { return lDate < rDate }
+            return lID < rID
+        }
+        for event in events {
+            switch event {
+            case .trade(let trade):
+                try positions[trade.assetID, default: AssetPosition()]
+                    .apply(trade.kind, quantity: trade.quantity, amount: trade.amount)
+            case .transfer(let transfer):
+                let cost = try positions[transfer.fromAssetID, default: AssetPosition()].transferOut(transfer.quantity)
+                positions[transfer.toAssetID, default: AssetPosition()].transferIn(transfer.quantity, cost: cost)
+            }
+        }
+    }
+
+    public func position(of asset: AssetID) -> AssetPosition {
+        positions[asset] ?? AssetPosition()
     }
 }
 

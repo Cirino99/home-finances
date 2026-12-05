@@ -104,6 +104,23 @@ public protocol AssetRepository: Sendable {
     /// Movimenti di un asset, dal più recente.
     func observeTrades(asset: AssetID) -> AsyncThrowingStream<[AssetTradeListItem], any Error>
     func observeTrade(_ id: AssetTradeID) -> AsyncThrowingStream<AssetTradeListItem?, any Error>
+
+    // Trasferimenti di asset tra conti (PIANO-ASSET § 5). Stessi controlli dei movimenti: nessuna uscita
+    // oltre le quote possedute in quel momento, anche dopo una modifica o un'eliminazione.
+
+    /// Sposta `draft.quantity` quote di `asset` sulla destinazione, che dev'essere in un altro conto con la
+    /// stessa valuta. Un asset nuovo si crea nella stessa transazione, copia dell'origine. Lancia
+    /// `AssetTransferError`, `AssetTradeError` o `RepositoryError.notFound`.
+    @discardableResult
+    func createTransfer(_ draft: AssetTransferDraft, from asset: AssetID, to destination: AssetTransferDestination) async throws -> AssetTransfer
+    /// Cambiano quantità, data e nota; i due asset restano quelli.
+    @discardableResult
+    func updateTransfer(_ id: AssetTransferID, with draft: AssetTransferDraft) async throws -> AssetTransfer
+    func deleteTransfer(_ id: AssetTransferID) async throws
+
+    /// Trasferimenti in cui l'asset è origine o destinazione, dal più recente.
+    func observeTransfers(asset: AssetID) -> AsyncThrowingStream<[AssetTransferListItem], any Error>
+    func observeTransfer(_ id: AssetTransferID) -> AsyncThrowingStream<AssetTransferListItem?, any Error>
 }
 
 /// Letture che uniscono operazioni e trasferimenti: elenchi dei movimenti e saldi dei conti (§ 6.3).
