@@ -32,7 +32,7 @@ public struct TransferDetailView: View {
                 ProgressView()
             }
         }
-        .navigationTitle("Dettaglio")
+        .navigationTitle("Trasferimento")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif

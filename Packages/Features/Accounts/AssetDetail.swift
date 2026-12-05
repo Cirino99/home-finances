@@ -185,7 +185,6 @@ struct AssetDetailView: View {
 
     @ToolbarContentBuilder
     private func toolbar(_ holding: AssetHolding) -> some ToolbarContent {
-        let account = holding.asset.accountID
         ToolbarItem(placement: .primaryAction) {
             Menu("Altro", systemImage: "ellipsis.circle") {
                 Button("Modifica", systemImage: "pencil") { router.editor = .editAsset(model.assetID) }
@@ -217,21 +216,32 @@ struct AssetDetailView: View {
                 Button("Elimina", role: .destructive, action: remove)
             }
         }
-        if model.canTransfer {
-            ToolbarItem(placement: .primaryAction) {
-                Button("Trasferisci", systemImage: "arrow.left.arrow.right") {
-                    router.editor = .newAssetTransfer(from: model.assetID)
+    }
+
+    /// Compra, Vendi e Trasferisci sotto la testata, non nella toolbar (PIANO-GRAFICA § 2.2): su iPhone
+    /// in verticale quattro elementi non ci stavano. Solo le azioni possibili.
+    @ViewBuilder
+    private func actions(_ holding: AssetHolding) -> some View {
+        let account = holding.asset.accountID
+        if model.canBuy || model.canSell || model.canTransfer {
+            Section {
+                ActionButtonRow {
+                    if model.canBuy {
+                        ActionButton("Compra", systemImage: AssetTradeKind.buy.symbolName, iconColor: .investment) {
+                            router.newTrade(.buy, account: account, asset: model.assetID)
+                        }
+                    }
+                    if model.canSell {
+                        ActionButton("Vendi", systemImage: AssetTradeKind.sell.symbolName, iconColor: .investment) {
+                            router.newTrade(.sell, account: account, asset: model.assetID)
+                        }
+                    }
+                    if model.canTransfer {
+                        ActionButton("Trasferisci", systemImage: "arrow.left.arrow.right.square", iconColor: .investment) {
+                            router.editor = .newAssetTransfer(from: model.assetID)
+                        }
+                    }
                 }
-            }
-        }
-        if model.canSell {
-            ToolbarItem(placement: .primaryAction) {
-                Button("Vendi") { router.newTrade(.sell, account: account, asset: model.assetID) }
-            }
-        }
-        if model.canBuy {
-            ToolbarItem(placement: .primaryAction) {
-                Button("Compra") { router.newTrade(.buy, account: account, asset: model.assetID) }
             }
         }
     }
@@ -241,18 +251,14 @@ struct AssetDetailView: View {
         let position = holding.position
         return List {
             Section {
-                VStack(spacing: 8) {
-                    HStack(spacing: 8) {
-                        AssetIcon(kind: asset.kind)
-                        Text(verbatim: asset.name)
-                            .font(.headline)
-                            .multilineTextAlignment(.center)
-                    }
-                    Text(MoneyFormat.string(minorUnits: holding.value, currency: asset.currency))
-                        .font(.largeTitle.bold())
-                        .monospacedDigit()
-                        .minimumScaleFactor(0.5)
-                        .lineLimit(1)
+                // Valore sopra, come gli altri dettagli (PIANO-GRAFICA § 2.3).
+                DetailHeader(
+                    value: MoneyFormat.string(minorUnits: holding.value, currency: asset.currency),
+                    valueColor: .primary,
+                    title: Text(verbatim: asset.name)
+                ) {
+                    AssetIcon(kind: asset.kind)
+                } accessory: {
                     if let unrealized = holding.unrealized {
                         ProfitText(amount: unrealized, fraction: holding.unrealizedFraction, currency: asset.currency)
                     } else if position.isOpen {
@@ -262,15 +268,13 @@ struct AssetDetailView: View {
                             .multilineTextAlignment(.center)
                     }
                 }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 8)
-                .listRowSeparator(.hidden)
-                .accessibilityElement(children: .combine)
                 if asset.isArchived {
                     Label("Asset archiviato", systemImage: "archivebox")
                         .foregroundStyle(.secondary)
                 }
             }
+
+            actions(holding)
 
             Section {
                 LabeledContent("Quantità", value: AssetUnitsFormat.quantity(position.quantity))

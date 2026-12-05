@@ -34,7 +34,10 @@ public struct AccountsView: View {
                 switch route {
                 case .account: nil
                 case .asset: String(localized: "Asset")
-                case .operation, .transfer, .assetTrade, .assetTransfer: String(localized: "Dettaglio")
+                case .operation: String(localized: "Operazione")
+                case .transfer: String(localized: "Trasferimento")
+                case .assetTrade: String(localized: "Movimento")
+                case .assetTransfer: String(localized: "Trasferimento di asset")
                 }
             }
         ) { selection in

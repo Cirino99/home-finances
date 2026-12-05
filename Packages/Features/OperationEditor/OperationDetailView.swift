@@ -32,7 +32,8 @@ public struct OperationDetailView: View {
                 ProgressView()
             }
         }
-        .navigationTitle("Dettaglio")
+        // Il tipo di movimento al posto di "Dettaglio" (PIANO-GRAFICA § 2.1); mai vuoto, nemmeno durante il caricamento.
+        .navigationTitle(title)
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
@@ -67,6 +68,14 @@ public struct OperationDetailView: View {
             } catch {
                 hasLoaded = true
             }
+        }
+    }
+
+    private var title: String {
+        switch item?.operation.kind {
+        case .income: String(localized: "Entrata")
+        case .expense: String(localized: "Uscita")
+        case nil: String(localized: "Operazione")
         }
     }
 

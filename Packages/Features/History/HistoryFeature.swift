@@ -46,7 +46,11 @@ public struct HistoryView: View {
 
     private func title(of route: HistoryRoute) -> String? {
         switch route {
-        case .operation, .transfer, .assetTrade, .assetTransfer: String(localized: "Dettaglio")
+        // La route non sa se l'operazione è un'entrata o un'uscita: il titolo esatto è quello del dettaglio, su iPhone e iPad.
+        case .operation: String(localized: "Operazione")
+        case .transfer: String(localized: "Trasferimento")
+        case .assetTrade: String(localized: "Movimento")
+        case .assetTransfer: String(localized: "Trasferimento di asset")
         case .month(let month): DayFormat.monthTitle(month)
         case .year(let year): String(year)
         }

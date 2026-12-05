@@ -103,38 +103,13 @@ public struct HomeView: View {
     }
 
     private var quickAdd: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 12) {
-                quickAddButton("Entrata", kind: .income)
-                quickAddButton("Uscita", kind: .expense)
+        ActionButtonRow {
+            ActionButton("Entrata", systemImage: "plus", iconColor: OperationKind.income.color) {
+                router.newOperation(kind: .income)
             }
-            VStack(spacing: 8) {
-                quickAddButton("Entrata", kind: .income)
-                quickAddButton("Uscita", kind: .expense)
+            ActionButton("Uscita", systemImage: "plus", iconColor: OperationKind.expense.color) {
+                router.newOperation(kind: .expense)
             }
-        }
-        .buttonStyle(.glass)
-        #if os(iOS)
-        // Sfondo trasparente: i tasti si allineano ai bordi delle sezioni, senza margini propri.
-        .listRowInsets(EdgeInsets(top: 2, leading: 0, bottom: 2, trailing: 0))
-        #endif
-        .listRowBackground(Color.clear)
-        .listRowSeparator(.hidden)
-    }
-
-    private func quickAddButton(_ title: LocalizedStringKey, kind: OperationKind) -> some View {
-        Button {
-            router.newOperation(kind: kind)
-        } label: {
-            Label {
-                Text(title)
-                    .foregroundStyle(Color.primary)
-            } icon: {
-                Image(systemName: "plus")
-                    .foregroundStyle(kind.color)
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 6)
         }
     }
 

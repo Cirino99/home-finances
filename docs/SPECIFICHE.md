@@ -580,6 +580,7 @@ Il database viene aperto e migrato all'avvio. Il passo della valuta compare finc
 
 ### 8.4 Dettaglio operazione
 
+- Titolo: "Entrata" o "Uscita".
 - In alto, grande: importo con segno e colore, poi categoria con icona.
 - Campi: data (formato esteso), conto, nota, data di creazione e di ultima modifica (in piccolo).
 - Toolbar:
@@ -648,7 +649,7 @@ Il database viene aperto e migrato all'avvio. Il passo della valuta compare finc
 
 **Riga negli elenchi:** simbolo `arrow.left.arrow.right` sul colore `transfer` del DesignSystem, titolo "Conto A → Conto B", nota, data relativa, importo (§ 8.3 per il segno). VoiceOver: "Trasferimento, 200 euro, da Conto principale a Risparmi, oggi".
 
-**Dettaglio:** importo, conti "Da" e "A", data estesa, nota, date di creazione e di ultima modifica. Toolbar: **Modifica** · **Elimina** (con conferma).
+**Dettaglio:** titolo "Trasferimento"; importo, conti "Da" e "A", data estesa, nota, date di creazione e di ultima modifica. Toolbar: **Modifica** · **Elimina** (con conferma).
 
 **Editor** (sheet, come § 8.5). Titolo "Nuovo trasferimento" / "Modifica trasferimento".
 
@@ -672,14 +673,16 @@ Calcoli nel § 6.4, motivazioni in [PIANO-ASSET.md](PIANO-ASSET.md). Tipi: Azion
 **Riga nel dettaglio del conto:** simbolo del tipo, nome e simbolo (`VWCE`), quantità, valore, profitto/perdita in valore e percentuale, verde o rosso con il segno. VoiceOver: "ETF, VWCE, 12 quote, 1.320 euro, in profitto del 6,4 %".
 
 **Dettaglio asset:**
-- valore, grande; profitto/perdita non realizzati in valore e percentuale; realizzati;
+- in alto, come gli altri dettagli: valore grande, poi icona e nome, poi profitto/perdita non realizzati in valore e percentuale;
+- sotto, i pulsanti **Compra** · **Vendi** · **Trasferisci** (verso un altro conto), solo quelli possibili;
+- profitto/perdita realizzati;
 - quantità, prezzo medio di carico, prezzo attuale con la data dell'ultimo aggiornamento, o "prezzo da inserire";
 - **Aggiorna prezzo**: prezzo per unità (fino a 8 decimali) e data, default oggi;
 - movimenti dell'asset, compresi i carichi di asset già posseduti → dettaglio del movimento con Modifica ed Elimina;
-- toolbar: **Compra** · **Vendi** · **Trasferisci** (verso un altro conto) · menu con **Modifica** (nome, simbolo, tipo) e **Archivia** o **Elimina**.
+- toolbar: menu con **Modifica** (nome, simbolo, tipo) e **Archivia** o **Elimina**.
 - **Trasferisci:** quantità (default tutta), conto di destinazione, asset di destinazione (quello con lo stesso simbolo o nome, oppure uno nuovo copiato dall'origine), data e nota. Sotto, il prezzo medio che arriva. In modifica i due asset restano fissi. Dettagli in [PIANO-ASSET.md § 5](PIANO-ASSET.md#5-estensione-trasferimento-di-asset-tra-conti).
 
-**Riga di acquisto e vendita negli elenchi:** simbolo `chart.line.uptrend.xyaxis` sul colore `investment` del DesignSystem, titolo "Acquisto VWCE" / "Vendita BTC", sotto quantità e conto, importo con "−" per l'acquisto e "+" per la vendita.
+**Riga di acquisto e vendita negli elenchi:** simbolo `arrow.down.to.line` per l'acquisto e `arrow.up.to.line` per la vendita (`tray.and.arrow.down` per un asset già posseduto, nel dettaglio dell'asset), sul colore `investment` del DesignSystem, titolo "Acquisto VWCE" / "Vendita BTC", sotto quantità e conto, importo con "−" per l'acquisto e "+" per la vendita.
 
 **Editor Compra / Vendi** (sheet, come § 8.5):
 

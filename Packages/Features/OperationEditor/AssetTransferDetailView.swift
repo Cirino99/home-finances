@@ -31,7 +31,7 @@ public struct AssetTransferDetailView: View {
                 ProgressView()
             }
         }
-        .navigationTitle("Dettaglio")
+        .navigationTitle("Trasferimento di asset")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif

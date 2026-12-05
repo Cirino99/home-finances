@@ -33,7 +33,8 @@ public struct AssetTradeDetailView: View {
                 ProgressView()
             }
         }
-        .navigationTitle("Dettaglio")
+        // Il tipo di movimento al posto di "Dettaglio" (PIANO-GRAFICA § 2.1); mai vuoto, nemmeno durante il caricamento.
+        .navigationTitle(item.map { String(localized: $0.trade.kind.title) } ?? String(localized: "Movimento"))
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
