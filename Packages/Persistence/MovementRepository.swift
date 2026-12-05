@@ -12,20 +12,46 @@ struct GRDBMovementRepository: MovementRepository {
         }
     }
 
-    /// Saldo iniziale + entrate − uscite + trasferimenti ricevuti − inviati (§ 6.4), per tutti i conti.
+    /// Liquidità, valore degli asset e patrimonio (§ 6.4), per tutti i conti.
     func observeBalances() -> AsyncThrowingStream<[AccountBalance], any Error> {
         database.observe { db in
-            let sql = """
-                SELECT a.*,
-                    COALESCE((SELECT SUM(amount) FROM operation WHERE account_id = a.id AND kind = 'income'), 0) AS income,
-                    COALESCE((SELECT SUM(amount) FROM operation WHERE account_id = a.id AND kind = 'expense'), 0) AS expense,
-                    COALESCE((SELECT SUM(amount) FROM transfer WHERE to_account_id = a.id), 0) AS received,
-                    COALESCE((SELECT SUM(amount) FROM transfer WHERE from_account_id = a.id), 0) AS sent
-                FROM account a
-                ORDER BY a.sort_order, a.created_at
-                """
-            return try Row.fetchAll(db, sql: sql).map(AccountBalance.init(row:))
+            try Self.fetchBalances(in: db)
         }
+    }
+
+    /// Colonne di `AccountBalance(row:)`: saldo iniziale + entrate − uscite + trasferimenti ricevuti − inviati
+    /// − acquisti + vendite. I carichi di asset già posseduti non contano.
+    private static let balanceSelect = """
+        SELECT a.*,
+            COALESCE((SELECT SUM(amount) FROM operation WHERE account_id = a.id AND kind = 'income'), 0) AS income,
+            COALESCE((SELECT SUM(amount) FROM operation WHERE account_id = a.id AND kind = 'expense'), 0) AS expense,
+            COALESCE((SELECT SUM(amount) FROM transfer WHERE to_account_id = a.id), 0) AS received,
+            COALESCE((SELECT SUM(amount) FROM transfer WHERE from_account_id = a.id), 0) AS sent,
+            COALESCE((SELECT SUM(t.amount) FROM asset_trade t JOIN asset s ON s.id = t.asset_id
+                      WHERE s.account_id = a.id AND t.kind = 'buy'), 0) AS bought,
+            COALESCE((SELECT SUM(t.amount) FROM asset_trade t JOIN asset s ON s.id = t.asset_id
+                      WHERE s.account_id = a.id AND t.kind = 'sell'), 0) AS sold
+        FROM account a
+        """
+
+    static func fetchBalances(in db: Database) throws -> [AccountBalance] {
+        // Il valore degli asset richiede il costo medio: si calcola qui, non in SQL.
+        let holdings = Dictionary(grouping: try GRDBAssetRepository.fetchHoldings(in: db), by: \.asset.accountID)
+        return try Row.fetchAll(db, sql: "\(balanceSelect) ORDER BY a.sort_order, a.created_at").map { row in
+            let accountID: AccountID = try row.entityID("id")
+            let open = holdings[accountID, default: []].filter(\.position.isOpen)
+            return try AccountBalance(
+                row: row,
+                assetsValue: open.reduce(0) { $0 + $1.value },
+                openAssetCount: open.count
+            )
+        }
+    }
+
+    /// Liquidità attuale di un conto, per il controllo degli acquisti. `nil` se il conto non esiste.
+    static func liquidity(of account: AccountID, in db: Database) throws -> Int64? {
+        try Row.fetchOne(db, sql: "\(balanceSelect) WHERE a.id = ?", arguments: [account.databaseValue])
+            .map { try AccountBalance(row: $0).balance }
     }
 
     // MARK: Elenco

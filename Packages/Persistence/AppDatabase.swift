@@ -119,6 +119,10 @@ public final class AppDatabase: Sendable {
         GRDBMovementRepository(database: self)
     }
 
+    public var assets: any AssetRepository {
+        GRDBAssetRepository(database: self)
+    }
+
     // MARK: Dati iniziali
 
     /// `true` se il database contiene già dati: distingue un'installazione nuova
@@ -202,7 +206,8 @@ public final class AppDatabase: Sendable {
         }
     }
 
-    /// Da chiamare nella stessa transazione di ogni scrittura su account, category, operation e transfer (§ 6.2).
+    /// Da chiamare nella stessa transazione di ogni scrittura su account, category, operation, transfer,
+    /// asset e asset_trade (§ 6.2).
     func touchMetadata(_ db: Database, timestamp: String) throws {
         try db.execute(
             sql: "INSERT OR REPLACE INTO app_metadata (key, value) VALUES (?, ?), (?, ?)",
@@ -311,6 +316,42 @@ public final class AppDatabase: Sendable {
                 CREATE INDEX idx_transfer_date ON transfer(date DESC, created_at DESC);
                 CREATE INDEX idx_transfer_from ON transfer(from_account_id);
                 CREATE INDEX idx_transfer_to   ON transfer(to_account_id);
+                """)
+        }
+
+        // Asset nei conti (§ 6.2, PIANO-ASSET.md). Quantità e prezzi con 8 decimali, importi in centesimi.
+        migrator.registerMigration("v3") { db in
+            try db.execute(sql: """
+                CREATE TABLE asset (
+                    id                  TEXT PRIMARY KEY NOT NULL,
+                    account_id          TEXT NOT NULL REFERENCES account(id) ON DELETE RESTRICT,
+                    name                TEXT NOT NULL,
+                    symbol              TEXT,
+                    kind                TEXT NOT NULL CHECK (kind IN ('stock','etf','bond','crypto','commodity','other')),
+                    currency            TEXT NOT NULL,
+                    current_price       INTEGER CHECK (current_price >= 0),
+                    current_price_date  TEXT,
+                    is_archived         INTEGER NOT NULL DEFAULT 0,
+                    sort_order          INTEGER NOT NULL DEFAULT 0,
+                    created_at          TEXT NOT NULL,
+                    updated_at          TEXT NOT NULL
+                );
+
+                CREATE TABLE asset_trade (
+                    id          TEXT PRIMARY KEY NOT NULL,
+                    asset_id    TEXT NOT NULL REFERENCES asset(id) ON DELETE RESTRICT,
+                    kind        TEXT NOT NULL CHECK (kind IN ('buy','sell','opening')),
+                    quantity    INTEGER NOT NULL CHECK (quantity > 0),
+                    amount      INTEGER NOT NULL CHECK (amount > 0),
+                    date        TEXT NOT NULL,
+                    note        TEXT,
+                    created_at  TEXT NOT NULL,
+                    updated_at  TEXT NOT NULL
+                );
+
+                CREATE INDEX idx_asset_account     ON asset(account_id);
+                CREATE INDEX idx_asset_trade_asset ON asset_trade(asset_id, date, created_at);
+                CREATE INDEX idx_asset_trade_date  ON asset_trade(date DESC, created_at DESC);
                 """)
         }
         return migrator

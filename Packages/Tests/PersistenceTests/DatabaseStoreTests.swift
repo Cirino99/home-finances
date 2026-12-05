@@ -80,9 +80,13 @@ final class DatabaseStoreTests {
         return url
     }
 
-    /// Esporta un database valido e permette di manometterlo.
-    func tamperedExport(_ change: (Database) throws -> Void) async throws -> URL {
+    /// Esporta un database valido e permette di manometterlo. `prepare` aggiunge dati prima dell'export.
+    func tamperedExport(
+        _ change: (Database) throws -> Void,
+        prepare: (DatabaseStore) async throws -> Void = { _ in }
+    ) async throws -> URL {
         let store = try await makeStore("source", operations: 1)
+        try await prepare(store)
         let exported = try await store.exportDatabase()
         try tamper(fileAt: exported, change)
         return exported
@@ -243,6 +247,82 @@ final class DatabaseStoreTests {
         try await expectRejected(file, .unexpectedContent)
     }
 
+    // MARK: Asset (§ 10.4)
+
+    /// Asset con un carico, un acquisto, una vendita e un prezzo inserito a mano.
+    func addAssets(to store: DatabaseStore) async throws -> AssetID {
+        let database = try currentDatabase(of: store)
+        let broker = try await database.accounts.create(name: "Broker", currency: "EUR", initialBalance: 100_000)
+        // Giorni diversi: nello stesso giorno l'ordine dipenderebbe dall'istante di creazione.
+        let day = try #require(Day(string: "2026-02-01"))
+        let nextDay = try #require(Day(string: "2026-02-02"))
+        let lastDay = try #require(Day(string: "2026-02-03"))
+        let asset = try await database.assets.createAsset(
+            AssetDraft(name: "Vanguard FTSE All-World", symbol: "VWCE", kind: .etf),
+            in: broker.id,
+            firstTrade: AssetTradeDraft(kind: .opening, quantity: 5 * AssetUnits.perUnit, amount: 50_000, date: day)
+        )
+        try await database.assets.createTrade(
+            AssetTradeDraft(kind: .buy, quantity: 5 * AssetUnits.perUnit, amount: 60_000, date: nextDay), for: asset.id
+        )
+        try await database.assets.createTrade(
+            AssetTradeDraft(kind: .sell, quantity: 2 * AssetUnits.perUnit, amount: 26_000, date: lastDay), for: asset.id
+        )
+        try await database.assets.updatePrice(asset.id, price: 125 * AssetUnits.perUnit, date: lastDay)
+        return asset.id
+    }
+
+    @Test func importKeepsAssets() async throws {
+        let source = try await makeStore("source", operations: 1)
+        let assetID = try await addAssets(to: source)
+        let target = try await makeStore("target")
+
+        let preview = try await target.prepareImport(from: try await source.exportDatabase())
+        #expect(preview.incoming.movementCount == 3, "1 operazione, 1 acquisto, 1 vendita; il carico no")
+        _ = try await target.performImport(preview)
+
+        let sourceBalances = try await first(try currentDatabase(of: source).movements.observeBalances())
+        let targetBalances = try await first(try currentDatabase(of: target).movements.observeBalances())
+        #expect(sourceBalances == targetBalances, "Stessa liquidità e stesso valore degli asset")
+        let holding = try #require(try await first(try currentDatabase(of: target).assets.observeHolding(assetID)))
+        #expect(holding.position.quantity == 8 * AssetUnits.perUnit)
+        #expect(holding.asset.currentPrice == 125 * AssetUnits.perUnit)
+    }
+
+    @Test func importsVersion2FileWithoutAssetTables() async throws {
+        let file = try makeVersion1File(operations: 2)
+        let queue = try DatabaseQueue(path: file.path)
+        try AppDatabase.migrator.migrate(queue, upTo: "v2")
+        try queue.close()
+
+        let target = try await makeStore("target", operations: 1)
+        #expect(try await target.performImport(try await target.prepareImport(from: file)) == 2)
+        let database = try currentDatabase(of: target)
+        let hasAssetTrades = try await database.writer.read { try $0.tableExists("asset_trade") }
+        #expect(hasAssetTrades, "La v3 eseguita dopo l'import")
+    }
+
+    @Test func rejectsSaleBeyondHoldings() async throws {
+        let file = try await tamperedExport { db in
+            try db.execute(sql: "UPDATE asset_trade SET quantity = quantity * 10 WHERE kind = 'sell'")
+        } prepare: { store in
+            _ = try await self.addAssets(to: store)
+        }
+        try await expectRejected(file, .corruptedData)
+    }
+
+    @Test func rejectsTradeOfMissingAsset() async throws {
+        let file = try await tamperedExport { db in
+            try db.execute(sql: "PRAGMA foreign_keys = OFF")
+            try db.execute(sql: "UPDATE asset_trade SET asset_id = ? WHERE kind = 'buy'", arguments: [UUID().uuidString])
+        } prepare: { store in
+            _ = try await self.addAssets(to: store)
+        }
+        await #expect(throws: DataTransferError.self) {
+            _ = try await self.makeStore("target").prepareImport(from: file)
+        }
+    }
+
     @Test func rejectsTransferToSameAccount() async throws {
         let file = try await tamperedExport { db in
             try db.execute(sql: "PRAGMA ignore_check_constraints = ON")
@@ -401,8 +481,9 @@ final class DatabaseStoreTests {
         let store = try await makeStore("source", operations: 1)
         let exported = try await store.exportDatabase()
         var data = try Data(contentsOf: exported)
-        // Si danneggia il contenuto, oltre l'intestazione di SQLite.
-        for index in 200..<min(data.count, 3000) {
+        // Si danneggia tutto il contenuto dopo l'intestazione di SQLite (100 byte). Un intervallo fisso
+        // dentro la prima pagina non basta: con lo schema della `v3` può cadere in spazio libero.
+        for index in 100..<data.count {
             data[index] = 0xFF
         }
         let file = try writeFile(data, name: "corrotto.homefinances")

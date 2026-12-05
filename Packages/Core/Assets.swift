@@ -121,6 +121,8 @@ public enum AssetDraftError: Error, Equatable {
     case nameEmpty
     case nameTooLong
     case symbolTooLong
+    /// Il prezzo attuale non può essere negativo.
+    case priceNegative
 }
 
 /// Nome, simbolo e tipo di un asset da creare o modificare (§ 8.9).

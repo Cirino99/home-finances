@@ -113,13 +113,14 @@ struct GRDBAccountRepository: AccountRepository {
     }
 
     func remove(_ id: AccountID) async throws -> RemovalOutcome {
-        // Anche un conto usato solo da trasferimenti va archiviato, non cancellato (§ 6.1).
+        // Anche un conto usato solo da trasferimenti o con asset va archiviato, non cancellato (§ 6.1).
         try await removeRow(
             id,
             table: "account",
             usages: [
                 "SELECT 1 FROM operation WHERE account_id = :id",
                 "SELECT 1 FROM transfer WHERE from_account_id = :id OR to_account_id = :id",
+                "SELECT 1 FROM asset WHERE account_id = :id",
             ],
             database: database
         ) { db in
@@ -161,12 +162,12 @@ private func validName(_ name: String) throws -> String {
     return trimmed
 }
 
-private func nextSortOrder(table: String, in db: Database) throws -> Int {
+func nextSortOrder(table: String, in db: Database) throws -> Int {
     try Int.fetchOne(db, sql: "SELECT COALESCE(MAX(sort_order), -1) + 1 FROM \(table)") ?? 0
 }
 
 /// Esegue `update`, verifica che abbia toccato la riga e aggiorna i metadati nella stessa transazione.
-private func updateRow(
+func updateRow(
     database: AppDatabase,
     update: @escaping @Sendable (Database, String) throws -> Void
 ) async throws {
@@ -178,7 +179,7 @@ private func updateRow(
     }
 }
 
-private func setArchivedFlag<Entity>(
+func setArchivedFlag<Entity>(
     _ id: EntityID<Entity>,
     isArchived: Bool,
     table: String,
@@ -209,7 +210,7 @@ private func reorderRows<Entity>(_ ids: [EntityID<Entity>], table: String, datab
 
 /// Cancella la riga, o la archivia se è usata da operazioni o trasferimenti.
 /// `usages` sono le condizioni che la trovano collegata, con `:id` al posto dell'identificatore.
-private func removeRow<Entity>(
+func removeRow<Entity>(
     _ id: EntityID<Entity>,
     table: String,
     usages: [String],

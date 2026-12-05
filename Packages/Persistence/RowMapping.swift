@@ -137,13 +137,78 @@ extension MovementListItem {
 }
 
 extension AccountBalance {
-    init(row: Row) throws {
+    /// Il valore degli asset non viene da SQL: serve il costo medio, calcolato in `AssetPosition`.
+    init(row: Row, assetsValue: Int64 = 0, openAssetCount: Int = 0) throws {
         self.init(
             account: try Account(row: row),
             income: row["income"],
             expense: row["expense"],
             received: row["received"],
-            sent: row["sent"]
+            sent: row["sent"],
+            bought: row["bought"],
+            sold: row["sold"],
+            assetsValue: assetsValue,
+            openAssetCount: openAssetCount
+        )
+    }
+}
+
+extension Asset {
+    /// `prefix` per le righe di una join, dove le colonne dell'asset hanno un alias.
+    init(row: Row, prefix: String = "") throws {
+        let kindName: String = row[prefix + "kind"]
+        guard let kind = AssetKind(rawValue: kindName) else {
+            throw PersistenceError.corruptedValue(column: prefix + "kind")
+        }
+        let priceDate: String? = row[prefix + "current_price_date"]
+        self.init(
+            id: try row.entityID(prefix + "id"),
+            accountID: try row.entityID(prefix + "account_id"),
+            name: row[prefix + "name"],
+            symbol: row[prefix + "symbol"],
+            kind: kind,
+            currency: row[prefix + "currency"],
+            currentPrice: row[prefix + "current_price"],
+            currentPriceDate: try priceDate.map { string in
+                guard let day = Day(string: string) else {
+                    throw PersistenceError.corruptedValue(column: prefix + "current_price_date")
+                }
+                return day
+            },
+            isArchived: row[prefix + "is_archived"],
+            sortOrder: row[prefix + "sort_order"],
+            createdAt: try row.timestamp(prefix + "created_at"),
+            updatedAt: try row.timestamp(prefix + "updated_at")
+        )
+    }
+}
+
+extension AssetTrade {
+    init(row: Row) throws {
+        let kindName: String = row["kind"]
+        guard let kind = AssetTradeKind(rawValue: kindName) else {
+            throw PersistenceError.corruptedValue(column: "kind")
+        }
+        self.init(
+            id: try row.entityID("id"),
+            assetID: try row.entityID("asset_id"),
+            kind: kind,
+            quantity: row["quantity"],
+            amount: row["amount"],
+            date: try row.day("date"),
+            note: row["note"],
+            createdAt: try row.timestamp("created_at"),
+            updatedAt: try row.timestamp("updated_at")
+        )
+    }
+}
+
+extension AssetTradeListItem {
+    init(row: Row) throws {
+        self.init(
+            trade: try AssetTrade(row: row),
+            asset: try Asset(row: row, prefix: "s_"),
+            accountName: row["account_name"]
         )
     }
 }

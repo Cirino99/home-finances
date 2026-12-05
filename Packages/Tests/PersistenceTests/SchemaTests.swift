@@ -91,7 +91,44 @@ struct SchemaTests {
                 #expect(indexes.contains(index), "Manca l'indice \(index)")
             }
         }
-        #expect(AppDatabase.migrator.migrations == ["v1", "v2"])
+        #expect(AppDatabase.migrator.migrations == ["v1", "v2", "v3"])
+    }
+
+    @Test func migrationCreatesAssetTables() throws {
+        let database = try AppDatabase.inMemory()
+        try database.writer.read { db in
+            #expect(try db.tableExists("asset"))
+            #expect(try db.tableExists("asset_trade"))
+            let indexes = try db.indexes(on: "asset").map(\.name) + db.indexes(on: "asset_trade").map(\.name)
+            for index in ["idx_asset_account", "idx_asset_trade_asset", "idx_asset_trade_date"] {
+                #expect(indexes.contains(index), "Manca l'indice \(index)")
+            }
+        }
+    }
+
+    @Test func databaseEnforcesAssetChecks() async throws {
+        let fixture = try await Fixture()
+        let asset = try await fixture.database.assets.createAsset(
+            AssetDraft(name: "Oro", kind: .commodity), in: fixture.account.id, firstTrade: nil
+        )
+        let insertTrade = """
+            INSERT INTO asset_trade (id, asset_id, kind, quantity, amount, date, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, '2026-12-01', '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z')
+            """
+        for (kind, quantity, amount) in [("buy", 0, 100), ("buy", 1, 0), ("gift", 1, 100)] as [(String, Int, Int)] {
+            #expect(throws: DatabaseError.self) {
+                try fixture.execute(insertTrade, arguments: [UUID().uuidString, asset.id.databaseValue, kind, quantity, amount])
+            }
+        }
+        #expect(throws: DatabaseError.self) {
+            try fixture.execute("UPDATE asset SET kind = 'house' WHERE id = ?", arguments: [asset.id.databaseValue])
+        }
+        #expect(throws: DatabaseError.self) {
+            try fixture.execute("UPDATE asset SET current_price = -1 WHERE id = ?", arguments: [asset.id.databaseValue])
+        }
+        #expect(throws: DatabaseError.self, "RESTRICT: un conto con asset non si cancella") {
+            try fixture.execute("DELETE FROM account WHERE id = ?", arguments: [fixture.account.id.databaseValue])
+        }
     }
 
     @Test func databaseEnforcesTransferChecks() async throws {
@@ -146,7 +183,7 @@ struct SchemaTests {
         let applied = try await database.writer.read { db in
             try String.fetchAll(db, sql: "SELECT identifier FROM grdb_migrations ORDER BY identifier")
         }
-        #expect(applied == ["v1", "v2"])
+        #expect(applied == ["v1", "v2", "v3"])
         #expect(try await database.operations.allItems().count == 2)
         #expect(try await database.movements.allMovements().count == 2)
 

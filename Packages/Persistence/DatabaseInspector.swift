@@ -38,10 +38,16 @@ enum DatabaseInspector {
         guard let databaseID = values[MetadataKey.databaseID] else {
             throw DataTransferError.corruptedData
         }
-        // Movimenti = operazioni + trasferimenti (§ 10.4). Un file creato prima della `v2` non ha la tabella.
-        let movements = try db.tableExists("transfer")
-            ? "SELECT date FROM operation UNION ALL SELECT date FROM transfer"
-            : "SELECT date FROM operation"
+        // Movimenti = operazioni + trasferimenti + acquisti e vendite di asset (§ 10.4). Un file creato
+        // prima della `v2` o della `v3` non ha le tabelle; i carichi di asset già posseduti non sono movimenti.
+        var sources = ["SELECT date FROM operation"]
+        if try db.tableExists("transfer") {
+            sources.append("SELECT date FROM transfer")
+        }
+        if try db.tableExists("asset_trade") {
+            sources.append("SELECT date FROM asset_trade WHERE kind IN ('buy', 'sell')")
+        }
+        let movements = sources.joined(separator: " UNION ALL ")
         let row = try Row.fetchOne(db, sql: "SELECT COUNT(*) AS count, MAX(date) AS latest FROM (\(movements))")
         let latest: String? = row?["latest"]
         return DatabaseSummary(
@@ -109,6 +115,32 @@ enum DatabaseInspector {
             let transfer = try AccountTransfer(row: row)
             // Il vincolo c'è nello schema, ma un file manomesso può averlo aggirato.
             guard transfer.fromAccountID != transfer.toAccountID, transfer.amount > 0 else {
+                throw DataTransferError.corruptedData
+            }
+        }
+        guard try db.tableExists("asset") else { return }
+        try checkAssets(db)
+    }
+
+    /// Asset e movimenti leggibili, con importi e quantità positivi, prezzi non negativi e, per ogni asset,
+    /// nessuna vendita oltre la quantità posseduta in quel momento (§ 10.4).
+    private static func checkAssets(_ db: Database) throws {
+        var assets: [AssetID: Asset] = [:]
+        for row in try Row.fetchAll(db, sql: "SELECT * FROM asset") {
+            let asset = try Asset(row: row)
+            guard (asset.currentPrice ?? 0) >= 0 else { throw DataTransferError.corruptedData }
+            assets[asset.id] = asset
+        }
+        let trades = try Row.fetchAll(db, sql: "SELECT * FROM asset_trade").map(AssetTrade.init(row:))
+        for trade in trades {
+            guard trade.quantity > 0, trade.amount > 0, assets[trade.assetID] != nil else {
+                throw DataTransferError.corruptedData
+            }
+        }
+        for assetTrades in Dictionary(grouping: trades, by: \.assetID).values {
+            do {
+                _ = try AssetPosition(trades: assetTrades)
+            } catch {
                 throw DataTransferError.corruptedData
             }
         }

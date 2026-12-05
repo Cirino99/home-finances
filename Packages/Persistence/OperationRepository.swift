@@ -114,7 +114,7 @@ struct GRDBOperationRepository: OperationRepository {
         database.observe { db in
             let row = try Row.fetchOne(
                 db,
-                sql: "SELECT \(Self.totalsColumns) FROM operation WHERE date BETWEEN ? AND ?",
+                sql: "SELECT \(Self.totalsColumns) FROM \(Self.cashFlows) WHERE date BETWEEN ? AND ?",
                 arguments: [month.firstDay.string, month.lastDay.string]
             )
             return row?.periodTotals() ?? PeriodTotals()
@@ -123,7 +123,7 @@ struct GRDBOperationRepository: OperationRepository {
 
     func observeMonthlyTotals(year: Int?) -> AsyncThrowingStream<[MonthTotals], any Error> {
         database.observe { db in
-            var sql = "SELECT substr(date, 1, 7) AS period, \(Self.totalsColumns) FROM operation"
+            var sql = "SELECT substr(date, 1, 7) AS period, \(Self.totalsColumns) FROM \(Self.cashFlows)"
             var arguments = StatementArguments()
             if let year {
                 sql += " WHERE date BETWEEN ? AND ?"
@@ -144,7 +144,7 @@ struct GRDBOperationRepository: OperationRepository {
         database.observe { db in
             let sql = """
                 SELECT substr(date, 1, 4) AS period, \(Self.totalsColumns)
-                FROM operation GROUP BY period ORDER BY period DESC
+                FROM \(Self.cashFlows) GROUP BY period ORDER BY period DESC
                 """
             return try Row.fetchAll(db, sql: sql).map { row in
                 let period: String = row["period"]
@@ -157,6 +157,15 @@ struct GRDBOperationRepository: OperationRepository {
     }
 
     // MARK: Supporto
+
+    /// Entrate e uscite del mese (§ 6.4): le operazioni, più gli acquisti di asset come uscite e le vendite
+    /// come entrate, per l'intero controvalore. I carichi di asset già posseduti e i trasferimenti non contano.
+    private static let cashFlows = """
+        (SELECT kind, amount, date FROM operation
+         UNION ALL
+         SELECT CASE kind WHEN 'buy' THEN 'expense' ELSE 'income' END, amount, date
+         FROM asset_trade WHERE kind IN ('buy', 'sell'))
+        """
 
     private static let totalsColumns = """
         COALESCE(SUM(CASE WHEN kind = 'income' THEN amount END), 0) AS income, \
