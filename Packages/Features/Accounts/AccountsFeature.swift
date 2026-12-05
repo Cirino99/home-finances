@@ -12,9 +12,12 @@ public struct AccountsView: View {
     public init(
         operations: any OperationRepository,
         transfers: any TransferRepository,
-        movements: any MovementRepository
+        movements: any MovementRepository,
+        assets: any AssetRepository
     ) {
-        repositories = AccountsRepositories(operations: operations, transfers: transfers, movements: movements)
+        repositories = AccountsRepositories(
+            operations: operations, transfers: transfers, movements: movements, assets: assets
+        )
     }
 
     public var body: some View {
@@ -28,7 +31,11 @@ public struct AccountsView: View {
             placeholderSymbol: "building.columns",
             // Il dettaglio di un conto ha già il nome come titolo: la barra serve solo per tornare indietro.
             detailTitle: { route in
-                if case .account = route { nil } else { String(localized: "Dettaglio") }
+                switch route {
+                case .account: nil
+                case .asset: String(localized: "Asset")
+                case .operation, .transfer, .assetTrade: String(localized: "Dettaglio")
+                }
             }
         ) { selection in
             AccountsListView(repositories: repositories, selection: selection)
@@ -48,6 +55,14 @@ public struct AccountsView: View {
             }
         case .transfer(let id):
             TransferDetailView(id: id, transfers: repositories.transfers) {
+                router.accountsPath.removeAll { $0 == route }
+            }
+        case .asset(let id):
+            AssetDetailView(assetID: id, assets: repositories.assets) {
+                router.accountsPath.removeAll { $0 == route }
+            }
+        case .assetTrade(let id):
+            AssetTradeDetailView(id: id, assets: repositories.assets) {
                 router.accountsPath.removeAll { $0 == route }
             }
         }
@@ -73,7 +88,7 @@ typealias AccountsList<Content: View> = SelectableList<AccountsRoute, Content>
 
 // MARK: Elenco dei conti
 
-/// Saldo totale, conti attivi e conti archiviati con un saldo (§ 8.7).
+/// Saldo totale (o patrimonio, con gli asset), conti attivi e conti archiviati con un saldo (§ 8.7).
 struct AccountsListView: View {
     let selection: Binding<AccountsRoute?>?
     @State private var model: AccountsModel
@@ -90,7 +105,13 @@ struct AccountsListView: View {
         AccountsList(selection: selection) {
             if let currency = model.currency {
                 Section {
-                    BalanceHeader(title: "Saldo totale", amount: model.total, currency: currency)
+                    if model.hasAssets {
+                        BalanceHeader(title: "Patrimonio totale", amount: model.netWorth, currency: currency)
+                        AmountRow(title: "Liquidità", amount: model.total, currency: currency)
+                        AmountRow(title: "Investimenti", amount: model.totalAssets, currency: currency)
+                    } else {
+                        BalanceHeader(title: "Saldo totale", amount: model.total, currency: currency)
+                    }
                 }
             }
             if !model.activeBalances.isEmpty {
@@ -189,8 +210,12 @@ struct AccountDetailView: View {
     @Environment(AppRouter.self) private var router
 
     init(accountID: AccountID, repositories: AccountsRepositories) {
-        _model = State(initialValue: AccountDetailModel(accountID: accountID, movements: repositories.movements))
+        _model = State(initialValue: AccountDetailModel(
+            accountID: accountID, movements: repositories.movements, assets: repositories.assets
+        ))
     }
+
+    @State private var showsClosedAssets = false
 
     var body: some View {
         Group {
@@ -225,20 +250,42 @@ struct AccountDetailView: View {
                     }
                 }
             }
+            if model.showsAssetActions {
+                ToolbarItem(placement: .primaryAction) {
+                    Menu("Asset", systemImage: "plus") {
+                        Button("Compra asset", systemImage: "cart") {
+                            router.newTrade(.buy, account: model.accountID)
+                        }
+                        Button("Aggiungi asset posseduto", systemImage: "tray.and.arrow.down") {
+                            router.newTrade(.opening, account: model.accountID)
+                        }
+                    }
+                }
+            }
         }
         .tooFewAccountsAlert(isPresented: $isShowingTooFewAccounts)
         .task { await model.observeBalance() }
         .task { await model.observeRecent() }
+        .task { await model.observeHoldings() }
     }
 
     private func details(_ balance: AccountBalance) -> some View {
         List {
             Section {
-                BalanceHeader(title: "Saldo", amount: balance.balance, currency: balance.account.currency)
+                if balance.hasAssets {
+                    BalanceHeader(title: "Liquidità", amount: balance.balance, currency: balance.account.currency)
+                    AmountRow(title: "Asset", amount: balance.assetsValue, currency: balance.account.currency)
+                    AmountRow(title: "Patrimonio", amount: balance.netWorth, currency: balance.account.currency)
+                } else {
+                    BalanceHeader(title: "Saldo", amount: balance.balance, currency: balance.account.currency)
+                }
                 if balance.account.isArchived {
                     Label("Conto archiviato", systemImage: "archivebox")
                         .foregroundStyle(.secondary)
                 }
+            }
+            if !model.holdings.isEmpty {
+                assetsSection
             }
             Section("Ultime movimentazioni") {
                 if model.hasLoadedRecent, model.recent.isEmpty {
@@ -267,6 +314,46 @@ struct AccountDetailView: View {
 
     private var today: Day {
         Day(containing: Date())
+    }
+
+    /// Asset posseduti; quelli chiusi o archiviati dietro "Mostra chiusi" (§ 8.9).
+    private var assetsSection: some View {
+        Section {
+            ForEach(model.openHoldings) { holding in
+                AccountsRouteRow(route: .asset(holding.id), isSelectable: false) {
+                    AssetHoldingRow(holding: holding)
+                }
+            }
+            if showsClosedAssets {
+                ForEach(model.closedHoldings) { holding in
+                    AccountsRouteRow(route: .asset(holding.id), isSelectable: false) {
+                        AssetHoldingRow(holding: holding)
+                    }
+                }
+            }
+            if !model.closedHoldings.isEmpty {
+                Button(showsClosedAssets ? "Nascondi chiusi" : "Mostra chiusi") {
+                    withAnimation { showsClosedAssets.toggle() }
+                }
+            }
+        } header: {
+            Text("Asset")
+        }
+    }
+}
+
+/// Riga di riepilogo sotto un saldo in evidenza: liquidità, asset, patrimonio (§ 8.7).
+struct AmountRow: View {
+    let title: LocalizedStringKey
+    let amount: Int64
+    let currency: String
+
+    var body: some View {
+        LabeledContent(title) {
+            Text(MoneyFormat.string(minorUnits: amount, currency: currency, signed: true))
+                .monospacedDigit()
+                .foregroundStyle(amount < 0 ? Color.expense : Color.primary)
+        }
     }
 }
 
@@ -313,13 +400,35 @@ struct AccountBalanceRow: View {
             if !isLarge {
                 Spacer()
             }
-            Text(amountText)
-                .monospacedDigit()
-                .foregroundStyle(balance.balance < 0 ? Color.expense : Color.primary)
+            VStack(alignment: isLarge ? .leading : .trailing, spacing: 2) {
+                Text(amountText)
+                    .monospacedDigit()
+                    .foregroundStyle(balance.balance < 0 ? Color.expense : Color.primary)
+                // La liquidità resta il numero principale; sotto, se ci sono, gli asset (§ 8.7).
+                if let assetsText {
+                    Text("Asset \(assetsText)")
+                        .font(.footnote)
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                }
+            }
         }
         .padding(.vertical, 4)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(balance.account.name), saldo \(amountText)")
+        .accessibilityLabel(accessibilityText)
+    }
+
+    private var assetsText: String? {
+        guard balance.hasAssets else { return nil }
+        return MoneyFormat.string(minorUnits: balance.assetsValue, currency: balance.account.currency)
+    }
+
+    private var accessibilityText: String {
+        if let assetsText {
+            String(localized: "\(balance.account.name), liquidità \(amountText), asset \(assetsText)")
+        } else {
+            String(localized: "\(balance.account.name), saldo \(amountText)")
+        }
     }
 
     private var amountText: String {

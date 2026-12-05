@@ -64,11 +64,13 @@ public enum HomeRoute: Hashable, Sendable {
     case transfer(TransferID)
 }
 
-/// Percorso del tab Conti (§ 8.7): un conto, e da lì un suo movimento.
+/// Percorso del tab Conti (§ 8.7): un conto, e da lì un suo movimento o un suo asset (§ 8.9).
 public enum AccountsRoute: Hashable, Sendable {
     case account(AccountID)
     case operation(OperationID)
     case transfer(TransferID)
+    case asset(AssetID)
+    case assetTrade(AssetTradeID)
 }
 
 /// Azioni sui dati chieste dalle Impostazioni o dal menu del Mac (§ 10). Le esegue la radice dell'app:

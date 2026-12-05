@@ -58,7 +58,8 @@ struct RootTabView: View {
                 AccountsView(
                     operations: database.operations,
                     transfers: database.transfers,
-                    movements: database.movements
+                    movements: database.movements,
+                    assets: database.assets
                 )
             }
         }

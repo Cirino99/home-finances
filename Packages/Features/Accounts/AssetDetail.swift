@@ -1,0 +1,383 @@
+import Core
+import DesignSystem
+import Foundation
+import Observation
+import SwiftUI
+
+// MARK: Modello
+
+/// Un asset con la sua posizione e i suoi movimenti (§ 8.9). Si aggiorna da solo dopo ogni movimento.
+@MainActor
+@Observable
+final class AssetDetailModel {
+    let assetID: AssetID
+    private(set) var holding: AssetHolding?
+    private(set) var trades: [AssetTradeListItem] = []
+    private(set) var hasLoaded = false
+    private(set) var loadFailed = false
+
+    private let assets: any AssetRepository
+
+    init(assetID: AssetID, assets: any AssetRepository) {
+        self.assetID = assetID
+        self.assets = assets
+    }
+
+    var isMissing: Bool {
+        hasLoaded && holding == nil
+    }
+
+    /// Su un asset archiviato non si compra; vendere quello che resta si può.
+    var canBuy: Bool {
+        holding.map { !$0.asset.isArchived } ?? false
+    }
+
+    var canSell: Bool {
+        holding?.position.isOpen ?? false
+    }
+
+    /// Archiviare un asset ancora posseduto chiede conferma: il suo valore resta nel patrimonio (§ 8.9).
+    var archivingNeedsConfirmation: Bool {
+        holding.map { !$0.asset.isArchived && $0.position.isOpen } ?? false
+    }
+
+    /// Il realizzato si mostra solo se c'è stata almeno una vendita.
+    var hasSales: Bool {
+        trades.contains { $0.trade.kind == .sell }
+    }
+
+    func observeHolding() async {
+        do {
+            for try await value in assets.observeHolding(assetID) {
+                holding = value
+                hasLoaded = true
+            }
+        } catch {
+            loadFailed = true
+        }
+    }
+
+    func observeTrades() async {
+        do {
+            for try await value in assets.observeTrades(asset: assetID) {
+                trades = value
+            }
+        } catch {
+            loadFailed = true
+        }
+    }
+
+    func setArchived(_ isArchived: Bool) async throws {
+        try await assets.setArchived(assetID, isArchived: isArchived)
+    }
+
+    /// Cancella l'asset se non ha movimenti, altrimenti lo archivia.
+    func remove() async throws -> RemovalOutcome {
+        try await assets.remove(assetID)
+    }
+}
+
+// MARK: Vista
+
+/// Valore, profitto/perdita, prezzo medio e prezzo attuale, movimenti (§ 8.9).
+struct AssetDetailView: View {
+    @State private var model: AssetDetailModel
+    @State private var isConfirmingArchive = false
+    @State private var isConfirmingRemoval = false
+    @State private var actionFailed = false
+    @Environment(AppRouter.self) private var router
+    @Environment(\.dismiss) private var dismiss
+    private let onRemoved: () -> Void
+
+    init(assetID: AssetID, assets: any AssetRepository, onRemoved: @escaping () -> Void) {
+        _model = State(initialValue: AssetDetailModel(assetID: assetID, assets: assets))
+        self.onRemoved = onRemoved
+    }
+
+    var body: some View {
+        Group {
+            if let holding = model.holding {
+                details(holding)
+            } else if model.isMissing {
+                ContentUnavailableView("Asset non disponibile", systemImage: "exclamationmark.triangle")
+            } else if model.loadFailed {
+                ContentUnavailableView(
+                    "Dati non disponibili",
+                    systemImage: "exclamationmark.triangle",
+                    description: Text("Non è stato possibile caricare l'asset.")
+                )
+            } else {
+                ProgressView()
+            }
+        }
+        .navigationTitle(model.holding?.asset.shortName ?? String(localized: "Asset"))
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
+        .toolbar {
+            if let holding = model.holding {
+                toolbar(holding)
+            }
+        }
+        .alert("Operazione non riuscita", isPresented: $actionFailed) {
+            Button("OK", role: .cancel) {}
+        }
+        .task { await model.observeHolding() }
+        .task { await model.observeTrades() }
+    }
+
+    @ToolbarContentBuilder
+    private func toolbar(_ holding: AssetHolding) -> some ToolbarContent {
+        let account = holding.asset.accountID
+        ToolbarItem(placement: .primaryAction) {
+            Menu("Altro", systemImage: "ellipsis.circle") {
+                Button("Modifica", systemImage: "pencil") { router.editor = .editAsset(model.assetID) }
+                if holding.asset.isArchived {
+                    Button("Ripristina", systemImage: "tray.and.arrow.up") { setArchived(false) }
+                } else {
+                    Button("Archivia", systemImage: "archivebox") {
+                        if model.archivingNeedsConfirmation {
+                            isConfirmingArchive = true
+                        } else {
+                            setArchived(true)
+                        }
+                    }
+                }
+                if model.trades.isEmpty {
+                    Button("Elimina", systemImage: "trash", role: .destructive) { isConfirmingRemoval = true }
+                }
+            }
+            .confirmationDialog(
+                "Archiviare un asset che possiedi?",
+                isPresented: $isConfirmingArchive,
+                titleVisibility: .visible
+            ) {
+                Button("Archivia") { setArchived(true) }
+            } message: {
+                Text("Non lo vedrai tra gli asset del conto, ma il suo valore resta nel patrimonio.")
+            }
+            .confirmationDialog("Eliminare questo asset?", isPresented: $isConfirmingRemoval, titleVisibility: .visible) {
+                Button("Elimina", role: .destructive, action: remove)
+            }
+        }
+        if model.canSell {
+            ToolbarItem(placement: .primaryAction) {
+                Button("Vendi") { router.newTrade(.sell, account: account, asset: model.assetID) }
+            }
+        }
+        if model.canBuy {
+            ToolbarItem(placement: .primaryAction) {
+                Button("Compra") { router.newTrade(.buy, account: account, asset: model.assetID) }
+            }
+        }
+    }
+
+    private func details(_ holding: AssetHolding) -> some View {
+        let asset = holding.asset
+        let position = holding.position
+        return List {
+            Section {
+                VStack(spacing: 8) {
+                    HStack(spacing: 8) {
+                        AssetIcon(kind: asset.kind)
+                        Text(verbatim: asset.name)
+                            .font(.headline)
+                            .multilineTextAlignment(.center)
+                    }
+                    Text(MoneyFormat.string(minorUnits: holding.value, currency: asset.currency))
+                        .font(.largeTitle.bold())
+                        .monospacedDigit()
+                        .minimumScaleFactor(0.5)
+                        .lineLimit(1)
+                    if let unrealized = holding.unrealized {
+                        ProfitText(amount: unrealized, fraction: holding.unrealizedFraction, currency: asset.currency)
+                    } else if position.isOpen {
+                        Text("Prezzo da inserire: il valore è il costo di carico.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                    }
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 8)
+                .listRowSeparator(.hidden)
+                .accessibilityElement(children: .combine)
+                if asset.isArchived {
+                    Label("Asset archiviato", systemImage: "archivebox")
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            Section {
+                LabeledContent("Quantità", value: AssetUnitsFormat.quantity(position.quantity))
+                if let averageCost = position.averageCost {
+                    LabeledContent("Prezzo medio di carico", value: averageCost.formatted(.currency(code: asset.currency).precision(.fractionLength(2...AssetUnits.fractionDigits))))
+                    LabeledContent("Costo di carico", value: MoneyFormat.string(minorUnits: position.costBasisMinorUnits, currency: asset.currency))
+                }
+                LabeledContent("Prezzo attuale") {
+                    if let price = asset.currentPrice {
+                        VStack(alignment: .trailing) {
+                            Text(verbatim: AssetUnitsFormat.price(price, currency: asset.currency))
+                            if let date = asset.currentPriceDate {
+                                Text("al \(DayFormat.long(date))")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    } else {
+                        Text("Da inserire")
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                Button("Aggiorna prezzo", systemImage: "arrow.clockwise") {
+                    router.editor = .updatePrice(model.assetID)
+                }
+                if model.hasSales {
+                    LabeledContent("Realizzato") {
+                        ProfitText(amount: position.realizedMinorUnits, fraction: nil, currency: asset.currency)
+                    }
+                }
+                if let symbol = asset.symbol {
+                    LabeledContent("Simbolo", value: symbol)
+                }
+                LabeledContent("Tipo") { Text(asset.kind.title) }
+                LabeledContent("Conto", value: holding.accountName)
+            }
+
+            Section("Movimenti") {
+                ForEach(model.trades) { item in
+                    AccountsRouteRow(route: .assetTrade(item.id), isSelectable: false) {
+                        AssetTradeRow(item: item)
+                    }
+                }
+            }
+        }
+    }
+
+    private func setArchived(_ isArchived: Bool) {
+        Task {
+            do {
+                try await model.setArchived(isArchived)
+            } catch {
+                actionFailed = true
+            }
+        }
+    }
+
+    private func remove() {
+        Task {
+            do {
+                if try await model.remove() == .deleted {
+                    onRemoved()
+                }
+            } catch {
+                actionFailed = true
+            }
+        }
+    }
+}
+
+// MARK: Righe
+
+/// Un asset negli elenchi di un conto: valore e profitto/perdita (§ 8.9).
+struct AssetHoldingRow: View {
+    let holding: AssetHolding
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        let asset = holding.asset
+        let isLarge = dynamicTypeSize.isAccessibilitySize
+        let layout = isLarge
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            : AnyLayout(HStackLayout(spacing: 12))
+        layout {
+            AssetIcon(kind: asset.kind)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(verbatim: asset.symbol ?? asset.name)
+                    .lineLimit(1)
+                Text(verbatim: subtitle)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(isLarge ? nil : 1)
+            }
+            if !isLarge {
+                Spacer()
+            }
+            VStack(alignment: isLarge ? .leading : .trailing, spacing: 2) {
+                Text(MoneyFormat.string(minorUnits: holding.value, currency: asset.currency))
+                    .monospacedDigit()
+                if let unrealized = holding.unrealized {
+                    ProfitText(amount: unrealized, fraction: holding.unrealizedFraction, currency: asset.currency)
+                        .font(.footnote)
+                } else if holding.position.isOpen {
+                    Text("Prezzo da inserire")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                } else {
+                    Text("Chiuso")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+        .padding(.vertical, 2)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(accessibilityText)
+    }
+
+    /// Con il simbolo: "Vanguard FTSE All-World · 12 quote"; senza, solo le quote.
+    private var subtitle: String {
+        let quantity = String(localized: "\(AssetUnitsFormat.quantity(holding.position.quantity)) quote")
+        return holding.asset.symbol == nil ? quantity : "\(holding.asset.name) · \(quantity)"
+    }
+
+    /// "ETF, VWCE, 12 quote, 1.320 euro, in profitto del 6,4 %" (§ 8.9).
+    private var accessibilityText: String {
+        let asset = holding.asset
+        var parts = [
+            String(localized: asset.kind.title),
+            asset.symbol ?? asset.name,
+            String(localized: "\(AssetUnitsFormat.quantity(holding.position.quantity)) quote"),
+            MoneyFormat.string(minorUnits: holding.value, currency: asset.currency),
+        ]
+        if let fraction = holding.unrealizedFraction {
+            let percent = abs(fraction).formatted(.percent.precision(.fractionLength(1)))
+            parts.append(fraction >= 0 ? String(localized: "in profitto del \(percent)") : String(localized: "in perdita del \(percent)"))
+        } else if !holding.hasPrice, holding.position.isOpen {
+            parts.append(String(localized: "prezzo da inserire"))
+        }
+        return parts.joined(separator: ", ")
+    }
+}
+
+/// Un movimento tra quelli di un asset: tipo, data, quantità e importo con il segno della liquidità.
+struct AssetTradeRow: View {
+    let item: AssetTradeListItem
+
+    var body: some View {
+        let trade = item.trade
+        HStack(spacing: 12) {
+            AssetTradeIcon()
+            VStack(alignment: .leading, spacing: 2) {
+                Text(trade.kind.title)
+                Text(verbatim: "\(DayFormat.long(trade.date)) · \(String(localized: "\(AssetUnitsFormat.quantity(trade.quantity)) quote"))")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+            Text(amountText)
+                .monospacedDigit()
+                .foregroundStyle(trade.kind == .opening ? Color.secondary : Color.investment)
+        }
+        .padding(.vertical, 2)
+        .accessibilityElement(children: .combine)
+    }
+
+    /// "−" per l'acquisto e "+" per la vendita; un asset già posseduto non ha segno.
+    private var amountText: String {
+        let trade = item.trade
+        return trade.kind == .opening
+            ? MoneyFormat.string(minorUnits: trade.amount, currency: item.asset.currency)
+            : MoneyFormat.string(minorUnits: item.signedAmount, currency: item.asset.currency, signed: true)
+    }
+}
