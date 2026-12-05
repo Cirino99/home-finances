@@ -7,6 +7,8 @@ public extension Color {
     static let expense = Color(light: (0.78, 0.16, 0.16), dark: (1.00, 0.41, 0.38))
     /// Trasferimenti tra conti: né entrata né uscita (§ 8.8).
     static let transfer = Color(light: (0.29, 0.31, 0.78), dark: (0.55, 0.60, 1.00))
+    /// Acquisti e vendite di asset (§ 8.9): distinti da entrate, uscite e trasferimenti.
+    static let investment = Color(light: (0.62, 0.36, 0.05), dark: (1.00, 0.70, 0.30))
 }
 
 private extension Color {

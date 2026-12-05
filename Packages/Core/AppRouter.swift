@@ -16,14 +16,30 @@ public enum EditorRequest: Hashable, Identifiable, Sendable {
     /// Nuovo trasferimento (§ 8.8); `from` è il conto da cui si è partiti, altrimenti `nil`.
     case newTransfer(from: AccountID?)
     case editTransfer(TransferID)
+    /// Acquisto, vendita o asset già posseduto in un conto (§ 8.9). `asset` è quello da cui si è partiti;
+    /// senza, si sceglie tra gli asset del conto o se ne crea uno nuovo.
+    case newTrade(kind: AssetTradeKind, account: AccountID, asset: AssetID?)
+    case editTrade(AssetTradeID)
+    /// Nome, simbolo e tipo di un asset.
+    case editAsset(AssetID)
+    /// "Aggiorna prezzo" (§ 8.9).
+    case updatePrice(AssetID)
 
     public var id: Self { self }
 
     /// `true` per le richieste che aprono l'editor di trasferimento invece di quello di operazione.
     public var isTransfer: Bool {
         switch self {
-        case .new, .edit: false
         case .newTransfer, .editTransfer: true
+        case .new, .edit, .newTrade, .editTrade, .editAsset, .updatePrice: false
+        }
+    }
+
+    /// `true` per le richieste che riguardano gli asset.
+    public var isAsset: Bool {
+        switch self {
+        case .newTrade, .editTrade, .editAsset, .updatePrice: true
+        case .new, .edit, .newTransfer, .editTransfer: false
         }
     }
 }
@@ -107,6 +123,11 @@ public final class AppRouter {
     /// "Trasferisci" (§ 7.2): `from` è il conto aperto, se c'è.
     public func newTransfer(from account: AccountID? = nil) {
         editor = .newTransfer(from: account)
+    }
+
+    /// "Compra", "Vendi", "Aggiungi asset posseduto" (§ 8.9).
+    public func newTrade(_ kind: AssetTradeKind, account: AccountID, asset: AssetID? = nil) {
+        editor = .newTrade(kind: kind, account: account, asset: asset)
     }
 
     /// "Vedi tutte" in Home (§ 7.3).

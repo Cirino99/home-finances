@@ -101,7 +101,7 @@ struct RootTabView: View {
         .onChange(of: router.historySegment) { _, segment in storedSegment = segment }
     }
 
-    /// Un solo sheet per entrambi gli editor (§ 7.3): la richiesta dice quale mostrare.
+    /// Un solo sheet per tutti gli editor (§ 7.3): la richiesta dice quale mostrare.
     @ViewBuilder
     private func editor(for request: EditorRequest) -> some View {
         // I modelli si costruiscono a ogni valutazione, ma `@State` tiene il primo: l'init si limita
@@ -117,6 +117,22 @@ struct RootTabView: View {
                 model: TransferEditorModel(transferID: id, transfers: database.transfers, movements: database.movements),
                 onSaved: { savedCount += 1 }
             )
+        case .newTrade(let kind, let account, let asset):
+            AssetTradeEditorView(
+                model: AssetTradeEditorModel(
+                    kind: kind, account: account, asset: asset, assets: database.assets, movements: database.movements
+                ),
+                onSaved: { savedCount += 1 }
+            )
+        case .editTrade(let id):
+            AssetTradeEditorView(
+                model: AssetTradeEditorModel(tradeID: id, assets: database.assets, movements: database.movements),
+                onSaved: { savedCount += 1 }
+            )
+        case .editAsset(let id):
+            AssetEditorView(model: AssetEditorModel(assetID: id, assets: database.assets), onSaved: { savedCount += 1 })
+        case .updatePrice(let id):
+            AssetPriceView(model: AssetPriceModel(assetID: id, assets: database.assets), onSaved: { savedCount += 1 })
         case .new, .edit:
             OperationEditorView(
                 model: OperationEditorModel(
