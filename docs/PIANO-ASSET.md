@@ -273,7 +273,7 @@ Ogni step si chiude con il codice che compila e i test che passano. Compilazione
 | 11 | Prezzo attuale dopo un movimento (§ 2.7) | Aggiornato al prezzo del movimento, se più recente | Confermata il 5 dicembre 2026 |
 | 12 | Carichi pregressi (§ 2.8) | Solo tra i movimenti dell'asset, fuori da Storico, statistiche e CSV | Confermata il 5 dicembre 2026 |
 | 13 | Asset senza prezzo attuale (§ 2.3) | Valgono il costo di carico, con "prezzo da inserire" | Confermata il 5 dicembre 2026 |
-| 14 | Dove si compra (§ 2.6) | Menu "+" nel dettaglio del conto e pulsanti nel dettaglio dell'asset | Confermata il 5 dicembre 2026 |
+| 14 | Dove si compra (§ 2.6) | Menu "+" nel dettaglio del conto e pulsanti nel dettaglio dell'asset | Confermata il 5 dicembre 2026; sostituita dalle decisioni 4 e 5 di [PIANO-GRAFICA.md](PIANO-GRAFICA.md#4-decisioni) |
 
 ---
 
