@@ -815,4 +815,4 @@ Dopo la v1: **conti e trasferimenti**, in 8 step, descritti in [PIANO-CONTI-TRAS
 | 6 | ~~Libreria di accesso dati~~ | **Decisa:** SQLite + GRDB diretto |
 | 7 | ~~Database incluso nel backup di sistema~~ | **Decisa:** a scelta dell'utente nelle Impostazioni, incluso di default |
 | 8 | ~~Trasferimenti tra conti e tab Conti~~ | **Decise** il 7 novembre 2026: le 10 scelte sono in [PIANO-CONTI-TRASFERIMENTI.md § 4](PIANO-CONTI-TRASFERIMENTI.md#4-decisioni) |
-| 9 | ~~Cifratura del database~~ | **Decisa** il 14 novembre 2026: SQLCipher, chiave protetta da PIN, Secure Enclave e biometria; le 6 scelte sono in [PIANO-CIFRATURA.md § 5](PIANO-CIFRATURA.md#5-decisioni) |
+| 9 | ~~Cifratura del database~~ | **Decisa** il 14 novembre 2026: SQLCipher, chiave protetta da PIN, Secure Enclave e biometria; le 7 scelte sono in [PIANO-CIFRATURA.md § 5](PIANO-CIFRATURA.md#5-decisioni) |
