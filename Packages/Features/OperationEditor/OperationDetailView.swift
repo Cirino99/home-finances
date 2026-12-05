@@ -74,27 +74,13 @@ public struct OperationDetailView: View {
         let operation = item.operation
         return List {
             Section {
-                VStack(spacing: 12) {
-                    Text(MoneyFormat.string(
-                        amount: operation.amount,
-                        kind: operation.kind,
-                        currency: operation.currency
-                    ))
-                    .font(.largeTitle.bold())
-                    .monospacedDigit()
-                    .foregroundStyle(operation.kind.color)
-                    .minimumScaleFactor(0.5)
-                    .lineLimit(1)
-
-                    HStack(spacing: 8) {
-                        CategoryIcon(symbol: item.category.symbol, color: item.category.color)
-                        Text(item.category.name)
-                            .font(.headline)
-                    }
+                DetailHeader(
+                    value: MoneyFormat.string(amount: operation.amount, kind: operation.kind, currency: operation.currency),
+                    valueColor: operation.kind.color,
+                    title: Text(verbatim: item.category.name)
+                ) {
+                    CategoryIcon(symbol: item.category.symbol, color: item.category.color)
                 }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 8)
-                .listRowSeparator(.hidden)
             }
 
             Section {

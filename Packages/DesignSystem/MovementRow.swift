@@ -6,7 +6,6 @@ public struct TransferRow: View {
     private let item: TransferListItem
     private let today: Day
     private let account: AccountID?
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     /// `account` è il conto di riferimento, per esempio quello filtrato: l'importo prende il segno
     /// rispetto a quel conto. Senza, il trasferimento non ha segno (§ 8.3).
@@ -17,38 +16,16 @@ public struct TransferRow: View {
     }
 
     public var body: some View {
-        // Con le dimensioni di accessibilità il testo non ci sta su una riga: si impila.
-        let isLarge = dynamicTypeSize.isAccessibilitySize
-        let layout = isLarge
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
-            : AnyLayout(HStackLayout(spacing: 12))
-        layout {
+        MovementRowLayout(
+            title: item.title,
+            subtitle: item.transfer.note,
+            value: amountText,
+            valueColor: .transfer,
+            detail: DayFormat.relative(item.transfer.date, today: today),
+            accessibilityLabel: accessibilityText
+        ) {
             TransferIcon()
-            VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: item.title)
-                    .lineLimit(isLarge ? nil : 1)
-                if let note = item.transfer.note {
-                    Text(note)
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(isLarge ? 3 : 1)
-                }
-            }
-            if !isLarge {
-                Spacer()
-            }
-            VStack(alignment: isLarge ? .leading : .trailing, spacing: 2) {
-                Text(amountText)
-                    .monospacedDigit()
-                    .foregroundStyle(Color.transfer)
-                Text(DayFormat.relative(item.transfer.date, today: today))
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-            }
         }
-        .padding(.vertical, 4)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(accessibilityText)
     }
 
     private var amountText: String {
@@ -78,7 +55,6 @@ public struct TransferRow: View {
 public struct AssetTradeMovementRow: View {
     private let item: AssetTradeListItem
     private let today: Day
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     public init(item: AssetTradeListItem, today: Day) {
         self.item = item
@@ -86,35 +62,16 @@ public struct AssetTradeMovementRow: View {
     }
 
     public var body: some View {
-        let isLarge = dynamicTypeSize.isAccessibilitySize
-        let layout = isLarge
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
-            : AnyLayout(HStackLayout(spacing: 12))
-        layout {
-            AssetTradeIcon()
-            VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: title)
-                    .lineLimit(isLarge ? nil : 1)
-                Text(verbatim: subtitle)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(isLarge ? 3 : 1)
-            }
-            if !isLarge {
-                Spacer()
-            }
-            VStack(alignment: isLarge ? .leading : .trailing, spacing: 2) {
-                Text(amountText)
-                    .monospacedDigit()
-                    .foregroundStyle(Color.investment)
-                Text(DayFormat.relative(item.trade.date, today: today))
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-            }
+        MovementRowLayout(
+            title: title,
+            subtitle: subtitle,
+            value: amountText,
+            valueColor: .investment,
+            detail: DayFormat.relative(item.trade.date, today: today),
+            accessibilityLabel: accessibilityText
+        ) {
+            AssetTradeIcon(kind: item.trade.kind)
         }
-        .padding(.vertical, 4)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(accessibilityText)
     }
 
     /// "Acquisto VWCE", "Vendita Bitcoin".
@@ -153,8 +110,6 @@ public struct AssetTradeMovementRow: View {
 public struct AssetTransferMovementRow: View {
     private let item: AssetTransferListItem
     private let today: Day
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @ScaledMetric(relativeTo: .body) private var iconSize: CGFloat = 34
 
     public init(item: AssetTransferListItem, today: Day) {
         self.item = item
@@ -162,40 +117,16 @@ public struct AssetTransferMovementRow: View {
     }
 
     public var body: some View {
-        let isLarge = dynamicTypeSize.isAccessibilitySize
-        let layout = isLarge
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
-            : AnyLayout(HStackLayout(spacing: 12))
-        layout {
-            Image(systemName: "arrow.left.arrow.right")
-                .font(.body)
-                .foregroundStyle(.white)
-                .frame(width: iconSize, height: iconSize)
-                .background(Color.investment, in: Circle())
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: title)
-                    .lineLimit(isLarge ? nil : 1)
-                Text(verbatim: subtitle)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(isLarge ? 3 : 1)
-            }
-            if !isLarge {
-                Spacer()
-            }
-            VStack(alignment: isLarge ? .leading : .trailing, spacing: 2) {
-                Text(verbatim: quantityText)
-                    .monospacedDigit()
-                    .foregroundStyle(Color.investment)
-                Text(DayFormat.relative(item.transfer.date, today: today))
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-            }
+        MovementRowLayout(
+            title: title,
+            subtitle: subtitle,
+            value: quantityText,
+            valueColor: .investment,
+            detail: DayFormat.relative(item.transfer.date, today: today),
+            accessibilityLabel: accessibilityText
+        ) {
+            AssetTransferIcon()
         }
-        .padding(.vertical, 4)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(accessibilityText)
     }
 
     /// "Trasferimento VWCE".

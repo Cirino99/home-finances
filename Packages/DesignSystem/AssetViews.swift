@@ -35,40 +35,14 @@ public extension AssetTradeKind {
         case .opening: "Asset già posseduto"
         }
     }
-}
 
-/// Icona di un asset, sul colore degli investimenti: come `CategoryIcon` per le categorie.
-public struct AssetIcon: View {
-    private let kind: AssetKind
-    @ScaledMetric(relativeTo: .body) private var size: CGFloat = 34
-
-    public init(kind: AssetKind) {
-        self.kind = kind
-    }
-
-    public var body: some View {
-        Image(systemName: kind.symbolName)
-            .font(.body)
-            .foregroundStyle(.white)
-            .frame(width: size, height: size)
-            .background(Color.investment, in: Circle())
-            .accessibilityHidden(true)
-    }
-}
-
-/// Icona di acquisti e vendite negli elenchi dei movimenti (§ 8.9).
-public struct AssetTradeIcon: View {
-    @ScaledMetric(relativeTo: .body) private var size: CGFloat = 34
-
-    public init() {}
-
-    public var body: some View {
-        Image(systemName: "chart.line.uptrend.xyaxis")
-            .font(.body)
-            .foregroundStyle(.white)
-            .frame(width: size, height: size)
-            .background(Color.investment, in: Circle())
-            .accessibilityHidden(true)
+    /// L'asset entra nel conto con l'acquisto, ne esce con la vendita (PIANO-GRAFICA § 2.3).
+    var symbolName: String {
+        switch self {
+        case .buy: "arrow.down.to.line"
+        case .sell: "arrow.up.to.line"
+        case .opening: "tray.and.arrow.down"
+        }
     }
 }
 

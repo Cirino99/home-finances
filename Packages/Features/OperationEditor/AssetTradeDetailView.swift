@@ -82,26 +82,19 @@ public struct AssetTradeDetailView: View {
         let currency = item.asset.currency
         return List {
             Section {
-                VStack(spacing: 12) {
-                    // Acquisto "−" e vendita "+", come uscite ed entrate; un asset già posseduto non ha segno,
-                    // perché non cambia la liquidità (§ 8.9).
-                    Text(MoneyFormat.string(minorUnits: trade.kind == .opening ? trade.amount : item.signedAmount, currency: currency, signed: trade.kind != .opening))
-                        .font(.largeTitle.bold())
-                        .monospacedDigit()
-                        .foregroundStyle(Color.investment)
-                        .minimumScaleFactor(0.5)
-                        .lineLimit(1)
-
-                    HStack(spacing: 8) {
-                        AssetIcon(kind: item.asset.kind)
-                        Text(trade.kind.title)
-                            .font(.headline)
-                    }
+                // Acquisto "−" e vendita "+", come uscite ed entrate; un asset già posseduto non ha segno,
+                // perché non cambia la liquidità (§ 8.9).
+                DetailHeader(
+                    value: MoneyFormat.string(
+                        minorUnits: trade.kind == .opening ? trade.amount : item.signedAmount,
+                        currency: currency,
+                        signed: trade.kind != .opening
+                    ),
+                    valueColor: .investment,
+                    title: Text(trade.kind.title)
+                ) {
+                    AssetTradeIcon(kind: trade.kind)
                 }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 8)
-                .listRowSeparator(.hidden)
-                .accessibilityElement(children: .combine)
             }
 
             Section {

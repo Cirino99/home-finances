@@ -74,25 +74,14 @@ public struct TransferDetailView: View {
         let transfer = item.transfer
         return List {
             Section {
-                VStack(spacing: 12) {
-                    // Senza segno: per il totale un trasferimento non cambia nulla (§ 8.3).
-                    Text(MoneyFormat.string(minorUnits: transfer.amount, currency: transfer.currency))
-                        .font(.largeTitle.bold())
-                        .monospacedDigit()
-                        .foregroundStyle(Color.transfer)
-                        .minimumScaleFactor(0.5)
-                        .lineLimit(1)
-
-                    HStack(spacing: 8) {
-                        TransferIcon()
-                        Text("Trasferimento")
-                            .font(.headline)
-                    }
+                // Senza segno: per il totale un trasferimento non cambia nulla (§ 8.3).
+                DetailHeader(
+                    value: MoneyFormat.string(minorUnits: transfer.amount, currency: transfer.currency),
+                    valueColor: .transfer,
+                    title: Text("Trasferimento")
+                ) {
+                    TransferIcon()
                 }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 8)
-                .listRowSeparator(.hidden)
-                .accessibilityElement(children: .combine)
             }
 
             Section {

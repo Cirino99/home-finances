@@ -81,25 +81,14 @@ public struct AssetTransferDetailView: View {
         let transfer = item.transfer
         return List {
             Section {
-                VStack(spacing: 12) {
-                    // Quote e non denaro: senza segno (PIANO-ASSET § 5.3).
-                    Text("\(AssetUnitsFormat.quantity(transfer.quantity)) quote")
-                        .font(.largeTitle.bold())
-                        .monospacedDigit()
-                        .foregroundStyle(Color.investment)
-                        .minimumScaleFactor(0.5)
-                        .lineLimit(1)
-
-                    HStack(spacing: 8) {
-                        AssetIcon(kind: item.fromAsset.kind)
-                        Text("Trasferimento \(item.fromAsset.shortName)")
-                            .font(.headline)
-                    }
+                // Quote e non denaro: senza segno (PIANO-ASSET § 5.3).
+                DetailHeader(
+                    value: String(localized: "\(AssetUnitsFormat.quantity(transfer.quantity)) quote"),
+                    valueColor: .investment,
+                    title: Text("Trasferimento \(item.fromAsset.shortName)")
+                ) {
+                    AssetTransferIcon()
                 }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 8)
-                .listRowSeparator(.hidden)
-                .accessibilityElement(children: .combine)
             }
 
             Section {

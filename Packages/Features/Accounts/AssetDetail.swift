@@ -426,35 +426,23 @@ struct AssetHoldingRow: View {
 struct AssetTransferRow: View {
     let item: AssetTransferListItem
     let asset: AssetID
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
-        let transfer = item.transfer
-        let isOutgoing = transfer.fromAssetID == asset
-        // Con le dimensioni di accessibilità il testo non sta su una riga: si impila (§ 9).
-        let isLarge = dynamicTypeSize.isAccessibilitySize
-        let layout = isLarge
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
-            : AnyLayout(HStackLayout(spacing: 12))
-        layout {
-            TransferIcon()
-            VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: title(isOutgoing: isOutgoing))
-                Text(DayFormat.long(transfer.date))
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-            }
-            if !isLarge {
-                Spacer()
-            }
-            Text(verbatim: "\(isOutgoing ? "−" : "+")\(quantityText)")
-                .monospacedDigit()
-                .foregroundStyle(Color.investment)
+        let isOutgoing = item.transfer.fromAssetID == asset
+        MovementRowLayout(
+            title: title(isOutgoing: isOutgoing),
+            subtitle: date,
+            value: "\(isOutgoing ? "−" : "+")\(quantityText)",
+            valueColor: .investment,
+            // Il segno "−" letto da solo non dice nulla: a voce la direzione è nel titolo.
+            accessibilityLabel: "\(title(isOutgoing: isOutgoing)), \(quantityText), \(date)"
+        ) {
+            AssetTransferIcon()
         }
-        .padding(.vertical, 2)
-        .accessibilityElement(children: .ignore)
-        // Il segno "−" letto da solo non dice nulla: a voce la direzione è nel titolo.
-        .accessibilityLabel(Text(verbatim: "\(title(isOutgoing: isOutgoing)), \(quantityText), \(DayFormat.long(transfer.date))"))
+    }
+
+    private var date: String {
+        DayFormat.long(item.transfer.date)
     }
 
     private var quantityText: String {
@@ -471,31 +459,28 @@ struct AssetTransferRow: View {
 /// Un movimento tra quelli di un asset: tipo, data, quantità e importo con il segno della liquidità.
 struct AssetTradeRow: View {
     let item: AssetTradeListItem
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
-        let trade = item.trade
-        let isLarge = dynamicTypeSize.isAccessibilitySize
-        let layout = isLarge
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
-            : AnyLayout(HStackLayout(spacing: 12))
-        layout {
-            AssetTradeIcon()
-            VStack(alignment: .leading, spacing: 2) {
-                Text(trade.kind.title)
-                Text(verbatim: "\(DayFormat.long(trade.date)) · \(String(localized: "\(AssetUnitsFormat.quantity(trade.quantity)) quote"))")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-            }
-            if !isLarge {
-                Spacer()
-            }
-            Text(amountText)
-                .monospacedDigit()
-                .foregroundStyle(trade.kind == .opening ? Color.secondary : Color.investment)
+        MovementRowLayout(
+            title: title,
+            subtitle: subtitle,
+            value: amountText,
+            // Un asset già posseduto non ha mosso liquidità: importo in secondo piano.
+            valueColor: item.trade.kind == .opening ? .secondary : .investment,
+            accessibilityLabel: "\(title), \(subtitle), \(amountText)"
+        ) {
+            AssetTradeIcon(kind: item.trade.kind)
         }
-        .padding(.vertical, 2)
-        .accessibilityElement(children: .combine)
+    }
+
+    private var title: String {
+        String(localized: item.trade.kind.title)
+    }
+
+    /// "12 ott 2026 · 4 quote".
+    private var subtitle: String {
+        let trade = item.trade
+        return "\(DayFormat.long(trade.date)) · \(String(localized: "\(AssetUnitsFormat.quantity(trade.quantity)) quote"))"
     }
 
     /// "−" per l'acquisto e "+" per la vendita; un asset già posseduto non ha segno.

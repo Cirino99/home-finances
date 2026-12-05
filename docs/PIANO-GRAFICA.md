@@ -128,7 +128,7 @@ Ogni step compila da solo e finisce con un commit, dopo la tua conferma.
 
 | Step | Contenuto | Rif. |
 |---|---|---|
-| 1 | DesignSystem: `CircleIcon`, `DetailHeader`, `MovementRowLayout`, misure dei fogli e delle icone. Le schermate li adottano senza cambiare aspetto, salvo i simboli dei movimenti di asset | § 2.3, R1–R3 |
+| 1 | DesignSystem: `CircleIcon`, `DetailHeader`, `MovementRowLayout`. Le schermate li adottano senza cambiare aspetto, salvo i simboli dei movimenti di asset. Le misure dei fogli e delle icone grandi arrivano con gli step 7 e 8, dove si usano | § 2.3, R1–R3 |
 | 2 | Dettagli: titoli specifici, testata comune, ordine nel dettaglio asset | § 2.1, § 2.3, N3, D1 |
 | 3 | Elenchi e barra del dettaglio su Mac | § 2.1, N1, N2 |
 | 4 | Toolbar: "+" unico, dettaglio asset, `ellipsis` | § 2.2, T1–T3, T5 |
@@ -155,7 +155,8 @@ Ogni step compila da solo e finisce con un commit, dopo la tua conferma.
 
 | Step | Stato |
 |---|---|
-| 1–8 | Da fare |
+| 1 | Fatto, da provare |
+| 2–8 | Da fare |
 
 ---
 
