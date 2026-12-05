@@ -125,12 +125,13 @@ extension TransferListItem {
 }
 
 extension MovementListItem {
-    /// Righe dell'elenco dei movimenti: `movement_type` dice quale delle due forme leggere.
+    /// Righe dell'elenco dei movimenti: `movement_type` dice quale forma leggere.
     init(row: Row) throws {
         let type: String = row["movement_type"]
         switch type {
         case "operation": self = .operation(try OperationListItem(row: row))
         case "transfer": self = .transfer(try TransferListItem(row: row))
+        case "asset_trade": self = .assetTrade(try AssetTradeListItem(row: row))
         default: throw PersistenceError.corruptedValue(column: "movement_type")
         }
     }

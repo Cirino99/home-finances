@@ -116,21 +116,25 @@ public struct TransferListItem: Identifiable, Equatable, Sendable {
 
 // MARK: Movimenti
 
-/// Identificatore di una riga dello Storico, che può essere un'operazione o un trasferimento.
+/// Identificatore di una riga dello Storico: un'operazione, un trasferimento, un acquisto o una vendita.
 public enum MovementID: Hashable, Sendable {
     case operation(OperationID)
     case transfer(TransferID)
+    case assetTrade(AssetTradeID)
 }
 
-/// Un movimento degli elenchi: operazione o trasferimento (§ 8.3).
+/// Un movimento degli elenchi: operazione, trasferimento, acquisto o vendita di un asset (§ 8.3, § 8.9).
+/// Gli asset già posseduti non sono movimenti di liquidità: compaiono solo nel dettaglio dell'asset.
 public enum MovementListItem: Identifiable, Equatable, Sendable {
     case operation(OperationListItem)
     case transfer(TransferListItem)
+    case assetTrade(AssetTradeListItem)
 
     public var id: MovementID {
         switch self {
         case .operation(let item): .operation(item.id)
         case .transfer(let item): .transfer(item.id)
+        case .assetTrade(let item): .assetTrade(item.id)
         }
     }
 
@@ -138,6 +142,7 @@ public enum MovementListItem: Identifiable, Equatable, Sendable {
         switch self {
         case .operation(let item): item.operation.date
         case .transfer(let item): item.transfer.date
+        case .assetTrade(let item): item.trade.date
         }
     }
 
@@ -145,6 +150,7 @@ public enum MovementListItem: Identifiable, Equatable, Sendable {
         switch self {
         case .operation(let item): item.operation.createdAt
         case .transfer(let item): item.transfer.createdAt
+        case .assetTrade(let item): item.trade.createdAt
         }
     }
 
@@ -152,26 +158,32 @@ public enum MovementListItem: Identifiable, Equatable, Sendable {
         switch self {
         case .operation(let item): item.operation.currency
         case .transfer(let item): item.transfer.currency
+        case .assetTrade(let item): item.asset.currency
         }
     }
 
     /// Importo con segno: per un'operazione dipende dal tipo, per un trasferimento dal conto
-    /// di riferimento (§ 8.3). `nil` per un trasferimento senza conto di riferimento.
+    /// di riferimento (§ 8.3), per un acquisto o una vendita dalla liquidità ("−" e "+").
+    /// `nil` per un trasferimento senza conto di riferimento.
     public func signedAmount(for account: AccountID?) -> Int64? {
         switch self {
         case .operation(let item):
             item.operation.kind == .income ? item.operation.amount : -item.operation.amount
         case .transfer(let item):
             item.transfer.signedAmount(for: account)
+        case .assetTrade(let item):
+            item.signedAmount
         }
     }
 }
 
-/// Tipo di movimento per il filtro dello Storico: Entrate, Uscite, Trasferimenti (§ 8.3).
+/// Tipo di movimento per il filtro dello Storico: Entrate, Uscite, Trasferimenti, Investimenti (§ 8.3).
+/// Entrate e Uscite sono le operazioni: acquisti e vendite stanno sotto Investimenti.
 public enum MovementKind: String, Sendable, CaseIterable {
     case income
     case expense
     case transfer
+    case investment
 
     public init(_ kind: OperationKind) {
         switch kind {
@@ -180,12 +192,12 @@ public enum MovementKind: String, Sendable, CaseIterable {
         }
     }
 
-    /// Il tipo di operazione corrispondente; `nil` per i trasferimenti.
+    /// Il tipo di operazione corrispondente; `nil` per trasferimenti e investimenti.
     public var operationKind: OperationKind? {
         switch self {
         case .income: .income
         case .expense: .expense
-        case .transfer: nil
+        case .transfer, .investment: nil
         }
     }
 }
@@ -195,7 +207,8 @@ public struct MovementQuery: Equatable, Sendable {
     public static let defaultPageSize = OperationQuery.defaultPageSize
 
     public var month: YearMonth?
-    /// Cerca nella nota, nel nome della categoria e nel nome del conto, o dei due conti di un trasferimento.
+    /// Cerca nella nota, nel nome della categoria e nel nome del conto, o dei due conti di un trasferimento,
+    /// e nel nome e nel simbolo dell'asset.
     public var searchText: String?
     public var kind: MovementKind?
     public var categoryID: CategoryID?
@@ -223,12 +236,17 @@ public struct MovementQuery: Equatable, Sendable {
     }
 
     public var includesOperations: Bool {
-        kind != .transfer
+        kind == nil || kind?.operationKind != nil
     }
 
     /// Una categoria scelta esclude i trasferimenti, che non ne hanno.
     public var includesTransfers: Bool {
         (kind == nil || kind == .transfer) && categoryID == nil
+    }
+
+    /// Acquisti e vendite di asset: nemmeno loro hanno una categoria.
+    public var includesAssetTrades: Bool {
+        (kind == nil || kind == .investment) && categoryID == nil
     }
 }
 

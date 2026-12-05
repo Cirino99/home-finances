@@ -54,14 +54,16 @@ public enum HistorySegment: String, CaseIterable, Sendable {
 public enum HistoryRoute: Hashable, Sendable {
     case operation(OperationID)
     case transfer(TransferID)
+    case assetTrade(AssetTradeID)
     case month(YearMonth)
     case year(Int)
 }
 
-/// Dettagli aperti dalla Home (§ 8.2): le ultime operazioni comprendono i trasferimenti.
+/// Dettagli aperti dalla Home (§ 8.2): le ultime operazioni comprendono trasferimenti, acquisti e vendite.
 public enum HomeRoute: Hashable, Sendable {
     case operation(OperationID)
     case transfer(TransferID)
+    case assetTrade(AssetTradeID)
 }
 
 /// Percorso del tab Conti (§ 8.7): un conto, e da lì un suo movimento o un suo asset (§ 8.9).
@@ -173,6 +175,7 @@ public extension HistoryRoute {
         switch movement {
         case .operation(let id): self = .operation(id)
         case .transfer(let id): self = .transfer(id)
+        case .assetTrade(let id): self = .assetTrade(id)
         }
     }
 }
@@ -183,6 +186,7 @@ public extension AccountsRoute {
         switch movement {
         case .operation(let id): self = .operation(id)
         case .transfer(let id): self = .transfer(id)
+        case .assetTrade(let id): self = .assetTrade(id)
         }
     }
 }
@@ -193,16 +197,18 @@ public extension HomeRoute {
         switch movement {
         case .operation(let id): self = .operation(id)
         case .transfer(let id): self = .transfer(id)
+        case .assetTrade(let id): self = .assetTrade(id)
         }
     }
 }
 
 public extension EditorRequest {
-    /// L'editor giusto per modificare un movimento: di operazione o di trasferimento.
+    /// L'editor giusto per modificare un movimento: di operazione, di trasferimento o di asset.
     init(editing movement: MovementID) {
         switch movement {
         case .operation(let id): self = .edit(id)
         case .transfer(let id): self = .editTransfer(id)
+        case .assetTrade(let id): self = .editTrade(id)
         }
     }
 }

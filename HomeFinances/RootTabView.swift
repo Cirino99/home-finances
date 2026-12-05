@@ -28,7 +28,8 @@ struct RootTabView: View {
                         operations: database.operations,
                         transfers: database.transfers,
                         movements: database.movements,
-                        accounts: database.accounts
+                        accounts: database.accounts,
+                        assets: database.assets
                     )
                     .toolbar {
                         #if os(iOS)
@@ -50,7 +51,8 @@ struct RootTabView: View {
                     transfers: database.transfers,
                     movements: database.movements,
                     categories: database.categories,
-                    accounts: database.accounts
+                    accounts: database.accounts,
+                    assets: database.assets
                 )
             }
             Tab("Conti", systemImage: "building.columns", value: AppTab.accounts) {

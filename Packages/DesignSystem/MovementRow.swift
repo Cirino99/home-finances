@@ -74,7 +74,81 @@ public struct TransferRow: View {
     }
 }
 
-/// Riga di un movimento: operazione o trasferimento.
+/// Riga di un acquisto o di una vendita di asset negli elenchi dei movimenti (§ 8.9).
+public struct AssetTradeMovementRow: View {
+    private let item: AssetTradeListItem
+    private let today: Day
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    public init(item: AssetTradeListItem, today: Day) {
+        self.item = item
+        self.today = today
+    }
+
+    public var body: some View {
+        let isLarge = dynamicTypeSize.isAccessibilitySize
+        let layout = isLarge
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+            : AnyLayout(HStackLayout(spacing: 12))
+        layout {
+            AssetTradeIcon()
+            VStack(alignment: .leading, spacing: 2) {
+                Text(verbatim: title)
+                    .lineLimit(isLarge ? nil : 1)
+                Text(verbatim: subtitle)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(isLarge ? 3 : 1)
+            }
+            if !isLarge {
+                Spacer()
+            }
+            VStack(alignment: isLarge ? .leading : .trailing, spacing: 2) {
+                Text(amountText)
+                    .monospacedDigit()
+                    .foregroundStyle(Color.investment)
+                Text(DayFormat.relative(item.trade.date, today: today))
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(.vertical, 4)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(accessibilityText)
+    }
+
+    /// "Acquisto VWCE", "Vendita Bitcoin".
+    private var title: String {
+        "\(String(localized: item.trade.kind.title)) \(item.asset.shortName)"
+    }
+
+    /// "12 quote · Broker", con la nota se c'è.
+    private var subtitle: String {
+        let quantity = String(localized: "\(AssetUnitsFormat.quantity(item.trade.quantity)) quote")
+        return [quantity, item.accountName, item.trade.note].compactMap(\.self).joined(separator: " · ")
+    }
+
+    /// "−" per l'acquisto, "+" per la vendita, come uscite ed entrate (§ 8.9).
+    private var amountText: String {
+        MoneyFormat.string(minorUnits: item.signedAmount, currency: item.asset.currency, signed: true)
+    }
+
+    /// "Acquisto, VWCE, 12 quote, −1.320,00 €, Broker, Oggi".
+    private var accessibilityText: String {
+        let parts: [String?] = [
+            String(localized: item.trade.kind.title),
+            item.asset.shortName,
+            String(localized: "\(AssetUnitsFormat.quantity(item.trade.quantity)) quote"),
+            amountText,
+            item.accountName,
+            DayFormat.relative(item.trade.date, today: today),
+            item.trade.note,
+        ]
+        return parts.compactMap(\.self).joined(separator: ", ")
+    }
+}
+
+/// Riga di un movimento: operazione, trasferimento, acquisto o vendita.
 public struct MovementRow: View {
     private let item: MovementListItem
     private let today: Day
@@ -93,6 +167,8 @@ public struct MovementRow: View {
             OperationRow(item: operation, today: today)
         case .transfer(let transfer):
             TransferRow(item: transfer, today: today, account: account)
+        case .assetTrade(let trade):
+            AssetTradeMovementRow(item: trade, today: today)
         }
     }
 }

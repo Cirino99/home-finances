@@ -325,3 +325,49 @@ extension Fixture {
         try #require(try await database.assets.observeTrades(asset: asset.id).firstValue())
     }
 }
+
+/// Acquisti e vendite nell'elenco dei movimenti (§ 8.3, § 8.9).
+struct AssetMovementListTests {
+    /// Un'operazione il 1° dicembre, un acquisto il 2, una vendita il 3, un asset posseduto il 4.
+    func makeFixture() async throws -> (Fixture, Account, Asset) {
+        let fixture = try await Fixture()
+        let broker = try await fixture.addAccount("Broker", initialBalance: 100_000)
+        try await fixture.addOperation(.expense, amount: 500, on: "2026-12-01", note: "Spesa")
+        let asset = try await fixture.addAsset(in: broker, first: try fixture.tradeDraft(.buy, 10, amount: 30_000, on: "2026-12-02"))
+        try await fixture.database.assets.createTrade(try fixture.tradeDraft(.sell, 4, amount: 15_000, on: "2026-12-03"), for: asset.id)
+        try await fixture.addAsset("Oro", symbol: "XAU", in: broker, first: try fixture.tradeDraft(.opening, 1, amount: 50_000, on: "2026-12-04"))
+        return (fixture, broker, asset)
+    }
+
+    @Test func tradesAreMovementsButOwnedAssetsAreNot() async throws {
+        let (fixture, _, asset) = try await makeFixture()
+        let movements = try await fixture.movements()
+        #expect(movements.count == 3)
+        guard case .assetTrade(let sale) = movements.first else {
+            Issue.record("Il movimento più recente è la vendita")
+            return
+        }
+        #expect(sale.trade.kind == .sell)
+        #expect(sale.asset.id == asset.id)
+        #expect(sale.accountName == "Broker")
+        #expect(movements.map { $0.signedAmount(for: nil) } == [15_000, -30_000, -500])
+    }
+
+    @Test func investmentFilterAndAccountFilter() async throws {
+        let (fixture, broker, _) = try await makeFixture()
+        #expect(try await fixture.movements(MovementQuery(kind: .investment)).count == 2)
+        #expect(try await fixture.movements(MovementQuery(kind: .expense)).count == 1, "Uscite: solo le operazioni")
+        #expect(try await fixture.movements(MovementQuery(accountID: broker.id)).count == 2)
+        #expect(try await fixture.movements(MovementQuery(accountID: fixture.account.id)).count == 1)
+        #expect(try await fixture.movements(MovementQuery(categoryID: fixture.expenseCategory.id)).count == 1)
+        let month = try #require(YearMonth(year: 2026, month: 12))
+        #expect(try await fixture.movements(MovementQuery(month: month, kind: .investment)).count == 2)
+    }
+
+    @Test func searchFindsTradesBySymbolAndName() async throws {
+        let (fixture, _, _) = try await makeFixture()
+        #expect(try await fixture.movements(MovementQuery(searchText: "vwce")).count == 2)
+        #expect(try await fixture.movements(MovementQuery(searchText: "All-World")).count == 2)
+        #expect(try await fixture.movements(MovementQuery(searchText: "XAU")).isEmpty, "Il carico non è un movimento")
+    }
+}

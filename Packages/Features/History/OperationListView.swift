@@ -153,6 +153,7 @@ struct OperationListView: View {
             switch selection?.wrappedValue {
             case .operation(let id): pendingDeletion = .operation(id)
             case .transfer(let id): pendingDeletion = .transfer(id)
+            case .assetTrade(let id): pendingDeletion = .assetTrade(id)
             default: break
             }
         }
@@ -197,10 +198,10 @@ struct OperationListView: View {
     }
 
     private func deletionTitle(for id: MovementID) -> LocalizedStringKey {
-        if case .transfer = id {
-            "Eliminare questo trasferimento?"
-        } else {
-            "Eliminare questa operazione?"
+        switch id {
+        case .operation: "Eliminare questa operazione?"
+        case .transfer: "Eliminare questo trasferimento?"
+        case .assetTrade: "Eliminare questo movimento?"
         }
     }
 
@@ -277,9 +278,10 @@ struct OperationListView: View {
                 Text("Entrate").tag(MovementKind?.some(.income))
                 Text("Uscite").tag(MovementKind?.some(.expense))
                 Text("Trasferimenti").tag(MovementKind?.some(.transfer))
+                Text("Investimenti").tag(MovementKind?.some(.investment))
             }
-            // I trasferimenti non hanno categoria (§ 8.3).
-            if model.kind != .transfer {
+            // Trasferimenti e investimenti non hanno categoria (§ 8.3).
+            if model.kind != .transfer, model.kind != .investment {
                 Picker("Categoria", selection: $model.categoryID) {
                     Text("Tutte").tag(CategoryID?.none)
                     ForEach(model.visibleCategories) { category in

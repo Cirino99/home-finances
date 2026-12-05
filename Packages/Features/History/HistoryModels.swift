@@ -9,6 +9,7 @@ struct HistoryRepositories {
     let movements: any MovementRepository
     let categories: any CategoryRepository
     let accounts: any AccountRepository
+    let assets: any AssetRepository
 }
 
 /// Operazioni e trasferimenti raggruppati per giorno, con ricerca, filtri e pagine (§ 8.3).
@@ -103,9 +104,9 @@ final class OperationListModel {
         !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
-    /// Categorie del tipo scelto. Nessuna con i trasferimenti, che non ne hanno.
+    /// Categorie del tipo scelto. Nessuna con trasferimenti e investimenti, che non ne hanno.
     var visibleCategories: [OperationCategory] {
-        guard kind != .transfer else { return [] }
+        guard kind != .transfer, kind != .investment else { return [] }
         return categories.filter { kind == nil || $0.kind == kind?.operationKind }
     }
 
@@ -148,6 +149,7 @@ final class OperationListModel {
             switch id {
             case .operation(let id): try await repositories.operations.delete(id)
             case .transfer(let id): try await repositories.transfers.delete(id)
+            case .assetTrade(let id): try await repositories.assets.deleteTrade(id)
             }
         } catch {
             deleteFailed = true

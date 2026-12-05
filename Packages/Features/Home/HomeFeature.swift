@@ -7,6 +7,7 @@ import SwiftUI
 public struct HomeView: View {
     private let operations: any OperationRepository
     private let transfers: any TransferRepository
+    private let assets: any AssetRepository
     @State private var model: HomeModel
     @Environment(AppRouter.self) private var router
     @Environment(\.scenePhase) private var scenePhase
@@ -15,10 +16,12 @@ public struct HomeView: View {
         operations: any OperationRepository,
         transfers: any TransferRepository,
         movements: any MovementRepository,
-        accounts: any AccountRepository
+        accounts: any AccountRepository,
+        assets: any AssetRepository
     ) {
         self.operations = operations
         self.transfers = transfers
+        self.assets = assets
         _model = State(initialValue: HomeModel(operations: operations, movements: movements, accounts: accounts))
     }
 
@@ -50,6 +53,8 @@ public struct HomeView: View {
                 OperationDetailView(id: id, operations: operations)
             case .transfer(let id):
                 TransferDetailView(id: id, transfers: transfers)
+            case .assetTrade(let id):
+                AssetTradeDetailView(id: id, assets: assets)
             }
         }
         .task(id: model.month) { await model.observeTotals() }

@@ -21,7 +21,8 @@ struct HistoryModelsTests {
             transfers: database.transfers,
             movements: database.movements,
             categories: database.categories,
-            accounts: database.accounts
+            accounts: database.accounts,
+            assets: database.assets
         )
         account = try #require(try await Self.first(database.accounts.observeAccounts(includingArchived: false)).first)
         let categories = try await Self.first(database.categories.observeCategories(includingArchived: false))

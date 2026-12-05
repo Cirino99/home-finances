@@ -14,14 +14,16 @@ public struct HistoryView: View {
         transfers: any TransferRepository,
         movements: any MovementRepository,
         categories: any CategoryRepository,
-        accounts: any AccountRepository
+        accounts: any AccountRepository,
+        assets: any AssetRepository
     ) {
         repositories = HistoryRepositories(
             operations: operations,
             transfers: transfers,
             movements: movements,
             categories: categories,
-            accounts: accounts
+            accounts: accounts,
+            assets: assets
         )
     }
 
@@ -44,7 +46,7 @@ public struct HistoryView: View {
 
     private func title(of route: HistoryRoute) -> String? {
         switch route {
-        case .operation, .transfer: String(localized: "Dettaglio")
+        case .operation, .transfer, .assetTrade: String(localized: "Dettaglio")
         case .month(let month): DayFormat.monthTitle(month)
         case .year(let year): String(year)
         }
@@ -59,6 +61,10 @@ public struct HistoryView: View {
             }
         case .transfer(let id):
             TransferDetailView(id: id, transfers: repositories.transfers) {
+                router.historyPath.removeAll { $0 == route }
+            }
+        case .assetTrade(let id):
+            AssetTradeDetailView(id: id, assets: repositories.assets) {
                 router.historyPath.removeAll { $0 == route }
             }
         case .month(let month):

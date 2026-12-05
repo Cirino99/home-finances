@@ -56,7 +56,7 @@ struct GRDBMovementRepository: MovementRepository {
 
     // MARK: Elenco
 
-    /// Stesse colonne, con gli stessi nomi, nelle due parti della `UNION ALL`.
+    /// Stesse colonne, con gli stessi nomi, in tutte le parti della `UNION ALL`.
     /// `movement_type` dice quale forma leggere (`MovementListItem(row:)`).
     private static let operationSelect = """
         SELECT 'operation' AS movement_type,
@@ -67,7 +67,11 @@ struct GRDBMovementRepository: MovementRepository {
                c.id AS c_id, c.name AS c_name, c.kind AS c_kind, c.symbol AS c_symbol, c.color AS c_color,
                c.is_archived AS c_is_archived, c.sort_order AS c_sort_order,
                c.created_at AS c_created_at, c.updated_at AS c_updated_at,
-               a.name AS account_name, NULL AS from_account_name, NULL AS to_account_name
+               a.name AS account_name, NULL AS from_account_name, NULL AS to_account_name,
+               NULL AS asset_id, NULL AS quantity,
+               NULL AS s_id, NULL AS s_account_id, NULL AS s_name, NULL AS s_symbol, NULL AS s_kind,
+               NULL AS s_currency, NULL AS s_current_price, NULL AS s_current_price_date,
+               NULL AS s_is_archived, NULL AS s_sort_order, NULL AS s_created_at, NULL AS s_updated_at
         FROM operation o
         JOIN category c ON c.id = o.category_id
         JOIN account a ON a.id = o.account_id
@@ -82,10 +86,37 @@ struct GRDBMovementRepository: MovementRepository {
                NULL AS c_id, NULL AS c_name, NULL AS c_kind, NULL AS c_symbol, NULL AS c_color,
                NULL AS c_is_archived, NULL AS c_sort_order,
                NULL AS c_created_at, NULL AS c_updated_at,
-               NULL AS account_name, fa.name AS from_account_name, ta.name AS to_account_name
+               NULL AS account_name, fa.name AS from_account_name, ta.name AS to_account_name,
+               NULL AS asset_id, NULL AS quantity,
+               NULL AS s_id, NULL AS s_account_id, NULL AS s_name, NULL AS s_symbol, NULL AS s_kind,
+               NULL AS s_currency, NULL AS s_current_price, NULL AS s_current_price_date,
+               NULL AS s_is_archived, NULL AS s_sort_order, NULL AS s_created_at, NULL AS s_updated_at
         FROM transfer t
         JOIN account fa ON fa.id = t.from_account_id
         JOIN account ta ON ta.id = t.to_account_id
+        """
+
+    /// Acquisti e vendite di asset (§ 8.9), con l'asset nelle colonne `s_` come `AssetTradeListItem(row:)`.
+    /// Gli asset già posseduti non sono movimenti di liquidità e restano fuori.
+    private static let assetTradeSelect = """
+        SELECT 'asset_trade' AS movement_type,
+               t.id AS id, t.kind AS kind, t.amount AS amount, s.currency AS currency, t.date AS date,
+               s.account_id AS account_id, NULL AS category_id,
+               NULL AS from_account_id, NULL AS to_account_id,
+               t.note AS note, t.created_at AS created_at, t.updated_at AS updated_at,
+               NULL AS c_id, NULL AS c_name, NULL AS c_kind, NULL AS c_symbol, NULL AS c_color,
+               NULL AS c_is_archived, NULL AS c_sort_order,
+               NULL AS c_created_at, NULL AS c_updated_at,
+               a.name AS account_name, NULL AS from_account_name, NULL AS to_account_name,
+               t.asset_id AS asset_id, t.quantity AS quantity,
+               s.id AS s_id, s.account_id AS s_account_id, s.name AS s_name, s.symbol AS s_symbol, s.kind AS s_kind,
+               s.currency AS s_currency, s.current_price AS s_current_price,
+               s.current_price_date AS s_current_price_date,
+               s.is_archived AS s_is_archived, s.sort_order AS s_sort_order,
+               s.created_at AS s_created_at, s.updated_at AS s_updated_at
+        FROM asset_trade t
+        JOIN asset s ON s.id = t.asset_id
+        JOIN account a ON a.id = s.account_id
         """
 
     static func fetchMovements(_ query: MovementQuery, in db: Database) throws -> [MovementListItem] {
@@ -136,6 +167,23 @@ struct GRDBMovementRepository: MovementRepository {
                 arguments += [searchPattern, searchPattern, searchPattern]
             }
             parts.append(select(transferSelect, where: conditions))
+        }
+
+        if query.includesAssetTrades {
+            var conditions = ["t.kind IN ('buy', 'sell')"]
+            if let month = query.month {
+                conditions.append("t.date BETWEEN ? AND ?")
+                arguments += [month.firstDay.string, month.lastDay.string]
+            }
+            if let accountID = query.accountID {
+                conditions.append("s.account_id = ?")
+                arguments += [accountID.databaseValue]
+            }
+            if let searchPattern {
+                conditions.append(#"(t.note LIKE ? ESCAPE '\' OR s.name LIKE ? ESCAPE '\' OR s.symbol LIKE ? ESCAPE '\' OR a.name LIKE ? ESCAPE '\')"#)
+                arguments += [searchPattern, searchPattern, searchPattern, searchPattern]
+            }
+            parts.append(select(assetTradeSelect, where: conditions))
         }
 
         guard !parts.isEmpty else { return [] }

@@ -280,3 +280,54 @@ struct AccountBalanceAssetTests {
         #expect(!balance.hasAssets)
     }
 }
+
+/// Acquisti e vendite tra i movimenti (§ 8.3, § 8.9).
+struct AssetMovementTests {
+    func item(_ kind: AssetTradeKind, symbol: String? = "VWCE", note: String? = nil) -> AssetTradeListItem {
+        let account = AccountID()
+        let asset = Asset(
+            id: AssetID(), accountID: account, name: "Vanguard FTSE All-World", symbol: symbol, kind: .etf,
+            currency: "EUR", currentPrice: nil, currentPriceDate: nil, isArchived: false, sortOrder: 0,
+            createdAt: Date(), updatedAt: Date()
+        )
+        let trade = AssetTrade(
+            id: AssetTradeID(), assetID: asset.id, kind: kind, quantity: 1_250_000_000, amount: 137_500,
+            date: Day(year: 2026, month: 12, day: 5)!, note: note, createdAt: Date(), updatedAt: Date()
+        )
+        return AssetTradeListItem(trade: trade, asset: asset, accountName: "Broker")
+    }
+
+    @Test func queryIncludesTradesOnlyWithoutCategory() {
+        #expect(MovementQuery().includesAssetTrades)
+        #expect(MovementQuery(kind: .investment).includesAssetTrades)
+        #expect(!MovementQuery(kind: .investment).includesOperations)
+        #expect(!MovementQuery(kind: .investment).includesTransfers)
+        #expect(!MovementQuery(kind: .income).includesAssetTrades, "Entrate e Uscite sono le operazioni")
+        #expect(!MovementQuery(kind: .transfer).includesAssetTrades)
+        #expect(!MovementQuery(categoryID: CategoryID()).includesAssetTrades)
+        #expect(MovementKind.investment.operationKind == nil)
+    }
+
+    @Test func signedAmountFollowsLiquidity() {
+        #expect(MovementListItem.assetTrade(item(.buy)).signedAmount(for: nil) == -137_500)
+        #expect(MovementListItem.assetTrade(item(.sell)).signedAmount(for: AccountID()) == 137_500)
+    }
+
+    @Test func routesAndEditorForATrade() {
+        let trade = item(.buy)
+        let id = MovementListItem.assetTrade(trade).id
+        #expect(id == .assetTrade(trade.id))
+        #expect(HistoryRoute(id) == .assetTrade(trade.id))
+        #expect(HomeRoute(id) == .assetTrade(trade.id))
+        #expect(AccountsRoute(id) == .assetTrade(trade.id))
+        #expect(EditorRequest(editing: id) == .editTrade(trade.id))
+    }
+
+    @Test func csvHasOneRowPerTrade() throws {
+        let data = CSVDocument.data(forMovements: [.assetTrade(item(.buy, note: "PAC")), .assetTrade(item(.sell, symbol: nil))])
+        let text = try #require(String(data: data.dropFirst(3), encoding: .utf8))
+        let lines = text.components(separatedBy: "\r\n").filter { !$0.isEmpty }
+        #expect(lines[1] == "2026-12-05;Acquisto;1375,00;EUR;;Broker;VWCE, 12,5 quote — PAC")
+        #expect(lines[2] == "2026-12-05;Vendita;1375,00;EUR;;Broker;Vanguard FTSE All-World, 12,5 quote")
+    }
+}
