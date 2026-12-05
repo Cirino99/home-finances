@@ -274,14 +274,14 @@ struct GRDBAssetRepository: AssetRepository {
                     ORDER BY x.date DESC, x.created_at DESC, x.id DESC
                     """,
                 arguments: [asset.databaseValue, asset.databaseValue]
-            ).map(AssetTransferListItem.init(row:))
+            ).map { try AssetTransferListItem(row: $0) }
         }
     }
 
     func observeTransfer(_ id: AssetTransferID) -> AsyncThrowingStream<AssetTransferListItem?, any Error> {
         database.observe { db in
             try Row.fetchOne(db, sql: "\(Self.transferItemSelect) WHERE x.id = ?", arguments: [id.databaseValue])
-                .map(AssetTransferListItem.init(row:))
+                .map { try AssetTransferListItem(row: $0) }
         }
     }
 

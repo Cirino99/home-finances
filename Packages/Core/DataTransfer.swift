@@ -153,6 +153,20 @@ public enum CSVDocument {
                     escaped(item.accountName),
                     escaped(note),
                 ].joined(separator: ";")
+            case .assetTransfer(let item):
+                // Quote e non denaro: importo vuoto (PIANO-ASSET § 5.3).
+                let transfer = item.transfer
+                let quantity = AssetUnitsInput.text(units: transfer.quantity, locale: Locale(identifier: "it_IT"))
+                let note = ["\(item.fromAsset.shortName), \(quantity) quote", transfer.note].compactMap(\.self).joined(separator: " — ")
+                return [
+                    transfer.date.string,
+                    "Trasferimento asset",
+                    "",
+                    item.fromAsset.currency,
+                    "",
+                    escaped(item.accountsTitle),
+                    escaped(note),
+                ].joined(separator: ";")
             }
         }
         let text = ([header] + rows).joined(separator: "\r\n") + "\r\n"

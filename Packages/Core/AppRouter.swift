@@ -58,6 +58,7 @@ public enum HistoryRoute: Hashable, Sendable {
     case operation(OperationID)
     case transfer(TransferID)
     case assetTrade(AssetTradeID)
+    case assetTransfer(AssetTransferID)
     case month(YearMonth)
     case year(Int)
 }
@@ -67,6 +68,7 @@ public enum HomeRoute: Hashable, Sendable {
     case operation(OperationID)
     case transfer(TransferID)
     case assetTrade(AssetTradeID)
+    case assetTransfer(AssetTransferID)
 }
 
 /// Percorso del tab Conti (§ 8.7): un conto, e da lì un suo movimento o un suo asset (§ 8.9).
@@ -180,6 +182,7 @@ public extension HistoryRoute {
         case .operation(let id): self = .operation(id)
         case .transfer(let id): self = .transfer(id)
         case .assetTrade(let id): self = .assetTrade(id)
+        case .assetTransfer(let id): self = .assetTransfer(id)
         }
     }
 }
@@ -191,6 +194,7 @@ public extension AccountsRoute {
         case .operation(let id): self = .operation(id)
         case .transfer(let id): self = .transfer(id)
         case .assetTrade(let id): self = .assetTrade(id)
+        case .assetTransfer(let id): self = .assetTransfer(id)
         }
     }
 }
@@ -202,6 +206,7 @@ public extension HomeRoute {
         case .operation(let id): self = .operation(id)
         case .transfer(let id): self = .transfer(id)
         case .assetTrade(let id): self = .assetTrade(id)
+        case .assetTransfer(let id): self = .assetTransfer(id)
         }
     }
 }
@@ -213,6 +218,7 @@ public extension EditorRequest {
         case .operation(let id): self = .edit(id)
         case .transfer(let id): self = .editTransfer(id)
         case .assetTrade(let id): self = .editTrade(id)
+        case .assetTransfer(let id): self = .editAssetTransfer(id)
         }
     }
 }

@@ -154,6 +154,7 @@ struct OperationListView: View {
             case .operation(let id): pendingDeletion = .operation(id)
             case .transfer(let id): pendingDeletion = .transfer(id)
             case .assetTrade(let id): pendingDeletion = .assetTrade(id)
+            case .assetTransfer(let id): pendingDeletion = .assetTransfer(id)
             default: break
             }
         }
@@ -200,7 +201,7 @@ struct OperationListView: View {
     private func deletionTitle(for id: MovementID) -> LocalizedStringKey {
         switch id {
         case .operation: "Eliminare questa operazione?"
-        case .transfer: "Eliminare questo trasferimento?"
+        case .transfer, .assetTransfer: "Eliminare questo trasferimento?"
         case .assetTrade: "Eliminare questo movimento?"
         }
     }

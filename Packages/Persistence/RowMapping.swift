@@ -132,6 +132,7 @@ extension MovementListItem {
         case "operation": self = .operation(try OperationListItem(row: row))
         case "transfer": self = .transfer(try TransferListItem(row: row))
         case "asset_trade": self = .assetTrade(try AssetTradeListItem(row: row))
+        case "asset_transfer": self = .assetTransfer(try AssetTransferListItem(row: row, fromPrefix: "s_"))
         default: throw PersistenceError.corruptedValue(column: "movement_type")
         }
     }
@@ -220,12 +221,13 @@ extension AssetTransfer {
 }
 
 extension AssetTransferListItem {
-    /// I due asset hanno le colonne con i prefissi `fs_` e `ts_` (`GRDBAssetRepository.transferItemSelect`).
-    init(row: Row) throws {
+    /// I due asset hanno le colonne con i prefissi `fs_` e `ts_` (`GRDBAssetRepository.transferItemSelect`);
+    /// nell'elenco dei movimenti l'origine usa `s_`, le colonne degli asset già presenti.
+    init(row: Row, fromPrefix: String = "fs_", toPrefix: String = "ts_") throws {
         self.init(
             transfer: try AssetTransfer(row: row),
-            fromAsset: try Asset(row: row, prefix: "fs_"),
-            toAsset: try Asset(row: row, prefix: "ts_"),
+            fromAsset: try Asset(row: row, prefix: fromPrefix),
+            toAsset: try Asset(row: row, prefix: toPrefix),
             fromAccountName: row["from_account_name"],
             toAccountName: row["to_account_name"]
         )

@@ -425,3 +425,47 @@ struct AssetPortfolioTests {
         #expect(AssetTransferDraft(quantity: 1, date: day, note: "  ").normalizedNote == nil)
     }
 }
+
+/// Trasferimenti di asset tra i movimenti (PIANO-ASSET § 5.3).
+struct AssetTransferMovementTests {
+    func item(note: String? = nil) -> AssetTransferListItem {
+        func asset(_ account: AccountID) -> Asset {
+            Asset(
+                id: AssetID(), accountID: account, name: "Bitcoin", symbol: "BTC", kind: .crypto, currency: "EUR",
+                currentPrice: nil, currentPriceDate: nil, isArchived: false, sortOrder: 0, createdAt: Date(), updatedAt: Date()
+            )
+        }
+        let from = asset(AccountID())
+        let to = asset(AccountID())
+        let transfer = AssetTransfer(
+            id: AssetTransferID(), fromAssetID: from.id, toAssetID: to.id, quantity: 150_000_000,
+            date: Day(year: 2026, month: 12, day: 6)!, note: note, createdAt: Date(), updatedAt: Date()
+        )
+        return AssetTransferListItem(transfer: transfer, fromAsset: from, toAsset: to, fromAccountName: "Exchange", toAccountName: "Wallet")
+    }
+
+    @Test func isAnInvestmentWithoutAmount() {
+        let movement = MovementListItem.assetTransfer(item())
+        #expect(movement.signedAmount(for: nil) == nil)
+        #expect(movement.currency == "EUR")
+        #expect(MovementQuery(kind: .investment).includesAssetTransfers)
+        #expect(!MovementQuery(kind: .transfer).includesAssetTransfers, "Trasferimenti: solo quelli di liquidità")
+        #expect(!MovementQuery(categoryID: CategoryID()).includesAssetTransfers)
+    }
+
+    @Test func routesAndEditor() {
+        let transfer = item()
+        let id = MovementListItem.assetTransfer(transfer).id
+        #expect(HistoryRoute(id) == .assetTransfer(transfer.id))
+        #expect(HomeRoute(id) == .assetTransfer(transfer.id))
+        #expect(AccountsRoute(id) == .assetTransfer(transfer.id))
+        #expect(EditorRequest(editing: id) == .editAssetTransfer(transfer.id))
+    }
+
+    @Test func csvRowHasNoAmount() throws {
+        let data = CSVDocument.data(forMovements: [.assetTransfer(item(note: "cold wallet"))])
+        let text = try #require(String(data: data.dropFirst(3), encoding: .utf8))
+        let lines = text.components(separatedBy: "\r\n").filter { !$0.isEmpty }
+        #expect(lines[1] == "2026-12-06;Trasferimento asset;;EUR;;Exchange → Wallet;BTC, 1,5 quote — cold wallet")
+    }
+}

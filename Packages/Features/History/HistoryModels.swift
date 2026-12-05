@@ -150,6 +150,7 @@ final class OperationListModel {
             case .operation(let id): try await repositories.operations.delete(id)
             case .transfer(let id): try await repositories.transfers.delete(id)
             case .assetTrade(let id): try await repositories.assets.deleteTrade(id)
+            case .assetTransfer(let id): try await repositories.assets.deleteTransfer(id)
             }
         } catch {
             deleteFailed = true

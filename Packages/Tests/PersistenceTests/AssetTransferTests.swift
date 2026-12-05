@@ -205,3 +205,38 @@ struct AssetTransferTests {
         }
     }
 }
+
+/// Trasferimenti di asset nell'elenco dei movimenti (PIANO-ASSET § 5.3).
+struct AssetTransferMovementListTests {
+    @Test func transfersAreInvestmentMovementsOfBothAccounts() async throws {
+        let fixture = try await Fixture()
+        let broker = try await fixture.addAccount("Broker", initialBalance: 200_000)
+        let wallet = try await fixture.addAccount("Wallet")
+        let asset = try await fixture.addAsset(in: broker, first: try fixture.tradeDraft(.buy, 10, amount: 100_000))
+        let transfer = try await fixture.database.assets.createTransfer(
+            AssetTransferDraft(quantity: 4 * AssetUnits.perUnit, date: try #require(Day(string: "2026-12-02")), note: "verso il wallet"),
+            from: asset.id,
+            to: .newAsset(in: wallet.id)
+        )
+
+        let all = try await fixture.movements()
+        #expect(all.map(\.id) == [.assetTransfer(transfer.id), all[1].id], "Il trasferimento, poi l'acquisto")
+        guard case .assetTransfer(let item) = all.first else {
+            Issue.record("Il primo movimento è il trasferimento")
+            return
+        }
+        #expect(item.fromAsset.id == asset.id)
+        #expect(item.toAsset.accountID == wallet.id)
+        #expect(item.accountsTitle == "Broker → Wallet")
+        #expect(item.transfer.quantity == 4 * AssetUnits.perUnit)
+
+        #expect(try await fixture.movements(MovementQuery(kind: .investment)).count == 2)
+        #expect(try await fixture.movements(MovementQuery(kind: .transfer)).isEmpty, "Non è un trasferimento di liquidità")
+        #expect(try await fixture.movements(MovementQuery(accountID: wallet.id)).map(\.id) == [.assetTransfer(transfer.id)])
+        #expect(try await fixture.movements(MovementQuery(accountID: broker.id)).count == 2)
+        #expect(try await fixture.movements(MovementQuery(searchText: "wallet")).count == 1)
+        #expect(try await fixture.movements(MovementQuery(searchText: "VWCE")).count == 2)
+        let month = try #require(YearMonth(year: 2026, month: 12))
+        #expect(try await fixture.movements(MovementQuery(month: month)).count == 2)
+    }
+}

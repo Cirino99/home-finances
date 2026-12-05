@@ -121,6 +121,7 @@ public enum MovementID: Hashable, Sendable {
     case operation(OperationID)
     case transfer(TransferID)
     case assetTrade(AssetTradeID)
+    case assetTransfer(AssetTransferID)
 }
 
 /// Un movimento degli elenchi: operazione, trasferimento, acquisto o vendita di un asset (§ 8.3, § 8.9).
@@ -129,12 +130,15 @@ public enum MovementListItem: Identifiable, Equatable, Sendable {
     case operation(OperationListItem)
     case transfer(TransferListItem)
     case assetTrade(AssetTradeListItem)
+    /// Quote di un asset spostate su un altro conto (PIANO-ASSET § 5.3): un movimento senza importo.
+    case assetTransfer(AssetTransferListItem)
 
     public var id: MovementID {
         switch self {
         case .operation(let item): .operation(item.id)
         case .transfer(let item): .transfer(item.id)
         case .assetTrade(let item): .assetTrade(item.id)
+        case .assetTransfer(let item): .assetTransfer(item.id)
         }
     }
 
@@ -143,6 +147,7 @@ public enum MovementListItem: Identifiable, Equatable, Sendable {
         case .operation(let item): item.operation.date
         case .transfer(let item): item.transfer.date
         case .assetTrade(let item): item.trade.date
+        case .assetTransfer(let item): item.transfer.date
         }
     }
 
@@ -151,6 +156,7 @@ public enum MovementListItem: Identifiable, Equatable, Sendable {
         case .operation(let item): item.operation.createdAt
         case .transfer(let item): item.transfer.createdAt
         case .assetTrade(let item): item.trade.createdAt
+        case .assetTransfer(let item): item.transfer.createdAt
         }
     }
 
@@ -159,12 +165,13 @@ public enum MovementListItem: Identifiable, Equatable, Sendable {
         case .operation(let item): item.operation.currency
         case .transfer(let item): item.transfer.currency
         case .assetTrade(let item): item.asset.currency
+        case .assetTransfer(let item): item.fromAsset.currency
         }
     }
 
     /// Importo con segno: per un'operazione dipende dal tipo, per un trasferimento dal conto
     /// di riferimento (§ 8.3), per un acquisto o una vendita dalla liquidità ("−" e "+").
-    /// `nil` per un trasferimento senza conto di riferimento.
+    /// `nil` per un trasferimento senza conto di riferimento e per un trasferimento di asset, che non ha importo.
     public func signedAmount(for account: AccountID?) -> Int64? {
         switch self {
         case .operation(let item):
@@ -173,6 +180,8 @@ public enum MovementListItem: Identifiable, Equatable, Sendable {
             item.transfer.signedAmount(for: account)
         case .assetTrade(let item):
             item.signedAmount
+        case .assetTransfer:
+            nil
         }
     }
 }
@@ -247,6 +256,11 @@ public struct MovementQuery: Equatable, Sendable {
     /// Acquisti e vendite di asset: nemmeno loro hanno una categoria.
     public var includesAssetTrades: Bool {
         (kind == nil || kind == .investment) && categoryID == nil
+    }
+
+    /// Trasferimenti di asset, sotto "Investimenti" come acquisti e vendite (PIANO-ASSET § 5.3).
+    public var includesAssetTransfers: Bool {
+        includesAssetTrades
     }
 }
 

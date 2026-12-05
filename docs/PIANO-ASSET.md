@@ -247,7 +247,10 @@ Ogni step si chiude con il codice che compila e i test che passano. Compilazione
 | 3 | `53943fd` | Gli editor si aprono dall'interfaccia dallo step 4. In modifica tipo e asset del movimento restano fissi |
 | 4 | `0a134f8` | Archivia, Ripristina ed Elimina dell'asset sono già qui, nel dettaglio dell'asset |
 | 5 | `9cb0512` | "Entrate" e "Uscite" dello Storico restano le sole operazioni: acquisti e vendite stanno sotto "Investimenti", pur contando nei totali del mese |
-| 6 | — | Avviso alla rimozione di un conto con asset: ne cita il valore e dice che il conto verrà archiviato. Validazione dell'import e test di export e import erano già nello step 2 |
+| 6 | `4fa4a12` | Avviso alla rimozione di un conto con asset: ne cita il valore e dice che il conto verrà archiviato. Validazione dell'import e test di export e import erano già nello step 2 |
+| 6a | `71c0885` | Posizioni, saldi e controlli ripercorrono tutti gli asset insieme (`AssetPortfolio`) |
+| 6b | `af7b86a` | Nel dettaglio dell'asset movimenti e trasferimenti stanno nello stesso elenco |
+| 6c | (questo commit) | Nell'elenco dei movimenti il trasferimento usa le colonne dell'asset già presenti per l'origine e nuove colonne per la destinazione |
 
 ---
 

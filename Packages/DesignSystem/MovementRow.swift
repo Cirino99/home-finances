@@ -148,7 +148,85 @@ public struct AssetTradeMovementRow: View {
     }
 }
 
-/// Riga di un movimento: operazione, trasferimento, acquisto o vendita.
+/// Riga di un trasferimento di asset tra conti negli elenchi dei movimenti (PIANO-ASSET § 5.3):
+/// al posto dell'importo la quantità, senza segno, perché non è denaro che entra o esce.
+public struct AssetTransferMovementRow: View {
+    private let item: AssetTransferListItem
+    private let today: Day
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @ScaledMetric(relativeTo: .body) private var iconSize: CGFloat = 34
+
+    public init(item: AssetTransferListItem, today: Day) {
+        self.item = item
+        self.today = today
+    }
+
+    public var body: some View {
+        let isLarge = dynamicTypeSize.isAccessibilitySize
+        let layout = isLarge
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+            : AnyLayout(HStackLayout(spacing: 12))
+        layout {
+            Image(systemName: "arrow.left.arrow.right")
+                .font(.body)
+                .foregroundStyle(.white)
+                .frame(width: iconSize, height: iconSize)
+                .background(Color.investment, in: Circle())
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(verbatim: title)
+                    .lineLimit(isLarge ? nil : 1)
+                Text(verbatim: subtitle)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(isLarge ? 3 : 1)
+            }
+            if !isLarge {
+                Spacer()
+            }
+            VStack(alignment: isLarge ? .leading : .trailing, spacing: 2) {
+                Text(verbatim: quantityText)
+                    .monospacedDigit()
+                    .foregroundStyle(Color.investment)
+                Text(DayFormat.relative(item.transfer.date, today: today))
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(.vertical, 4)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(accessibilityText)
+    }
+
+    /// "Trasferimento VWCE".
+    private var title: String {
+        String(localized: "Trasferimento \(item.fromAsset.shortName)")
+    }
+
+    /// "Broker → Wallet", con la nota se c'è.
+    private var subtitle: String {
+        [item.accountsTitle, item.transfer.note].compactMap(\.self).joined(separator: " · ")
+    }
+
+    private var quantityText: String {
+        String(localized: "\(AssetUnitsFormat.quantity(item.transfer.quantity)) quote")
+    }
+
+    /// "Trasferimento, VWCE, 4 quote, da Broker a Wallet, Oggi".
+    private var accessibilityText: String {
+        let parts: [String?] = [
+            String(localized: "Trasferimento"),
+            item.fromAsset.shortName,
+            quantityText,
+            String(localized: "da \(item.fromAccountName) a \(item.toAccountName)"),
+            DayFormat.relative(item.transfer.date, today: today),
+            item.transfer.note,
+        ]
+        return parts.compactMap(\.self).joined(separator: ", ")
+    }
+}
+
+/// Riga di un movimento: operazione, trasferimento, acquisto, vendita o trasferimento di asset.
 public struct MovementRow: View {
     private let item: MovementListItem
     private let today: Day
@@ -169,6 +247,8 @@ public struct MovementRow: View {
             TransferRow(item: transfer, today: today, account: account)
         case .assetTrade(let trade):
             AssetTradeMovementRow(item: trade, today: today)
+        case .assetTransfer(let transfer):
+            AssetTransferMovementRow(item: transfer, today: today)
         }
     }
 }

@@ -55,6 +55,8 @@ public struct HomeView: View {
                 TransferDetailView(id: id, transfers: transfers)
             case .assetTrade(let id):
                 AssetTradeDetailView(id: id, assets: assets)
+            case .assetTransfer(let id):
+                AssetTransferDetailView(id: id, assets: assets)
             }
         }
         .task(id: model.month) { await model.observeTotals() }

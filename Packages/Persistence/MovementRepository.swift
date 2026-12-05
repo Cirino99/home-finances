@@ -71,7 +71,9 @@ struct GRDBMovementRepository: MovementRepository {
                NULL AS asset_id, NULL AS quantity,
                NULL AS s_id, NULL AS s_account_id, NULL AS s_name, NULL AS s_symbol, NULL AS s_kind,
                NULL AS s_currency, NULL AS s_current_price, NULL AS s_current_price_date,
-               NULL AS s_is_archived, NULL AS s_sort_order, NULL AS s_created_at, NULL AS s_updated_at
+               NULL AS s_is_archived, NULL AS s_sort_order, NULL AS s_created_at, NULL AS s_updated_at,
+               NULL AS from_asset_id, NULL AS to_asset_id,
+               NULL AS ts_id, NULL AS ts_account_id, NULL AS ts_name, NULL AS ts_symbol, NULL AS ts_kind, NULL AS ts_currency, NULL AS ts_current_price, NULL AS ts_current_price_date, NULL AS ts_is_archived, NULL AS ts_sort_order, NULL AS ts_created_at, NULL AS ts_updated_at
         FROM operation o
         JOIN category c ON c.id = o.category_id
         JOIN account a ON a.id = o.account_id
@@ -90,7 +92,9 @@ struct GRDBMovementRepository: MovementRepository {
                NULL AS asset_id, NULL AS quantity,
                NULL AS s_id, NULL AS s_account_id, NULL AS s_name, NULL AS s_symbol, NULL AS s_kind,
                NULL AS s_currency, NULL AS s_current_price, NULL AS s_current_price_date,
-               NULL AS s_is_archived, NULL AS s_sort_order, NULL AS s_created_at, NULL AS s_updated_at
+               NULL AS s_is_archived, NULL AS s_sort_order, NULL AS s_created_at, NULL AS s_updated_at,
+               NULL AS from_asset_id, NULL AS to_asset_id,
+               NULL AS ts_id, NULL AS ts_account_id, NULL AS ts_name, NULL AS ts_symbol, NULL AS ts_kind, NULL AS ts_currency, NULL AS ts_current_price, NULL AS ts_current_price_date, NULL AS ts_is_archived, NULL AS ts_sort_order, NULL AS ts_created_at, NULL AS ts_updated_at
         FROM transfer t
         JOIN account fa ON fa.id = t.from_account_id
         JOIN account ta ON ta.id = t.to_account_id
@@ -113,10 +117,35 @@ struct GRDBMovementRepository: MovementRepository {
                s.currency AS s_currency, s.current_price AS s_current_price,
                s.current_price_date AS s_current_price_date,
                s.is_archived AS s_is_archived, s.sort_order AS s_sort_order,
-               s.created_at AS s_created_at, s.updated_at AS s_updated_at
+               s.created_at AS s_created_at, s.updated_at AS s_updated_at,
+               NULL AS from_asset_id, NULL AS to_asset_id,
+               NULL AS ts_id, NULL AS ts_account_id, NULL AS ts_name, NULL AS ts_symbol, NULL AS ts_kind, NULL AS ts_currency, NULL AS ts_current_price, NULL AS ts_current_price_date, NULL AS ts_is_archived, NULL AS ts_sort_order, NULL AS ts_created_at, NULL AS ts_updated_at
         FROM asset_trade t
         JOIN asset s ON s.id = t.asset_id
         JOIN account a ON a.id = s.account_id
+        """
+
+    /// Trasferimenti di asset tra conti (PIANO-ASSET § 5.3): senza importo, con l'asset di origine nelle
+    /// colonne `s_` e quello di destinazione nelle `ts_`.
+    private static let assetTransferSelect = """
+        SELECT 'asset_transfer' AS movement_type,
+               x.id AS id, NULL AS kind, NULL AS amount, fs.currency AS currency, x.date AS date,
+               NULL AS account_id, NULL AS category_id,
+               fs.account_id AS from_account_id, ts.account_id AS to_account_id,
+               x.note AS note, x.created_at AS created_at, x.updated_at AS updated_at,
+               NULL AS c_id, NULL AS c_name, NULL AS c_kind, NULL AS c_symbol, NULL AS c_color,
+               NULL AS c_is_archived, NULL AS c_sort_order,
+               NULL AS c_created_at, NULL AS c_updated_at,
+               NULL AS account_name, fa.name AS from_account_name, ta.name AS to_account_name,
+               NULL AS asset_id, x.quantity AS quantity,
+               \(GRDBAssetRepository.assetColumns("fs", prefix: "s_")),
+               x.from_asset_id AS from_asset_id, x.to_asset_id AS to_asset_id,
+               \(GRDBAssetRepository.assetColumns("ts", prefix: "ts_"))
+        FROM asset_transfer x
+        JOIN asset fs ON fs.id = x.from_asset_id
+        JOIN asset ts ON ts.id = x.to_asset_id
+        JOIN account fa ON fa.id = fs.account_id
+        JOIN account ta ON ta.id = ts.account_id
         """
 
     static func fetchMovements(_ query: MovementQuery, in db: Database) throws -> [MovementListItem] {
@@ -184,6 +213,24 @@ struct GRDBMovementRepository: MovementRepository {
                 arguments += [searchPattern, searchPattern, searchPattern, searchPattern]
             }
             parts.append(select(assetTradeSelect, where: conditions))
+        }
+
+        if query.includesAssetTransfers {
+            var conditions: [String] = []
+            if let month = query.month {
+                conditions.append("x.date BETWEEN ? AND ?")
+                arguments += [month.firstDay.string, month.lastDay.string]
+            }
+            if let accountID = query.accountID {
+                // Per entrambi i conti, come i trasferimenti di liquidità.
+                conditions.append("(fs.account_id = ? OR ts.account_id = ?)")
+                arguments += [accountID.databaseValue, accountID.databaseValue]
+            }
+            if let searchPattern {
+                conditions.append(#"(x.note LIKE ? ESCAPE '\' OR fs.name LIKE ? ESCAPE '\' OR fs.symbol LIKE ? ESCAPE '\' OR fa.name LIKE ? ESCAPE '\' OR ta.name LIKE ? ESCAPE '\')"#)
+                arguments += [searchPattern, searchPattern, searchPattern, searchPattern, searchPattern]
+            }
+            parts.append(select(assetTransferSelect, where: conditions))
         }
 
         guard !parts.isEmpty else { return [] }
