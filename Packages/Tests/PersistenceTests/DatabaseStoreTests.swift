@@ -232,14 +232,6 @@ final class DatabaseStoreTests {
         #expect(try await transferCount(in: target) == 1)
     }
 
-    @Test func rejectsVersion1FileWithTransferTable() async throws {
-        let file = try makeVersion1File(operations: 1)
-        try tamper(fileAt: file) { db in
-            try db.execute(sql: "CREATE TABLE transfer (id TEXT PRIMARY KEY NOT NULL)")
-        }
-        try await expectRejected(file, .unexpectedContent)
-    }
-
     @Test func rejectsMigrationsOutOfOrder() async throws {
         let file = try await tamperedExport { db in
             try db.execute(sql: "DELETE FROM grdb_migrations WHERE identifier = 'v1'")
@@ -324,19 +316,6 @@ final class DatabaseStoreTests {
             )
         }
         try await expectRejected(file, .corruptedData)
-    }
-
-    @Test func importsVersion2FileWithoutAssetTables() async throws {
-        let file = try makeVersion1File(operations: 2)
-        let queue = try DatabaseQueue(path: file.path)
-        try AppDatabase.migrator.migrate(queue, upTo: "v2")
-        try queue.close()
-
-        let target = try await makeStore("target", operations: 1)
-        #expect(try await target.performImport(try await target.prepareImport(from: file)) == 2)
-        let database = try currentDatabase(of: target)
-        let hasAssetTrades = try await database.writer.read { try $0.tableExists("asset_trade") }
-        #expect(hasAssetTrades, "La v3 eseguita dopo l'import")
     }
 
     @Test func rejectsSaleBeyondHoldings() async throws {
@@ -558,7 +537,9 @@ final class DatabaseStoreTests {
     }
 
     @Test func rejectsUnreadableRows() async throws {
+        // Il CHECK sul formato della data c'è nello schema, ma un file manomesso può averlo aggirato.
         let file = try await tamperedExport { db in
+            try db.execute(sql: "PRAGMA ignore_check_constraints = ON")
             try db.execute(sql: "UPDATE operation SET date = 'domani'")
         }
         try await expectRejected(file, .corruptedData)

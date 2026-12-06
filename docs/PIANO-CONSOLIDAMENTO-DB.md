@@ -90,7 +90,8 @@ Ogni step si chiude con il codice che compila e i test che passano. Compilazione
 
 | Step | Stato |
 |---|---|
-| 1–5 | Da fare |
+| 1 | Fatto, da provare. Tolti anche i test di import dei file `v1` con tabella `transfer` aggiunta e dei file `v2`, che non hanno più senso; `InstrumentMigrationTests.swift` diventa `SharedInstrumentTests.swift` con i soli test dello strumento condiviso |
+| 2–5 | Da fare |
 
 ---
 

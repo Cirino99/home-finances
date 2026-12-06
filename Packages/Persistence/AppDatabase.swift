@@ -245,10 +245,14 @@ public final class AppDatabase: Sendable {
     static var migrator: DatabaseMigrator {
         var migrator = DatabaseMigrator()
         #if DEBUG
+        // Solo durante lo sviluppo: se lo schema cambia, il database di prova si cancella.
+        // Da togliere prima del rilascio (PIANO-CONSOLIDAMENTO-DB, decisione 6; SPECIFICHE § 12).
         migrator.eraseDatabaseOnSchemaChange = true
         #endif
 
-        // Schema v1 (§ 6.2). Una migrazione rilasciata non si modifica mai: se ne aggiunge una nuova.
+        // Schema iniziale (§ 6.2), consolidato prima del rilascio (PIANO-CONSOLIDAMENTO-DB.md): le migrazioni dello
+        // sviluppo sono diventate questa sola. Da qui in poi una migrazione rilasciata non si modifica mai:
+        // i cambiamenti arrivano con una migrazione nuova.
         migrator.registerMigration("v1") { db in
             try db.execute(sql: """
                 CREATE TABLE account (
@@ -259,7 +263,8 @@ public final class AppDatabase: Sendable {
                     is_archived      INTEGER NOT NULL DEFAULT 0,
                     sort_order       INTEGER NOT NULL DEFAULT 0,
                     created_at       TEXT NOT NULL,
-                    updated_at       TEXT NOT NULL
+                    updated_at       TEXT NOT NULL,
+                    UNIQUE (name COLLATE NOCASE)
                 );
 
                 CREATE TABLE category (
@@ -271,7 +276,8 @@ public final class AppDatabase: Sendable {
                     is_archived  INTEGER NOT NULL DEFAULT 0,
                     sort_order   INTEGER NOT NULL DEFAULT 0,
                     created_at   TEXT NOT NULL,
-                    updated_at   TEXT NOT NULL
+                    updated_at   TEXT NOT NULL,
+                    UNIQUE (name COLLATE NOCASE, kind)
                 );
 
                 CREATE TABLE operation (
@@ -279,7 +285,7 @@ public final class AppDatabase: Sendable {
                     kind         TEXT NOT NULL CHECK (kind IN ('income','expense')),
                     amount       INTEGER NOT NULL CHECK (amount > 0),
                     currency     TEXT NOT NULL,
-                    date         TEXT NOT NULL,
+                    date         TEXT NOT NULL CHECK (date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),
                     account_id   TEXT NOT NULL REFERENCES account(id) ON DELETE RESTRICT,
                     category_id  TEXT NOT NULL REFERENCES category(id) ON DELETE RESTRICT,
                     note         TEXT,
@@ -289,27 +295,20 @@ public final class AppDatabase: Sendable {
 
                 CREATE INDEX idx_operation_date     ON operation(date DESC, created_at DESC);
                 CREATE INDEX idx_operation_category ON operation(category_id);
-                CREATE INDEX idx_operation_account  ON operation(account_id);
+                -- Di copertura: i saldi per conto si sommano leggendo solo l'indice.
+                CREATE INDEX idx_operation_balance  ON operation(account_id, kind, amount);
 
                 CREATE TABLE app_metadata (
                     key    TEXT PRIMARY KEY NOT NULL,
                     value  TEXT NOT NULL
                 );
-                """)
-            try db.execute(
-                sql: "INSERT INTO app_metadata (key, value) VALUES (?, ?)",
-                arguments: [MetadataKey.databaseID, UUID().uuidString]
-            )
-        }
 
-        // Trasferimenti tra conti (§ 6.2). Non sono entrate né uscite: tabella propria.
-        migrator.registerMigration("v2") { db in
-            try db.execute(sql: """
+                -- Trasferimenti tra conti: non sono entrate né uscite, quindi una tabella propria.
                 CREATE TABLE transfer (
                     id               TEXT PRIMARY KEY NOT NULL,
                     amount           INTEGER NOT NULL CHECK (amount > 0),
                     currency         TEXT NOT NULL,
-                    date             TEXT NOT NULL,
+                    date             TEXT NOT NULL CHECK (date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),
                     from_account_id  TEXT NOT NULL REFERENCES account(id) ON DELETE RESTRICT,
                     to_account_id    TEXT NOT NULL REFERENCES account(id) ON DELETE RESTRICT,
                     note             TEXT,
@@ -321,26 +320,43 @@ public final class AppDatabase: Sendable {
                 CREATE INDEX idx_transfer_date ON transfer(date DESC, created_at DESC);
                 CREATE INDEX idx_transfer_from ON transfer(from_account_id);
                 CREATE INDEX idx_transfer_to   ON transfer(to_account_id);
-                """)
-        }
 
-        // Asset nei conti (§ 6.2, PIANO-ASSET.md). Quantità e prezzi con 8 decimali, importi in centesimi.
-        migrator.registerMigration("v3") { db in
-            try db.execute(sql: """
-                CREATE TABLE asset (
-                    id                  TEXT PRIMARY KEY NOT NULL,
-                    account_id          TEXT NOT NULL REFERENCES account(id) ON DELETE RESTRICT,
-                    name                TEXT NOT NULL,
-                    symbol              TEXT,
-                    kind                TEXT NOT NULL CHECK (kind IN ('stock','etf','bond','crypto','commodity','other')),
-                    currency            TEXT NOT NULL,
-                    current_price       INTEGER CHECK (current_price >= 0),
-                    current_price_date  TEXT,
-                    is_archived         INTEGER NOT NULL DEFAULT 0,
-                    sort_order          INTEGER NOT NULL DEFAULT 0,
-                    created_at          TEXT NOT NULL,
-                    updated_at          TEXT NOT NULL
+                -- Anagrafica degli strumenti (PIANO-ANAGRAFICA-ASSET.md): nome e simbolo obbligatori e unici insieme.
+                CREATE TABLE instrument (
+                    id           TEXT PRIMARY KEY NOT NULL,
+                    name         TEXT NOT NULL,
+                    symbol       TEXT NOT NULL,
+                    kind         TEXT NOT NULL CHECK (kind IN ('stock','etf','bond','crypto','commodity','other')),
+                    currency     TEXT NOT NULL,
+                    is_archived  INTEGER NOT NULL DEFAULT 0,
+                    created_at   TEXT NOT NULL,
+                    updated_at   TEXT NOT NULL,
+                    UNIQUE (symbol COLLATE NOCASE, name COLLATE NOCASE)
                 );
+
+                -- Storico dei prezzi: uno per giorno; quantità e prezzi con 8 decimali, importi in centesimi.
+                CREATE TABLE instrument_price (
+                    instrument_id  TEXT NOT NULL REFERENCES instrument(id) ON DELETE CASCADE,
+                    date           TEXT NOT NULL CHECK (date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),
+                    price          INTEGER NOT NULL CHECK (price >= 0),
+                    source         TEXT NOT NULL CHECK (source IN ('manual','trade')),
+                    updated_at     TEXT NOT NULL,
+                    PRIMARY KEY (instrument_id, date)
+                );
+
+                -- La posizione di uno strumento in un conto: al massimo una per conto.
+                CREATE TABLE asset (
+                    id             TEXT PRIMARY KEY NOT NULL,
+                    account_id     TEXT NOT NULL REFERENCES account(id) ON DELETE RESTRICT,
+                    instrument_id  TEXT NOT NULL REFERENCES instrument(id) ON DELETE RESTRICT,
+                    is_archived    INTEGER NOT NULL DEFAULT 0,
+                    sort_order     INTEGER NOT NULL DEFAULT 0,
+                    created_at     TEXT NOT NULL,
+                    updated_at     TEXT NOT NULL,
+                    UNIQUE (account_id, instrument_id)
+                );
+
+                CREATE INDEX idx_asset_instrument ON asset(instrument_id);
 
                 CREATE TABLE asset_trade (
                     id          TEXT PRIMARY KEY NOT NULL,
@@ -348,28 +364,22 @@ public final class AppDatabase: Sendable {
                     kind        TEXT NOT NULL CHECK (kind IN ('buy','sell','opening')),
                     quantity    INTEGER NOT NULL CHECK (quantity > 0),
                     amount      INTEGER NOT NULL CHECK (amount > 0),
-                    date        TEXT NOT NULL,
+                    date        TEXT NOT NULL CHECK (date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),
                     note        TEXT,
                     created_at  TEXT NOT NULL,
                     updated_at  TEXT NOT NULL
                 );
 
-                CREATE INDEX idx_asset_account     ON asset(account_id);
                 CREATE INDEX idx_asset_trade_asset ON asset_trade(asset_id, date, created_at);
                 CREATE INDEX idx_asset_trade_date  ON asset_trade(date DESC, created_at DESC);
-                """)
-        }
 
-        // Trasferimenti di asset tra conti (PIANO-ASSET § 5). Il costo che si sposta non si salva:
-        // si ricava ripercorrendo i movimenti.
-        migrator.registerMigration("v4") { db in
-            try db.execute(sql: """
+                -- Trasferimenti di quote tra conti: il costo che si sposta non si salva, si ricava dai movimenti.
                 CREATE TABLE asset_transfer (
                     id             TEXT PRIMARY KEY NOT NULL,
                     from_asset_id  TEXT NOT NULL REFERENCES asset(id) ON DELETE RESTRICT,
                     to_asset_id    TEXT NOT NULL REFERENCES asset(id) ON DELETE RESTRICT,
                     quantity       INTEGER NOT NULL CHECK (quantity > 0),
-                    date           TEXT NOT NULL,
+                    date           TEXT NOT NULL CHECK (date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),
                     note           TEXT,
                     created_at     TEXT NOT NULL,
                     updated_at     TEXT NOT NULL,
@@ -380,21 +390,10 @@ public final class AppDatabase: Sendable {
                 CREATE INDEX idx_asset_transfer_to   ON asset_transfer(to_asset_id);
                 CREATE INDEX idx_asset_transfer_date ON asset_transfer(date DESC, created_at DESC);
                 """)
-        }
-
-        // Anagrafica degli strumenti e storico dei prezzi (PIANO-ANAGRAFICA-ASSET): `asset` diventa la posizione
-        // di uno strumento in un conto. Unisce i dati esistenti e verifica che liquidità e quote non cambino.
-        migrator.registerMigration("v5") { db in
-            try InstrumentMigration.migrate(db)
-        }
-
-        // Nome e simbolo obbligatori, e unici insieme invece del solo simbolo (PIANO-ANAGRAFICA-ASSET, decisione 8).
-        // L'indice di prima era più stretto: nessun dato esistente lo viola.
-        migrator.registerMigration("v6") { db in
-            try db.execute(sql: """
-                DROP INDEX idx_instrument_symbol;
-                CREATE UNIQUE INDEX idx_instrument_identity ON instrument(symbol COLLATE NOCASE, name COLLATE NOCASE);
-                """)
+            try db.execute(
+                sql: "INSERT INTO app_metadata (key, value) VALUES (?, ?)",
+                arguments: [MetadataKey.databaseID, UUID().uuidString]
+            )
         }
         return migrator
     }
