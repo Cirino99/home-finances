@@ -4,8 +4,9 @@
 
 > Documento base per lo sviluppo. Raccoglie le decisioni prese su piattaforme, stack, sicurezza, modello dati, navigazione e schermate.
 > Le voci marcate **[DA CONFERMARE]** sono proposte non ancora approvate.
-> Versione 1.21 — 6 dicembre 2026
+> Versione 1.22 — 6 dicembre 2026
 > **Modifiche:**
+> - 1.22 — anagrafica degli asset: ogni strumento (VWCE, BTC…) esiste una volta sola, con nome e simbolo obbligatori e unici insieme, e uno storico dei prezzi che vale per tutti i conti. L'asset diventa la posizione di uno strumento in un conto. Migrazioni `v5` (con l'unione dei dati esistenti) e `v6` (§ 6.2), prezzo attuale (§ 6.4), schermata Strumenti nel tab Conti (§ 7.1, § 8.7, § 8.9), editor (§ 8.9), import (§ 10.4) e prove (§ 11). Piano e decisioni in [PIANO-ANAGRAFICA-ASSET.md](PIANO-ANAGRAFICA-ASSET.md).
 > - 1.21 — coerenza grafica su iPhone, iPad e Mac: componenti comuni per icone, righe e testate; titoli specifici nei dettagli; menu "+" unico; azioni uguali su tutte le righe dei movimenti; riepiloghi dei saldi e testi uniformi; elenchi `.inset` e navigazione nella toolbar della finestra su Mac; regole su colori, misure e icone (§ 7, § 8, § 9). Analisi in [ANALISI-GRAFICA.md](ANALISI-GRAFICA.md), piano e decisioni in [PIANO-GRAFICA.md](PIANO-GRAFICA.md).
 > - 1.20 — trasferimento di asset tra conti: quote spostate con il loro prezzo medio di carico, senza effetti sulla liquidità e sui totali. Nuova tabella `asset_transfer` con la migrazione `v4` (§ 6.2), calcoli (§ 6.4), dettaglio asset e Storico (§ 8.3, § 8.9), export e CSV (§ 10). Piano in [PIANO-ASSET.md § 5](PIANO-ASSET.md#5-estensione-trasferimento-di-asset-tra-conti).
 > - 1.19 — asset nei conti (azioni, ETF, criptovalute, materie prime): acquisto, vendita, asset già posseduti, prezzo medio di carico e profitto/perdita con il prezzo inserito a mano. Nuove tabelle `asset` e `asset_trade` con la migrazione `v3` (§ 6.2), calcoli (§ 6.4), Conti e dettaglio asset (§ 7, § 8.7, § 8.9), Storico e Home (§ 8.2, § 8.3), export e CSV (§ 10). Piano e decisioni in [PIANO-ASSET.md](PIANO-ASSET.md).
@@ -246,7 +247,7 @@ Decisa il 14 novembre 2026, completata il 15 novembre 2026. Piano, motivazioni, 
 - **Timestamp tecnici** (`created_at`, `updated_at`): `TEXT` ISO 8601 in UTC.
 - **Cancellazioni:** fisiche in v1. Categorie e conti si **archiviano** invece di essere cancellati, se hanno operazioni collegate. Per i conti contano anche i trasferimenti e gli asset. Un asset con movimenti si archivia.
 
-### 6.2 Schema (migrazioni `v1`–`v4`)
+### 6.2 Schema (migrazioni `v1`–`v6`)
 
 ```sql
 CREATE TABLE account (
@@ -367,13 +368,54 @@ CREATE TABLE asset_transfer (
 CREATE INDEX idx_asset_transfer_from ON asset_transfer(from_asset_id);
 CREATE INDEX idx_asset_transfer_to   ON asset_transfer(to_asset_id);
 CREATE INDEX idx_asset_transfer_date ON asset_transfer(date DESC, created_at DESC);
+
+-- Migrazione v5: anagrafica degli strumenti e storico dei prezzi (PIANO-ANAGRAFICA-ASSET.md).
+CREATE TABLE instrument (
+    id           TEXT PRIMARY KEY NOT NULL,
+    name         TEXT NOT NULL,
+    symbol       TEXT,                 -- ticker; vuoto solo negli strumenti nati da asset senza simbolo
+    kind         TEXT NOT NULL CHECK (kind IN ('stock','etf','bond','crypto','commodity','other')),
+    currency     TEXT NOT NULL,        -- quella dell'app
+    is_archived  INTEGER NOT NULL DEFAULT 0,
+    created_at   TEXT NOT NULL,
+    updated_at   TEXT NOT NULL
+);
+
+CREATE TABLE instrument_price (
+    instrument_id  TEXT NOT NULL REFERENCES instrument(id) ON DELETE CASCADE,
+    date           TEXT NOT NULL,                      -- YYYY-MM-DD
+    price          INTEGER NOT NULL CHECK (price >= 0), -- per unità, scala 10^8
+    source         TEXT NOT NULL CHECK (source IN ('manual','trade')),
+    updated_at     TEXT NOT NULL,
+    PRIMARY KEY (instrument_id, date)                  -- un prezzo per giorno
+);
+
+-- La tabella asset della v3 è ricreata come posizione di uno strumento in un conto:
+-- nome, simbolo, tipo, valuta e prezzo passano allo strumento.
+CREATE TABLE asset (
+    id             TEXT PRIMARY KEY NOT NULL,
+    account_id     TEXT NOT NULL REFERENCES account(id) ON DELETE RESTRICT,
+    instrument_id  TEXT NOT NULL REFERENCES instrument(id) ON DELETE RESTRICT,
+    is_archived    INTEGER NOT NULL DEFAULT 0,
+    sort_order     INTEGER NOT NULL DEFAULT 0,
+    created_at     TEXT NOT NULL,
+    updated_at     TEXT NOT NULL,
+    UNIQUE (account_id, instrument_id)   -- una posizione per strumento in ogni conto
+);
+CREATE INDEX idx_asset_account    ON asset(account_id);
+CREATE INDEX idx_asset_instrument ON asset(instrument_id);
+
+-- Migrazione v6: nome e simbolo, insieme, sono unici (nella v5 lo era il solo simbolo).
+CREATE UNIQUE INDEX idx_instrument_identity ON instrument(symbol COLLATE NOCASE, name COLLATE NOCASE);
 ```
 
 - `last_modified_at` e `last_modified_by` sono aggiornati dal repository nella **stessa transazione** di ogni scrittura, compresa quella su `transfer`.
 - Una migrazione rilasciata non si modifica mai: i cambiamenti arrivano con una migrazione nuova.
 - **Trasferimenti:** tabella propria invece di un tipo nuovo in `operation`, così non serve una categoria finta e gli aggregati di entrate e uscite non cambiano. La valuta è quella del conto di origine; il repository verifica che coincida con quella di destinazione.
-- **Asset:** un asset appartiene a un solo conto; lo stesso strumento su due conti sono due asset. `asset_trade` registra acquisti (`buy`), vendite (`sell`) e carichi di asset già posseduti (`opening`), che non toccano la liquidità. Il prezzo unitario di un movimento non si salva: è controvalore ÷ quantità. Il repository verifica, nella stessa transazione della scrittura, che un acquisto non superi la liquidità del conto e che nessuna vendita superi la quantità posseduta in quel momento, anche dopo la modifica o l'eliminazione di un movimento passato.
-- **Trasferimenti di asset:** spostano quote da un asset a un asset di un altro conto con la stessa valuta; la destinazione può essere creata nella stessa transazione, copia dell'origine. Il costo che si sposta non si salva: si ricava ripercorrendo i movimenti. Gli stessi controlli delle vendite valgono per le uscite verso un altro conto, e un asset con trasferimenti si archivia invece di cancellarsi.
+- **Strumenti e posizioni** (dalla `v5`): lo strumento è uno solo per tutta l'app; l'asset è la sua posizione in un conto, al massimo una per conto. Nome e simbolo sono obbligatori e, insieme, unici senza distinguere maiuscole e minuscole: un nuovo asset con nome e simbolo già presenti usa lo strumento esistente, e anche la posizione se il conto ce l'ha. Uno strumento usato si archivia invece di cancellarsi.
+- **Migrazione `v5`:** gli asset di prima con lo stesso simbolo, o senza simbolo con lo stesso nome, diventano un solo strumento, con nome, simbolo e tipo dell'asset modificato per ultimo; due asset dello stesso strumento nello stesso conto diventano una posizione, con i loro movimenti. Il prezzo di ogni giorno con acquisti o vendite e i prezzi attuali di prima formano lo storico. Alla fine la migrazione verifica che liquidità e quote non siano cambiate, altrimenti non si applica.
+- **Asset:** ogni posizione ha i suoi movimenti e il suo prezzo medio. `asset_trade` registra acquisti (`buy`), vendite (`sell`) e carichi di asset già posseduti (`opening`), che non toccano la liquidità. Il prezzo unitario di un movimento non si salva: è controvalore ÷ quantità. Il repository verifica, nella stessa transazione della scrittura, che un acquisto non superi la liquidità del conto e che nessuna vendita superi la quantità posseduta in quel momento, anche dopo la modifica o l'eliminazione di un movimento passato.
+- **Trasferimenti di asset:** spostano quote verso la posizione dello stesso strumento in un altro conto con la stessa valuta, creata nella stessa transazione se non c'è. I trasferimenti di prima della `v5` tra asset diversi restano validi. Il costo che si sposta non si salva: si ricava ripercorrendo i movimenti. Gli stessi controlli delle vendite valgono per le uscite verso un altro conto, e un asset con trasferimenti si archivia invece di cancellarsi.
 
 - `PRAGMA foreign_keys = ON` all'apertura (GRDB lo attiva di default).
 - **Coerenza tipo/categoria:** `operation.kind` deve coincidere con `category.kind`. Lo verifica il repository, con un test dedicato.
@@ -413,6 +455,8 @@ Tutte esposte come `ValueObservation`: la UI si aggiorna da sola dopo ogni inser
   - trasferimento verso un altro conto: quantità − q e costo − costo × q ÷ quantità nell'origine, senza realizzato; quantità + q e costo + quel costo nella destinazione. Il prezzo medio si conserva;
   - con i trasferimenti gli asset si ripercorrono tutti insieme, in ordine di data, creazione e id.
 - **Prezzo medio di carico (PMC)** = costo di carico ÷ quantità.
+- **Prezzo attuale di uno strumento** = l'ultimo dello storico per data, uguale per tutti i conti. Un acquisto o una vendita registra il proprio prezzo per quel giorno (l'ultimo movimento del giorno, di qualunque conto); un prezzo inserito a mano nello stesso giorno ha la precedenza. Modificando o eliminando il movimento il suo prezzo segue; un prezzo manuale si può togliere. I carichi di asset già posseduti non sono un prezzo.
+- **Valore di uno strumento su tutti i conti** = somma delle quote × prezzo attuale; il costo di carico è la somma di quelli delle posizioni.
 - **Valore di un asset** = quantità × prezzo attuale. Senza prezzo attuale vale il costo di carico, con l'indicazione "prezzo da inserire", e resta fuori dal profitto/perdita.
 - **Profitto o perdita non realizzati** = valore − costo di carico, anche in percentuale sul costo di carico.
 - **Patrimonio di un conto** = liquidità + valore degli asset. **Patrimonio totale** = somma su tutti i conti, archiviati compresi.
@@ -452,6 +496,7 @@ App
      │    │      ├── Ultime 5 movimentazioni → Dettaglio
      │    │      ├── "Vedi tutti nello Storico" → Storico filtrato sul conto
      │    │      └── "+": Nuova operazione · Nuovo trasferimento · Compra asset · Aggiungi asset posseduto
+     │    ├── Strumenti → Dettaglio strumento → Posizioni nei conti → Dettaglio asset
      │    ├── Conti archiviati con saldo diverso da zero
      │    └── Toolbar: Gestisci conti · "+"
      │
@@ -637,6 +682,7 @@ Il database viene aperto e migrato all'avvio. Il passo della valuta compare finc
 
 - **Card del patrimonio totale**, con il segno esplicito, e sotto liquidità e investimenti (senza segno). Senza asset resta il saldo totale di prima.
 - **Elenco dei conti attivi**, nell'ordine scelto in Gestisci conti: nome e liquidità; sotto, se il conto ha asset, "Investimenti" con il loro valore. Tap → dettaglio del conto.
+- **Strumenti:** riga che apre l'anagrafica (§ 8.9).
 - **Conti archiviati** con saldo diverso da zero, in una sezione a parte comprimibile.
 - **Toolbar:** **Gestisci conti** (la stessa schermata delle Impostazioni) · menu **"+"** (§ 7.2). Con meno di due conti attivi, "Nuovo trasferimento" propone di aggiungerne uno.
 - Con un solo conto attivo, "Nuovo trasferimento" apre l'avviso "Serve un altro conto", con il pulsante "Aggiungi un conto". Lo stesso titolo hanno gli editor dei trasferimenti senza un altro conto.
@@ -671,7 +717,12 @@ Il database viene aperto e migrato all'avvio. Il passo della valuta compare finc
 
 ### 8.9 Asset
 
-Calcoli nel § 6.4, motivazioni in [PIANO-ASSET.md](PIANO-ASSET.md). Tipi: Azioni, ETF, Obbligazioni, Criptovalute, Materie prime, Altro, ognuno con il suo simbolo.
+Calcoli nel § 6.4, motivazioni in [PIANO-ASSET.md](PIANO-ASSET.md) e [PIANO-ANAGRAFICA-ASSET.md](PIANO-ANAGRAFICA-ASSET.md). Tipi: Azioni, ETF, Obbligazioni, Criptovalute, Materie prime, Altro, ognuno con il suo simbolo.
+
+**Strumenti** (Conti › Strumenti): l'anagrafica.
+- In cima **Nuovo strumento**: nome, simbolo e tipo, tutti obbligatori. Un altro strumento con lo stesso nome e simbolo è rifiutato.
+- Una riga per strumento: icona del tipo, simbolo, nome e prezzo attuale con la data (o "Prezzo da inserire"), valore e quote su tutti i conti. Gli archiviati sotto "Mostra archiviati".
+- **Dettaglio strumento:** valore e profitto/perdita complessivi; prezzo attuale con **Aggiorna prezzo** (vale per tutti i conti), quote e costo di carico su tutti i conti, simbolo e tipo; **Nei conti**, una riga per posizione con quote, prezzo medio, valore e profitto → dettaglio asset; **Prezzi**, lo storico dal più recente, con l'origine, e i prezzi manuali che si tolgono scorrendo; menu **Altro** con Modifica, Archivia o Ripristina, ed Elimina se nessun conto lo ha mai usato.
 
 **Riga nel dettaglio del conto:** simbolo del tipo, nome e simbolo (`VWCE`), quantità, valore, profitto/perdita in valore e percentuale, verde o rosso con il segno. VoiceOver: "ETF, VWCE, 12 quote, 1.320 euro, in profitto del 6,4 %".
 
@@ -682,8 +733,9 @@ Calcoli nel § 6.4, motivazioni in [PIANO-ASSET.md](PIANO-ASSET.md). Tipi: Azion
 - quantità, prezzo medio di carico, prezzo attuale con la data dell'ultimo aggiornamento, o "prezzo da inserire";
 - **Aggiorna prezzo**: prezzo per unità (fino a 8 decimali) e data, default oggi;
 - movimenti dell'asset, compresi i carichi di asset già posseduti → dettaglio del movimento con Modifica ed Elimina;
-- toolbar: menu con **Modifica** (nome, simbolo, tipo) e **Archivia** o **Elimina**.
-- **Trasferisci:** quantità (default tutta), conto di destinazione, asset di destinazione (quello con lo stesso simbolo o nome, oppure uno nuovo copiato dall'origine), data e nota. Sotto, il prezzo medio che arriva. In modifica i due asset restano fissi. Dettagli in [PIANO-ASSET.md § 5](PIANO-ASSET.md#5-estensione-trasferimento-di-asset-tra-conti).
+- **Aggiorna prezzo** e **Modifica strumento** (nel menu) agiscono sullo strumento, per tutti i conti; **Lo strumento in tutti i conti** apre il suo dettaglio;
+- toolbar: menu con **Modifica strumento** e **Archivia** o **Elimina**.
+- **Trasferisci:** quantità (default tutta), conto di destinazione, data e nota. Le quote vanno nella posizione dello stesso strumento, creata se il conto non ce l'ha. Sotto, il prezzo medio che arriva. In modifica restano fissi. Dettagli in [PIANO-ASSET.md § 5](PIANO-ASSET.md#5-estensione-trasferimento-di-asset-tra-conti).
 
 **Riga di acquisto e vendita negli elenchi:** simbolo `arrow.down.to.line` per l'acquisto e `arrow.up.to.line` per la vendita (`tray.and.arrow.down` per un asset già posseduto, nel dettaglio dell'asset), sul colore `investment` del DesignSystem, titolo "Acquisto VWCE" / "Vendita BTC", sotto quantità e conto, importo con "−" per l'acquisto e "+" per la vendita.
 
@@ -691,7 +743,7 @@ Calcoli nel § 6.4, motivazioni in [PIANO-ASSET.md](PIANO-ASSET.md). Tipi: Azion
 
 | Campo | Controllo | Default | Validazione |
 |---|---|---|---|
-| Asset | `Picker` degli asset del conto, più "Nuovo asset" in acquisto | L'asset da cui si è partiti | Obbligatorio |
+| Strumento | `Picker`: "In questo conto", poi "Altri strumenti" dell'anagrafica (acquisto e carico), poi "Nuovo strumento" | L'asset da cui si è partiti | Obbligatorio |
 | Quantità | Campo numerico, fino a 8 decimali | Vuoto | > 0; in vendita non oltre il posseduto alla data |
 | Prezzo unitario | Campo numerico, fino a 8 decimali | Il prezzo attuale, se c'è | > 0 |
 | Totale | Quantità × prezzo, arrotondato al centesimo; correggibile con l'importo esatto del broker | — | > 0; in acquisto non oltre la liquidità del conto |
@@ -700,8 +752,8 @@ Calcoli nel § 6.4, motivazioni in [PIANO-ASSET.md](PIANO-ASSET.md). Tipi: Azion
 
 - Sotto il totale: liquidità disponibile (acquisto) o quantità posseduta (vendita). Oltre il limite non si salva.
 - Nessun campo per le commissioni: si includono nel totale.
-- Dopo il salvataggio, il prezzo attuale diventa quello del movimento, se è più recente dell'ultimo aggiornamento.
-- **Nuovo asset:** nome, simbolo facoltativo, tipo.
+- Il prezzo parte da quello attuale dello strumento; dopo il salvataggio il prezzo del movimento entra nello storico (§ 6.4).
+- **Nuovo strumento:** nome, simbolo e tipo, obbligatori. Con nome e simbolo già nell'anagrafica si usa quello esistente, e un avviso lo dice.
 
 **Aggiungi asset posseduto:** nuovo asset o asset del conto, quantità, prezzo medio di carico oppure costo totale, data (default oggi). "Non cambia la liquidità del conto."
 
@@ -791,7 +843,7 @@ Con la cifratura (§ 5.7) il file controllato viene cifrato con la chiave del di
    - è un database SQLite valido, `PRAGMA integrity_check` restituisce `ok` e `foreign_key_check` non trova errori;
    - contiene le tabelle attese e `app_metadata`. Un file con la sola migrazione `v1` non ha `transfer`, uno fino alla `v2` non ha `asset` e `asset_trade`: sono accettati, e le migrazioni mancanti si eseguono dopo l'import;
    - ogni trasferimento ha conti di origine e destinazione diversi;
-   - ogni movimento di asset ha tipo, quantità e importo validi; ogni trasferimento di asset collega asset esistenti di conti diversi con la stessa valuta; ripercorrendo tutti gli asset insieme, nessuna vendita o trasferimento supera le quote possedute in quel momento;
+   - ogni movimento di asset ha tipo, quantità e importo validi; ogni trasferimento di asset collega asset esistenti di conti diversi con la stessa valuta; in un file della `v5` o successivo, strumenti e prezzi sono leggibili e i prezzi non negativi; un file più vecchio viene unito in strumenti dalla `v5` dopo l'import; ripercorrendo tutti gli asset insieme, nessuna vendita o trasferimento supera le quote possedute in quel momento;
    - il file non è attendibile: si rifiuta se contiene trigger o viste, che eseguirebbero codice del file, se le migrazioni applicate non sono una sequenza iniziale di quelle dell'app, se lo schema è diverso da quello che l'app crea con le stesse migrazioni, o se una riga non è leggibile;
    - versione dello schema:
      - **uguale o precedente** → accettato; le migrazioni si eseguono dopo l'import;
@@ -896,6 +948,11 @@ Con la cifratura (§ 5.7) il file controllato viene cifrato con la chiave del di
 - vendita parziale → prezzo medio invariato, realizzato corretto, entrata nel mese;
 - trasferimento di parte delle quote su un altro conto, con "Nuovo asset", copia di quello di origine, → stesso prezzo medio nei due conti, liquidità e totali del mese invariati → presente nello Storico per entrambi i conti, senza importo;
 - eliminazione di un trasferimento le cui quote sono già state vendute → rifiutata con la spiegazione;
+- prima apertura dopo l'aggiornamento con asset su più conti → uno strumento per nome e simbolo, prezzi, quote e saldi invariati;
+- Conti › Strumenti › Aggiorna prezzo → stesso prezzo in tutti i conti che hanno lo strumento; un prezzo manuale tolto → torna quello dell'ultimo acquisto del giorno;
+- Compra in un conto senza lo strumento → "Altri strumenti" con il prezzo attuale → nasce la posizione;
+- nuovo strumento con nome e simbolo già presenti → rifiutato nell'anagrafica, riusato in Compra con l'avviso;
+- import di un file esportato prima della `v5` → strumenti uniti come all'aggiornamento;
 - VoiceOver e dimensioni di accessibilità sulle righe degli asset e nel loro dettaglio.
 
 **Prove manuali per piattaforma:** iPhone (compatto), iPad (regolare + Split View/Stage Manager), Mac (finestra ridimensionata al minimo).

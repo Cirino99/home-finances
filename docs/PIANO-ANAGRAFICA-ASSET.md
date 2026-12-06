@@ -1,6 +1,7 @@
 # Piano di sviluppo — Anagrafica degli asset
 
 > Evoluzione degli asset nei conti ([PIANO-ASSET.md](PIANO-ASSET.md)). Le specifiche di riferimento sono in [SPECIFICHE.md](SPECIFICHE.md): i rimandi `§` puntano lì.
+> Stato — 6 dicembre 2026: sviluppo completato, step 1–6 (§ 3.2). Restano le prove manuali del § 3.1.
 > Versione 1.0 — 6 dicembre 2026: tutte le decisioni del § 4 sono confermate.
 
 ---
@@ -225,7 +226,7 @@ Migrazione e persistenza stanno nello stesso step: dopo la `v5` la tabella `asse
 | 4 | Fatto. "Nuovo strumento" è un pulsante in cima all'elenco e non un secondo "+" nella toolbar, che su iPad e Mac avrebbe affiancato quello dell'elenco dei conti. Le posizioni nel dettaglio dello strumento aprono il dettaglio dell'asset |
 | 5 | Fatto. "Nuovo strumento" con un simbolo o un nome già nell'anagrafica non viene rifiutato: l'editor avvisa che si userà quello esistente. Tolti `AssetEditorView`, `AssetPriceView` e le richieste `editAsset` e `updatePrice`: nel dettaglio dell'asset "Modifica strumento" e "Aggiorna prezzo" aprono gli editor dello strumento |
 | 5bis | Fatto. Decisione 8: nome e simbolo obbligatori e unici insieme, con la migrazione `v6`. Un nuovo strumento con nome e simbolo già presenti riusa quello esistente; nell'anagrafica è rifiutato. Nei moduli tornano i segnaposto di esempio |
-| 6 | Da fare |
+| 6 | Fatto, da provare. SPECIFICHE 1.22 e README aggiornati. La validazione dell'import era già nello step 2 |
 
 ---
 
