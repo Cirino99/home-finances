@@ -26,6 +26,7 @@ public struct OperationDetailView: View {
         Group {
             if let item {
                 details(item)
+                    .appListStyle()
             } else if hasLoaded {
                 ContentUnavailableView("Operazione non disponibile", systemImage: "exclamationmark.triangle")
             } else {

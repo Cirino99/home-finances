@@ -157,7 +157,8 @@ Ogni step compila da solo e finisce con un commit, dopo la tua conferma.
 |---|---|
 | 1 | Fatto (482c3ce) |
 | 2 | Fatto. Su Mac la fascia sopra il dettaglio non conosce il tipo di operazione: mostra "Operazione" e "Movimento", finché lo step 3 non sposta il titolo nella toolbar della finestra. Nuovi componenti `ActionButtonRow` e `ActionButton`, usati anche dall'aggiunta rapida in Home |
-| 3–8 | Da fare |
+| 3 | Fatto. La barra disegnata sopra il dettaglio non c'è più: il titolo è quello del dettaglio, nella toolbar della finestra, come già per il dettaglio del conto; "Indietro" è un elemento `.navigation` della toolbar |
+| 4–8 | Da fare |
 
 ---
 

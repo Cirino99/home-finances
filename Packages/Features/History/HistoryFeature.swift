@@ -35,24 +35,11 @@ public struct HistoryView: View {
             defaultListWidth: 360,
             listWidthRange: 280...640,
             placeholder: "Seleziona un elemento",
-            placeholderSymbol: "list.bullet.rectangle",
-            detailTitle: title(of:)
+            placeholderSymbol: "list.bullet.rectangle"
         ) { selection in
             HistoryRoot(repositories: repositories, selection: selection)
         } destination: { route in
             destination(route)
-        }
-    }
-
-    private func title(of route: HistoryRoute) -> String? {
-        switch route {
-        // La route non sa se l'operazione è un'entrata o un'uscita: il titolo esatto è quello del dettaglio, su iPhone e iPad.
-        case .operation: String(localized: "Operazione")
-        case .transfer: String(localized: "Trasferimento")
-        case .assetTrade: String(localized: "Movimento")
-        case .assetTransfer: String(localized: "Trasferimento di asset")
-        case .month(let month): DayFormat.monthTitle(month)
-        case .year(let year): String(year)
         }
     }
 

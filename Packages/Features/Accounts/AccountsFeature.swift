@@ -28,18 +28,7 @@ public struct AccountsView: View {
             defaultListWidth: 340,
             listWidthRange: 260...560,
             placeholder: "Seleziona un conto",
-            placeholderSymbol: "building.columns",
-            // Il dettaglio di un conto ha già il nome come titolo: la barra serve solo per tornare indietro.
-            detailTitle: { route in
-                switch route {
-                case .account: nil
-                case .asset: String(localized: "Asset")
-                case .operation: String(localized: "Operazione")
-                case .transfer: String(localized: "Trasferimento")
-                case .assetTrade: String(localized: "Movimento")
-                case .assetTransfer: String(localized: "Trasferimento di asset")
-                }
-            }
+            placeholderSymbol: "building.columns"
         ) { selection in
             AccountsListView(repositories: repositories, selection: selection)
         } destination: { route in
@@ -228,6 +217,7 @@ struct AccountDetailView: View {
         Group {
             if let balance = model.balance {
                 details(balance)
+                    .appListStyle()
             } else if model.isMissing {
                 ContentUnavailableView("Conto non disponibile", systemImage: "exclamationmark.triangle")
             } else if model.loadFailed {

@@ -26,6 +26,7 @@ public struct TransferDetailView: View {
         Group {
             if let item {
                 details(item)
+                    .appListStyle()
             } else if hasLoaded {
                 ContentUnavailableView("Trasferimento non disponibile", systemImage: "exclamationmark.triangle")
             } else {

@@ -35,6 +35,7 @@ struct CategoriesView: View {
                 }
             }
         }
+        .appListStyle()
         .navigationTitle("Categorie")
         #if os(iOS)
         .toolbar {
@@ -251,6 +252,7 @@ public struct AccountsCatalogView: View {
                 }
             }
         }
+        .appListStyle()
         .navigationTitle("Conti")
         #if os(iOS)
         .toolbar {

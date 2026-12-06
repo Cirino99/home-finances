@@ -154,6 +154,7 @@ struct AssetDetailView: View {
         Group {
             if let holding = model.holding {
                 details(holding)
+                    .appListStyle()
             } else if model.isMissing {
                 ContentUnavailableView("Asset non disponibile", systemImage: "exclamationmark.triangle")
             } else if model.loadFailed {

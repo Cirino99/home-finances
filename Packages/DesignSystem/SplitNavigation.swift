@@ -8,7 +8,6 @@ public struct SplitNavigation<Route: Hashable, Root: View, Destination: View>: V
     @Binding private var path: [Route]
     private let placeholder: LocalizedStringKey
     private let placeholderSymbol: String
-    private let detailTitle: (Route) -> String?
     private let root: (Binding<Route?>?) -> Root
     private let destination: (Route) -> Destination
     #if os(iOS)
@@ -20,8 +19,6 @@ public struct SplitNavigation<Route: Hashable, Root: View, Destination: View>: V
 
     /// - Parameters:
     ///   - listWidthKey: dove ricordare la larghezza dell'elenco su Mac, tra un avvio e l'altro.
-    ///   - detailTitle: titolo della barra sopra il dettaglio su Mac; `nil` per non mostrarla
-    ///     quando non c'è nemmeno un livello a cui tornare.
     ///   - root: l'elenco; riceve la selezione nelle colonne affiancate, `nil` nello stack.
     public init(
         path: Binding<[Route]>,
@@ -30,14 +27,12 @@ public struct SplitNavigation<Route: Hashable, Root: View, Destination: View>: V
         listWidthRange: ClosedRange<Double>,
         placeholder: LocalizedStringKey,
         placeholderSymbol: String,
-        detailTitle: @escaping (Route) -> String?,
         @ViewBuilder root: @escaping (Binding<Route?>?) -> Root,
         @ViewBuilder destination: @escaping (Route) -> Destination
     ) {
         _path = path
         self.placeholder = placeholder
         self.placeholderSymbol = placeholderSymbol
-        self.detailTitle = detailTitle
         self.root = root
         self.destination = destination
         #if os(macOS)
@@ -86,39 +81,27 @@ public struct SplitNavigation<Route: Hashable, Root: View, Destination: View>: V
     #if os(macOS)
     /// Mostra direttamente l'ultimo elemento del percorso, senza uno stack di navigazione:
     /// con due stack affiancati, aprire un elemento nel dettaglio faceva sparire la lista.
+    ///
+    /// Niente barra propria sopra il dettaglio (PIANO-GRAFICA § 2.1): il titolo è il `navigationTitle`
+    /// del dettaglio, nella toolbar della finestra, e "Indietro" sta nella stessa toolbar, a sinistra,
+    /// dove il Mac mette la navigazione.
     @ViewBuilder
     private var detail: some View {
         if let route = path.last {
             destination(route)
                 .id(route)
-                .safeAreaInset(edge: .top, spacing: 0) {
-                    detailHeader(route)
+                .toolbar {
+                    if path.count > 1 {
+                        ToolbarItem(placement: .navigation) {
+                            Button("Indietro", systemImage: "chevron.left") {
+                                path.removeLast()
+                            }
+                            .keyboardShortcut("[", modifiers: .command)
+                        }
+                    }
                 }
         } else {
             ContentUnavailableView(placeholder, systemImage: placeholderSymbol)
-        }
-    }
-
-    @ViewBuilder
-    private func detailHeader(_ route: Route) -> some View {
-        let title = detailTitle(route)
-        if path.count > 1 || title != nil {
-            HStack(spacing: 8) {
-                if path.count > 1 {
-                    Button("Indietro", systemImage: "chevron.left") {
-                        path.removeLast()
-                    }
-                    .labelStyle(.iconOnly)
-                    .buttonStyle(.borderless)
-                    .keyboardShortcut("[", modifiers: .command)
-                }
-                Text(verbatim: title ?? "")
-                    .font(.headline)
-                Spacer()
-            }
-            .padding(.horizontal)
-            .padding(.vertical, 8)
-            .background(.bar)
         }
     }
     #else
@@ -162,16 +145,12 @@ public struct SelectableList<Route: Hashable, Content: View>: View {
     public var body: some View {
         if let selection {
             List(selection: selection) { content }
-                #if os(macOS)
-                // Con lo stile predefinito, su Mac le righe di questi elenchi risultano tagliate.
-                .listStyle(.sidebar)
-                #endif
+                .appListStyle()
+                // Altezza minima: su Mac, senza, le righe su due livelli di questi elenchi risultavano tagliate.
                 .environment(\.defaultMinListRowHeight, 52)
         } else {
             List { content }
-                #if os(macOS)
-                .listStyle(.sidebar)
-                #endif
+                .appListStyle()
                 .environment(\.defaultMinListRowHeight, 52)
         }
     }

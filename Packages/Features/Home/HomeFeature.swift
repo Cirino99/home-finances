@@ -39,6 +39,7 @@ public struct HomeView: View {
             }
             recentSection
         }
+        .appListStyle()
         #if os(iOS)
         .listSectionSpacing(.compact)
         #endif
