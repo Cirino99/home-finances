@@ -123,6 +123,11 @@ public final class AppDatabase: Sendable {
         GRDBAssetRepository(database: self)
     }
 
+    /// Anagrafica degli strumenti e storico dei prezzi (PIANO-ANAGRAFICA-ASSET).
+    public var instruments: any InstrumentRepository {
+        GRDBInstrumentRepository(database: self)
+    }
+
     // MARK: Dati iniziali
 
     /// `true` se il database contiene già dati: distingue un'installazione nuova

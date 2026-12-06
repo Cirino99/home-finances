@@ -219,7 +219,8 @@ Migrazione e persistenza stanno nello stesso step: dopo la `v5` la tabella `asse
 |---|---|
 | 1 | Fatto |
 | 2 | Fatto. Comprende anche la validazione dell'import (anticipata dallo step 6, perché le letture degli asset cambiano), e nell'editor del trasferimento la destinazione limitata allo stesso strumento. I trasferimenti di prima della `v5` tra asset diversi restano validi |
-| 3–6 | Da fare |
+| 3 | Fatto. La valuta di uno strumento creato dall'anagrafica è quella del primo conto, come nelle Impostazioni. Un prezzo che viene da un movimento non si toglie a mano: si toglie solo un prezzo manuale |
+| 4–6 | Da fare |
 
 ---
 

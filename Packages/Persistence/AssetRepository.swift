@@ -37,7 +37,7 @@ struct GRDBAssetRepository: AssetRepository {
     func updateAsset(_ id: AssetID, with draft: AssetDraft) async throws {
         try draft.validate()
         try await updateRow(database: database) { db, timestamp in
-            guard let instrument = try Self.instrumentID(of: id, in: db) else { return }
+            guard let instrument = try Self.instrumentID(of: id, in: db) else { throw RepositoryError.notFound }
             try Self.updateInstrument(instrument, with: draft, timestamp: timestamp, in: db)
         }
     }
@@ -46,7 +46,7 @@ struct GRDBAssetRepository: AssetRepository {
     func updatePrice(_ id: AssetID, price: Int64, date: Day) async throws {
         guard price >= 0 else { throw AssetDraftError.priceNegative }
         try await updateRow(database: database) { db, timestamp in
-            guard let instrument = try Self.instrumentID(of: id, in: db) else { return }
+            guard let instrument = try Self.instrumentID(of: id, in: db) else { throw RepositoryError.notFound }
             try Self.setManualPrice(instrument, price: price, date: date, timestamp: timestamp, in: db)
         }
     }
