@@ -183,13 +183,14 @@ Ogni step si chiude con il codice che compila e i test che passano. Compilazione
 
 | Step | Contenuto | Uscita |
 |---|---|---|
-| 1 | Core: `Instrument`, `InstrumentPrice`, `InstrumentDraft`, errori. `Asset` perde nome, simbolo, tipo e prezzo e prende `instrumentID`; `AssetHolding` porta lo strumento. Protocollo `InstrumentRepository` | Modelli e test di Core |
-| 2 | Migrazione `v5` con unione dei dati (§ 2.3) e verifica della liquidità | Test della migrazione su database `v4` con casi di unione e di conflitto; `SchemaTests` aggiornati |
-| 3 | Repository: letture con lo strumento, prezzi dallo storico, prezzi dei movimenti, posizione creata all'acquisto e al trasferimento, unicità del simbolo | Test della persistenza aggiornati e nuovi |
-| 4 | Movimenti, Storico, ricerca e CSV letti attraverso lo strumento | Elenchi invariati a schermo |
-| 5 | Anagrafica: elenco degli strumenti, dettaglio, prezzi, nuovo strumento, archiviazione | Schermata nuova nel tab Conti |
-| 6 | Editor: compra e asset posseduto con la scelta dello strumento; trasferimento senza la scelta della destinazione; modifica dello strumento | Test dei modelli degli editor |
-| 7 | Import e validazione `v5`; SPECIFICHE, README e stato del piano | Prove manuali |
+| 1 | Core, solo aggiunte: `Instrument`, `InstrumentPrice`, `InstrumentDraft`, `InstrumentError`, regole dei prezzi (`InstrumentPricing`), `InstrumentSummary`, protocollo `InstrumentRepository` | Modelli e test di Core; nient'altro cambia |
+| 2 | Migrazione `v5` con unione dei dati (§ 2.3) e, insieme, tutta la persistenza degli asset: `Asset` prende lo strumento, letture con la join, prezzi dallo storico, prezzo dei movimenti, posizione creata all'acquisto e al trasferimento. Movimenti, Storico, ricerca e CSV leggono nome e simbolo dallo strumento | L'app funziona come prima, con i dati nella struttura nuova. Test della migrazione e della persistenza |
+| 3 | `InstrumentRepository` in GRDB: anagrafica, prezzi manuali, archiviazione, unicità del simbolo | Test della persistenza |
+| 4 | Anagrafica: elenco degli strumenti, dettaglio, prezzi, nuovo strumento, archiviazione | Schermata nuova nel tab Conti |
+| 5 | Editor: compra e asset posseduto con la scelta dello strumento; trasferimento senza la scelta della destinazione; modifica dello strumento | Test dei modelli degli editor |
+| 6 | Import e validazione `v5`; SPECIFICHE, README e stato del piano | Prove manuali |
+
+Migrazione e persistenza stanno nello stesso step: dopo la `v5` la tabella `asset` non ha più nome, simbolo e prezzo, e le letture di oggi non funzionerebbero. Separandole, tra i due step l'app non andrebbe.
 
 ### 3.1 Test previsti
 
@@ -216,7 +217,8 @@ Ogni step si chiude con il codice che compila e i test che passano. Compilazione
 
 | Step | Stato |
 |---|---|
-| 1–7 | Da fare |
+| 1 | Fatto |
+| 2–6 | Da fare |
 
 ---
 

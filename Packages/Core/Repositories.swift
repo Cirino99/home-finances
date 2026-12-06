@@ -156,6 +156,32 @@ public extension AsyncThrowingStream where Failure == any Error {
     }
 }
 
+/// Anagrafica degli strumenti e storico dei prezzi (PIANO-ANAGRAFICA-ASSET). Gli errori sono
+/// `InstrumentError`, `AssetDraftError` e `RepositoryError.notFound`.
+public protocol InstrumentRepository: Sendable {
+    /// Lancia `InstrumentError.symbolInUse` se il simbolo è già di un altro strumento.
+    @discardableResult
+    func createInstrument(_ draft: InstrumentDraft) async throws -> Instrument
+    /// Nome, simbolo e tipo cambiano per tutti i conti che hanno lo strumento.
+    func updateInstrument(_ id: InstrumentID, with draft: InstrumentDraft) async throws
+    func setArchived(_ id: InstrumentID, isArchived: Bool) async throws
+    /// Cancella lo strumento, o lo archivia se un conto ne ha una posizione.
+    func removeInstrument(_ id: InstrumentID) async throws -> RemovalOutcome
+
+    /// Prezzo inserito a mano per un giorno: sostituisce quello già presente in quel giorno. Per unità, 8 decimali, ≥ 0.
+    func setPrice(_ id: InstrumentID, price: Int64, date: Day) async throws
+    /// Toglie il prezzo manuale di un giorno: se quel giorno ha acquisti o vendite, torna il loro prezzo.
+    func deleteManualPrice(_ id: InstrumentID, date: Day) async throws
+
+    /// Strumenti in ordine di nome, con prezzo attuale e posizioni messe insieme.
+    func observeInstruments(includingArchived: Bool) -> AsyncThrowingStream<[InstrumentSummary], any Error>
+    func observeInstrument(_ id: InstrumentID) -> AsyncThrowingStream<InstrumentSummary?, any Error>
+    /// Storico dei prezzi, dal più recente.
+    func observePrices(_ id: InstrumentID) -> AsyncThrowingStream<[InstrumentPrice], any Error>
+    /// Le posizioni dello strumento nei conti, con la loro quantità e il loro prezzo medio.
+    func observePositions(_ id: InstrumentID) -> AsyncThrowingStream<[AssetHolding], any Error>
+}
+
 /// Elimina un movimento di qualunque tipo dal suo repository: lo usano tutti gli elenchi dei movimenti
 /// (PIANO-GRAFICA § 2.5).
 public struct MovementDeleter: Sendable {
