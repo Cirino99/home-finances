@@ -210,7 +210,7 @@ struct InstrumentRow: View {
         let price = summary.currentPrice.map { price in
             String(localized: "\(AssetUnitsFormat.price(price.price, currency: instrument.currency)) al \(DayFormat.long(price.date))")
         } ?? String(localized: "Prezzo da inserire")
-        return instrument.symbol == nil ? price : "\(instrument.name) · \(price)"
+        return "\(instrument.name) · \(price)"
     }
 
     private var accessibilityText: String {
@@ -357,9 +357,7 @@ struct InstrumentDetailView: View {
                 }
                 LabeledContent("Quote su tutti i conti", value: AssetUnitsFormat.quantity(summary.quantity))
                 LabeledContent("Costo di carico", value: MoneyFormat.string(minorUnits: summary.costBasisMinorUnits, currency: instrument.currency))
-                if let symbol = instrument.symbol {
-                    LabeledContent("Simbolo", value: symbol)
-                }
+                LabeledContent("Simbolo", value: instrument.symbol)
                 LabeledContent("Tipo") { Text(instrument.kind.title) }
             } footer: {
                 Text("Il prezzo vale per tutti i conti che hanno questo strumento.")

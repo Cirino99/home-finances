@@ -153,7 +153,7 @@ public final class AssetTradeEditorModel {
         let draft = AssetDraft(name: newAssetName, symbol: newAssetSymbol, kind: newAssetKind)
         guard let symbol = draft.normalizedSymbol else { return nil }
         return instrumentSummaries.map(\.instrument).first { instrument in
-            instrument.symbol?.caseInsensitiveCompare(symbol) == .orderedSame
+            instrument.symbol.caseInsensitiveCompare(symbol) == .orderedSame
                 && instrument.name.caseInsensitiveCompare(draft.normalizedName) == .orderedSame
         }
     }

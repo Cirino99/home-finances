@@ -71,7 +71,7 @@ public final class InstrumentEditorModel {
                 return
             }
             name = summary.instrument.name
-            symbol = summary.instrument.symbol ?? ""
+            symbol = summary.instrument.symbol
             kind = summary.instrument.kind
             initialDraft = draft
             loadState = .ready
@@ -323,7 +323,7 @@ public struct InstrumentPriceView: View {
                     Form {
                         Section {
                             if let instrument = model.summary?.instrument {
-                                LabeledContent("Strumento", value: instrument.symbol.map { "\($0) · \(instrument.name)" } ?? instrument.name)
+                                LabeledContent("Strumento", value: "\(instrument.symbol) · \(instrument.name)")
                             }
                             DecimalField("Prezzo per unità", text: $model.priceText)
                             DateField("Data", selection: $model.date)

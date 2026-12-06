@@ -100,7 +100,7 @@ public struct AssetTradeDetailView: View {
             }
 
             Section {
-                LabeledContent("Asset", value: item.asset.symbol.map { "\($0) · \(item.asset.name)" } ?? item.asset.name)
+                LabeledContent("Asset", value: "\(item.asset.symbol) · \(item.asset.name)")
                 LabeledContent("Conto", value: item.accountName)
                 LabeledContent("Quantità", value: AssetUnitsFormat.quantity(trade.quantity))
                 LabeledContent(

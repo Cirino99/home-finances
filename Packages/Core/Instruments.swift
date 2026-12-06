@@ -11,7 +11,7 @@ public struct Instrument: Identifiable, Equatable, Sendable {
     public var name: String
     /// Ticker. Obbligatorio per gli strumenti nuovi e modificati; può mancare solo in quelli nati da asset
     /// senza simbolo di prima della `v5`. Nome e simbolo insieme sono unici, senza distinguere maiuscole e minuscole.
-    public var symbol: String?
+    public var symbol: String
     public var kind: AssetKind
     /// Quella dell'app (§ 6.1).
     public var currency: String
@@ -23,7 +23,7 @@ public struct Instrument: Identifiable, Equatable, Sendable {
     public init(
         id: InstrumentID,
         name: String,
-        symbol: String?,
+        symbol: String,
         kind: AssetKind,
         currency: String,
         isArchived: Bool,
@@ -40,9 +40,9 @@ public struct Instrument: Identifiable, Equatable, Sendable {
         self.updatedAt = updatedAt
     }
 
-    /// "VWCE" se c'è il simbolo, altrimenti il nome.
+    /// Il simbolo, per titoli brevi come "Acquisto VWCE".
     public var shortName: String {
-        symbol ?? name
+        symbol
     }
 }
 

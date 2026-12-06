@@ -13,7 +13,7 @@ extension Fixture {
     @discardableResult
     func addAsset(
         _ name: String = "Vanguard FTSE All-World",
-        symbol: String? = "VWCE",
+        symbol: String = "VWCE",
         in account: Account,
         first: AssetTradeDraft? = nil
     ) async throws -> Asset {

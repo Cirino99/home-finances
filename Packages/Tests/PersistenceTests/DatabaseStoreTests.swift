@@ -190,14 +190,14 @@ final class DatabaseStoreTests {
         }.count
     }
 
-    /// File come quelli esportati dalla versione con la sola migrazione `v1`.
-    func makeVersion1File(operations: Int) throws -> URL {
+    /// File con lo schema dell'app e dati scritti direttamente in SQL, come un file esportato.
+    func makeRawFile(operations: Int) throws -> URL {
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        let url = root.appending(path: "v1-\(UUID().uuidString).homefinances")
+        let url = root.appending(path: "raw-\(UUID().uuidString).homefinances")
         let queue = try DatabaseQueue(path: url.path)
         try AppDatabase.migrator.migrate(queue, upTo: "v1")
         try queue.inDatabase { db in
-            try Version1Data.insert(operations: operations, in: db)
+            try RawData.insert(operations: operations, in: db)
         }
         try queue.close()
         return url
@@ -219,15 +219,15 @@ final class DatabaseStoreTests {
         #expect(sourceBalances == targetBalances, "Stessi conti e stessi saldi")
     }
 
-    @Test func importsVersion1FileAndMigratesIt() async throws {
+    @Test func importsFileWrittenWithSQL() async throws {
         let target = try await makeStore("target", operations: 1)
-        let preview = try await target.prepareImport(from: try makeVersion1File(operations: 2))
+        let preview = try await target.prepareImport(from: try makeRawFile(operations: 2))
         #expect(preview.incoming.movementCount == 2)
 
         #expect(try await target.performImport(preview) == 2)
         #expect(try await count(in: target) == 2)
 
-        // Dopo l'import la `v2` è applicata: i trasferimenti si possono registrare.
+        // Dopo l'import il database si usa come gli altri: anche i trasferimenti.
         try await addTransfer(to: try currentDatabase(of: target))
         #expect(try await transferCount(in: target) == 1)
     }
@@ -738,10 +738,10 @@ final class DatabaseStoreTests {
         try expectOnlyEncryptedFiles(of: "target")
     }
 
-    /// I file esportati prima della cifratura restano importabili, e diventano cifrati.
-    @Test func plaintextFileFromPreviousVersionIsEncryptedOnImport() async throws {
+    /// Un file esportato è in chiaro (§ 10.2): importato, diventa cifrato.
+    @Test func plaintextFileIsEncryptedOnImport() async throws {
         let target = try await makeStore("target", operations: 1, encryptionKey: Self.key)
-        let preview = try await target.prepareImport(from: try makeVersion1File(operations: 2))
+        let preview = try await target.prepareImport(from: try makeRawFile(operations: 2))
 
         #expect(try await target.performImport(preview) == 2)
         #expect(try await count(in: target) == 2)

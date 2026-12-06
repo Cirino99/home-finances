@@ -421,7 +421,7 @@ private struct CategoryEditor: View {
     private let initial: (name: String, symbol: String, color: CategoryColor)
     private let isNew: Bool
     private let onSave: @MainActor (String, String, CategoryColor) async throws -> Void
-    @State private var saveFailed = false
+    @State private var saveError: String?
     @Environment(\.dismiss) private var dismiss
 
     init(
@@ -444,7 +444,7 @@ private struct CategoryEditor: View {
             title: isNew ? "Nuova categoria" : "Modifica categoria",
             canSave: !trimmedName.isEmpty,
             hasChanges: name != initial.name || symbol != initial.symbol || color != initial.color,
-            saveFailed: saveFailed,
+            saveError: saveError,
             onSave: save
         ) {
             Section {
@@ -511,8 +511,10 @@ private struct CategoryEditor: View {
             do {
                 try await onSave(trimmedName, symbol, color)
                 dismiss()
+            } catch RepositoryError.nameInUse {
+                saveError = String(localized: "Esiste già una categoria con questo nome dello stesso tipo, entrata o uscita.")
             } catch {
-                saveFailed = true
+                saveError = String(localized: "Salvataggio non riuscito. Riprova.")
             }
         }
     }
@@ -525,7 +527,7 @@ private struct AccountEditor: View {
     private let currency: String
     private let isNew: Bool
     private let onSave: @MainActor (String, Int64) async throws -> Void
-    @State private var saveFailed = false
+    @State private var saveError: String?
     @Environment(\.dismiss) private var dismiss
 
     init(
@@ -549,7 +551,7 @@ private struct AccountEditor: View {
             title: isNew ? "Nuovo conto" : "Modifica conto",
             canSave: canSave,
             hasChanges: name != initial.name || balanceText != initial.balanceText,
-            saveFailed: saveFailed,
+            saveError: saveError,
             onSave: save
         ) {
             Section {
@@ -588,8 +590,10 @@ private struct AccountEditor: View {
             do {
                 try await onSave(trimmedName, balance)
                 dismiss()
+            } catch RepositoryError.nameInUse {
+                saveError = String(localized: "Esiste già un conto con questo nome.")
             } catch {
-                saveFailed = true
+                saveError = String(localized: "Salvataggio non riuscito. Riprova.")
             }
         }
     }
@@ -601,7 +605,8 @@ private struct EditorForm<Content: View>: View {
     let title: LocalizedStringKey
     let canSave: Bool
     let hasChanges: Bool
-    let saveFailed: Bool
+    /// Il motivo dell'ultimo salvataggio non riuscito, sotto il modulo.
+    let saveError: String?
     let onSave: () -> Void
     @ViewBuilder let content: Content
     @State private var isConfirmingDiscard = false
@@ -611,8 +616,8 @@ private struct EditorForm<Content: View>: View {
         NavigationStack {
             Form {
                 content
-                if saveFailed {
-                    Text("Salvataggio non riuscito. Riprova.")
+                if let saveError {
+                    Text(verbatim: saveError)
                         .foregroundStyle(.red)
                 }
             }

@@ -74,7 +74,7 @@ public struct Asset: Identifiable, Equatable, Sendable {
     public let instrumentID: InstrumentID
     public var name: String
     /// Ticker, facoltativo: "VWCE", "BTC".
-    public var symbol: String?
+    public var symbol: String
     public var kind: AssetKind
     /// Quella dello strumento, uguale a quella del conto.
     public var currency: String
@@ -91,7 +91,7 @@ public struct Asset: Identifiable, Equatable, Sendable {
         accountID: AccountID,
         instrumentID: InstrumentID,
         name: String,
-        symbol: String?,
+        symbol: String,
         kind: AssetKind,
         currency: String,
         currentPrice: Int64?,
@@ -118,7 +118,7 @@ public struct Asset: Identifiable, Equatable, Sendable {
 
     /// "VWCE" se c'è il simbolo, altrimenti il nome: per titoli brevi come "Acquisto VWCE".
     public var shortName: String {
-        symbol ?? name
+        symbol
     }
 }
 

@@ -312,9 +312,7 @@ struct AssetDetailView: View {
                         ProfitText(amount: position.realizedMinorUnits, fraction: nil, currency: asset.currency)
                     }
                 }
-                if let symbol = asset.symbol {
-                    LabeledContent("Simbolo", value: symbol)
-                }
+                LabeledContent("Simbolo", value: asset.symbol)
                 LabeledContent("Tipo") { Text(asset.kind.title) }
                 LabeledContent("Conto", value: holding.accountName)
                 AccountsRouteRow(route: .instrument(asset.instrumentID), isSelectable: false) {
@@ -391,7 +389,7 @@ struct AssetHoldingRow: View {
         layout {
             AssetIcon(kind: asset.kind)
             VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: asset.symbol ?? asset.name)
+                Text(verbatim: asset.symbol)
                     .lineLimit(1)
                 Text(verbatim: subtitle)
                     .font(.footnote)
@@ -426,7 +424,7 @@ struct AssetHoldingRow: View {
     /// Con il simbolo: "Vanguard FTSE All-World · 12 quote"; senza, solo le quote.
     private var subtitle: String {
         let quantity = String(localized: "\(AssetUnitsFormat.quantity(holding.position.quantity)) quote")
-        return holding.asset.symbol == nil ? quantity : "\(holding.asset.name) · \(quantity)"
+        return "\(holding.asset.name) · \(quantity)"
     }
 
     /// "ETF, VWCE, 12 quote, 1.320 euro, in profitto del 6,4 %" (§ 8.9).
@@ -434,7 +432,7 @@ struct AssetHoldingRow: View {
         let asset = holding.asset
         var parts = [
             String(localized: asset.kind.title),
-            asset.symbol ?? asset.name,
+            asset.symbol,
             String(localized: "\(AssetUnitsFormat.quantity(holding.position.quantity)) quote"),
             MoneyFormat.string(minorUnits: holding.value, currency: asset.currency),
         ]

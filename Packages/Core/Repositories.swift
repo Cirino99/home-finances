@@ -8,6 +8,8 @@ public enum RepositoryError: Error, Equatable {
     /// Il tipo dell'operazione non coincide con quello della categoria (§ 6.2).
     case kindMismatch
     case nameEmpty
+    /// Esiste già un conto con questo nome, o una categoria dello stesso tipo, senza distinguere maiuscole e minuscole.
+    case nameInUse
     /// Serve sempre almeno un conto attivo su cui registrare le operazioni.
     case lastActiveAccount
     /// I due conti di un trasferimento hanno valute diverse.

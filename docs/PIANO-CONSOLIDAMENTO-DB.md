@@ -91,7 +91,8 @@ Ogni step si chiude con il codice che compila e i test che passano. Compilazione
 | Step | Stato |
 |---|---|
 | 1 | Fatto, da provare. Tolti anche i test di import dei file `v1` con tabella `transfer` aggiunta e dei file `v2`, che non hanno più senso; `InstrumentMigrationTests.swift` diventa `SharedInstrumentTests.swift` con i soli test dello strumento condiviso |
-| 2–5 | Da fare |
+| 2 | Fatto. Errore `RepositoryError.nameInUse` con il messaggio negli editor di conti e categorie. Gli aiuti dei test con "Version1" nel nome diventano `RawData` e `makeRawFile`. Un file esportato prima del consolidamento viene rifiutato come "versione più recente": il messaggio non è preciso, ma riguarda solo i tuoi file di prova |
+| 3–5 | Da fare |
 
 ---
 

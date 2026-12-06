@@ -113,7 +113,7 @@ public struct AssetTransferDetailView: View {
     }
 
     private func label(_ asset: Asset) -> String {
-        asset.symbol.map { "\($0) · \(asset.name)" } ?? asset.name
+        "\(asset.symbol) · \(asset.name)"
     }
 
     private func delete() {

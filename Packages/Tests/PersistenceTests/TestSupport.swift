@@ -124,9 +124,9 @@ extension AsyncThrowingStream {
     }
 }
 
-/// Dati scritti come li avrebbe scritti la versione con la sola migrazione `v1`: un conto,
+/// Dati scritti direttamente in SQL, senza passare dai repository: un conto,
 /// una categoria di uscita e `operations` uscite da 1 euro a gennaio 2026.
-enum Version1Data {
+enum RawData {
     static let timestamp = "2026-01-01T00:00:00.000Z"
 
     static func insert(operations: Int, in db: Database) throws {

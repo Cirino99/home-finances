@@ -290,7 +290,7 @@ struct AccountBalanceAssetTests {
 
 /// Acquisti e vendite tra i movimenti (§ 8.3, § 8.9).
 struct AssetMovementTests {
-    func item(_ kind: AssetTradeKind, symbol: String? = "VWCE", note: String? = nil) -> AssetTradeListItem {
+    func item(_ kind: AssetTradeKind, symbol: String = "VWCE", note: String? = nil) -> AssetTradeListItem {
         let account = AccountID()
         let asset = Asset(
             id: AssetID(), accountID: account, instrumentID: InstrumentID(), name: "Vanguard FTSE All-World", symbol: symbol, kind: .etf,
@@ -331,11 +331,11 @@ struct AssetMovementTests {
     }
 
     @Test func csvHasOneRowPerTrade() throws {
-        let data = CSVDocument.data(forMovements: [.assetTrade(item(.buy, note: "PAC")), .assetTrade(item(.sell, symbol: nil))])
+        let data = CSVDocument.data(forMovements: [.assetTrade(item(.buy, note: "PAC")), .assetTrade(item(.sell, symbol: "VWRL"))])
         let text = try #require(String(data: data.dropFirst(3), encoding: .utf8))
         let lines = text.components(separatedBy: "\r\n").filter { !$0.isEmpty }
         #expect(lines[1] == "2026-12-05;Acquisto;1375,00;EUR;;Broker;VWCE, 12,5 quote — PAC")
-        #expect(lines[2] == "2026-12-05;Vendita;1375,00;EUR;;Broker;Vanguard FTSE All-World, 12,5 quote")
+        #expect(lines[2] == "2026-12-05;Vendita;1375,00;EUR;;Broker;VWRL, 12,5 quote")
     }
 }
 

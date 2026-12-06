@@ -218,11 +218,11 @@ public struct AssetTradeEditorView: View {
     }
 
     private func instrumentLabel(_ instrument: Instrument) -> String {
-        instrument.symbol.map { "\($0) · \(instrument.name)" } ?? instrument.name
+        "\(instrument.symbol) · \(instrument.name)"
     }
 
     private func assetLabel(_ asset: Asset) -> String {
-        asset.symbol.map { "\($0) · \(asset.name)" } ?? asset.name
+        "\(asset.symbol) · \(asset.name)"
     }
 
     private func cancel() {
