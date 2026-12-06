@@ -563,7 +563,8 @@ Il database viene aperto e migrato all'avvio. Il passo della valuta compare finc
   - il filtro per conto attivo compare anche come etichetta sopra l'elenco, chiudibile con una ×;
 - swipe a sinistra → **Elimina**, con conferma;
 - swipe a destra → **Modifica**;
-- su Mac: menu contestuale con le stesse azioni, selezione con tastiera, ⌫ per eliminare;
+- menu contestuale con le stesse azioni (pressione prolungata su iPhone e iPad, clic secondario su Mac); su Mac anche selezione con tastiera e ⌫ per eliminare;
+- le stesse azioni valgono per i movimenti in Home, nel dettaglio di un conto e nel dettaglio di un asset (`movementActions`, PIANO-GRAFICA § 2.5). Se l'eliminazione non riesce, un avviso dice perché: per esempio che una vendita successiva supererebbe le quote possedute;
 - caricamento a pagine per elenchi lunghi, ad esempio 100 righe per volta.
 
 **Segmento Mesi:**

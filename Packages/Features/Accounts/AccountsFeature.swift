@@ -50,7 +50,7 @@ public struct AccountsView: View {
                 router.accountsPath.removeAll { $0 == route }
             }
         case .asset(let id):
-            AssetDetailView(assetID: id, assets: repositories.assets) {
+            AssetDetailView(assetID: id, repositories: repositories) {
                 router.accountsPath.removeAll { $0 == route }
             }
         case .assetTrade(let id):
@@ -61,6 +61,26 @@ public struct AccountsView: View {
             AssetTransferDetailView(id: id, assets: repositories.assets) {
                 router.accountsPath.removeAll { $0 == route }
             }
+        }
+    }
+}
+
+/// Elimina un movimento da un elenco del tab Conti (PIANO-GRAFICA § 2.5): come nello Storico, chiude prima
+/// il suo dettaglio, se è aperto, perché non avrebbe più nulla da mostrare.
+@MainActor
+func deleteMovement(
+    _ id: MovementID,
+    deleter: MovementDeleter,
+    router: AppRouter,
+    onFailure: @escaping @MainActor (String) -> Void
+) {
+    let route = AccountsRoute(id)
+    router.accountsPath.removeAll { $0 == route }
+    Task {
+        do {
+            try await deleter.delete(id)
+        } catch {
+            onFailure(MovementDeleter.failureMessage(for: error, of: id))
         }
     }
 }
@@ -203,9 +223,13 @@ struct AccountsListView: View {
 struct AccountDetailView: View {
     @State private var model: AccountDetailModel
     @State private var isShowingTooFewAccounts = false
+    @State private var pendingDeletion: MovementID?
+    @State private var deleteError: String?
     @Environment(AppRouter.self) private var router
+    private let deleter: MovementDeleter
 
     init(accountID: AccountID, repositories: AccountsRepositories) {
+        deleter = repositories.deleter
         _model = State(initialValue: AccountDetailModel(
             accountID: accountID, movements: repositories.movements, assets: repositories.assets
         ))
@@ -251,6 +275,7 @@ struct AccountDetailView: View {
             }
         }
         .tooFewAccountsAlert(isPresented: $isShowingTooFewAccounts)
+        .movementDeletionAlert($deleteError)
         .task { await model.observeBalance() }
         .task { await model.observeRecent() }
         .task { await model.observeHoldings() }
@@ -282,6 +307,9 @@ struct AccountDetailView: View {
                 ForEach(model.recent) { item in
                     AccountsRouteRow(route: AccountsRoute(item.id), isSelectable: false) {
                         MovementRow(item: item, today: today, account: model.accountID)
+                    }
+                    .movementActions(item.id, pendingDeletion: $pendingDeletion) {
+                        deleteMovement(item.id, deleter: deleter, router: router) { deleteError = $0 }
                     }
                 }
             }

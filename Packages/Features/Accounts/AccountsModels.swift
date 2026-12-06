@@ -8,6 +8,10 @@ struct AccountsRepositories {
     let transfers: any TransferRepository
     let movements: any MovementRepository
     let assets: any AssetRepository
+
+    var deleter: MovementDeleter {
+        MovementDeleter(operations: operations, transfers: transfers, assets: assets)
+    }
 }
 
 /// Saldo totale e saldi dei conti (§ 8.7). Si aggiornano da soli dopo ogni movimento.

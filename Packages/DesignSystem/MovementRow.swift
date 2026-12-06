@@ -183,3 +183,82 @@ public struct MovementRow: View {
         }
     }
 }
+
+// MARK: Azioni sulle righe
+
+public extension View {
+    /// Le azioni di una riga di movimento, uguali in tutti gli elenchi (PIANO-GRAFICA § 2.5): scorrimento a
+    /// sinistra per Modifica, a destra per Elimina, e menu contestuale con le stesse voci. Eliminare chiede
+    /// sempre conferma: `pendingDeletion` è dell'elenco, così anche ⌫ su Mac può aprire la conferma di una riga.
+    func movementActions(
+        _ id: MovementID,
+        pendingDeletion: Binding<MovementID?>,
+        onDelete: @escaping () -> Void
+    ) -> some View {
+        modifier(MovementActions(id: id, pendingDeletion: pendingDeletion, onDelete: onDelete))
+    }
+
+    /// L'avviso di un'eliminazione non riuscita, sull'elenco e non sulla riga, che intanto può sparire.
+    func movementDeletionAlert(_ message: Binding<String?>) -> some View {
+        alert(
+            "Eliminazione non riuscita",
+            isPresented: Binding(get: { message.wrappedValue != nil }, set: { if !$0 { message.wrappedValue = nil } }),
+            presenting: message.wrappedValue
+        ) { _ in
+            Button("OK", role: .cancel) {}
+        } message: { text in
+            Text(verbatim: text)
+        }
+    }
+}
+
+private struct MovementActions: ViewModifier {
+    let id: MovementID
+    @Binding var pendingDeletion: MovementID?
+    let onDelete: () -> Void
+    @Environment(AppRouter.self) private var router
+
+    func body(content: Content) -> some View {
+        content
+            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                // Senza ruolo distruttivo: la riga deve restare finché non arriva la conferma.
+                Button("Elimina", systemImage: "trash") { pendingDeletion = id }
+                    .tint(.red)
+            }
+            .swipeActions(edge: .leading) {
+                Button("Modifica", systemImage: "pencil", action: edit)
+                    .tint(.accentColor)
+            }
+            .contextMenu {
+                Button("Modifica", systemImage: "pencil", action: edit)
+                Button("Elimina", systemImage: "trash", role: .destructive) { pendingDeletion = id }
+            }
+            // Sulla riga e non sull'elenco: su iOS 26 la conferma è un popover che punta al movimento da eliminare.
+            .confirmationDialog(title, isPresented: isConfirming, titleVisibility: .visible) {
+                Button("Elimina", role: .destructive, action: onDelete)
+            }
+    }
+
+    private func edit() {
+        router.editor = EditorRequest(editing: id)
+    }
+
+    private var isConfirming: Binding<Bool> {
+        Binding(
+            get: { pendingDeletion == id },
+            set: { isPresented in
+                if !isPresented, pendingDeletion == id {
+                    pendingDeletion = nil
+                }
+            }
+        )
+    }
+
+    private var title: LocalizedStringKey {
+        switch id {
+        case .operation: "Eliminare questa operazione?"
+        case .transfer, .assetTransfer: "Eliminare questo trasferimento?"
+        case .assetTrade: "Eliminare questo movimento?"
+        }
+    }
+}

@@ -1,3 +1,5 @@
+import Foundation
+
 /// Le feature dipendono da questi protocolli, mai da GRDB (§ 4).
 /// Le scritture sono `async`; le letture reattive emettono subito il valore attuale e poi ogni cambiamento.
 
@@ -151,5 +153,42 @@ public extension AsyncThrowingStream where Failure == any Error {
             return value
         }
         throw CancellationError()
+    }
+}
+
+/// Elimina un movimento di qualunque tipo dal suo repository: lo usano tutti gli elenchi dei movimenti
+/// (PIANO-GRAFICA § 2.5).
+public struct MovementDeleter: Sendable {
+    private let operations: any OperationRepository
+    private let transfers: any TransferRepository
+    private let assets: any AssetRepository
+
+    public init(operations: any OperationRepository, transfers: any TransferRepository, assets: any AssetRepository) {
+        self.operations = operations
+        self.transfers = transfers
+        self.assets = assets
+    }
+
+    public func delete(_ id: MovementID) async throws {
+        switch id {
+        case .operation(let id): try await operations.delete(id)
+        case .transfer(let id): try await transfers.delete(id)
+        case .assetTrade(let id): try await assets.deleteTrade(id)
+        case .assetTransfer(let id): try await assets.deleteTransfer(id)
+        }
+    }
+
+    /// Il testo dell'avviso dopo un'eliminazione non riuscita: dice cosa fare quando l'eliminazione
+    /// lascerebbe una vendita oltre il posseduto.
+    public static func failureMessage(for error: any Error, of id: MovementID) -> String {
+        guard case .insufficientQuantity = error as? AssetTradeError else {
+            return String(localized: "Riprova.")
+        }
+        switch id {
+        case .assetTransfer:
+            return String(localized: "Le quote ricevute sono già state vendute o spostate. Elimina prima quei movimenti.")
+        default:
+            return String(localized: "Senza questo movimento, una vendita successiva supererebbe la quantità posseduta. Elimina prima la vendita.")
+        }
     }
 }

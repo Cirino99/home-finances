@@ -10,6 +10,10 @@ struct HistoryRepositories {
     let categories: any CategoryRepository
     let accounts: any AccountRepository
     let assets: any AssetRepository
+
+    var deleter: MovementDeleter {
+        MovementDeleter(operations: operations, transfers: transfers, assets: assets)
+    }
 }
 
 /// Operazioni e trasferimenti raggruppati per giorno, con ricerca, filtri e pagine (§ 8.3).
@@ -51,7 +55,8 @@ final class OperationListModel {
     private(set) var accounts: [Account] = []
     private(set) var hasLoaded = false
     private(set) var loadFailed = false
-    private(set) var deleteFailed = false
+    /// Il testo dell'avviso dopo un'eliminazione non riuscita (PIANO-GRAFICA § 2.5).
+    private(set) var deleteError: String?
     private var pages = 1
 
     private let repositories: HistoryRepositories
@@ -144,21 +149,20 @@ final class OperationListModel {
         accountID = account
     }
 
+    var deleteFailed: Bool {
+        deleteError != nil
+    }
+
     func delete(_ id: MovementID) async {
         do {
-            switch id {
-            case .operation(let id): try await repositories.operations.delete(id)
-            case .transfer(let id): try await repositories.transfers.delete(id)
-            case .assetTrade(let id): try await repositories.assets.deleteTrade(id)
-            case .assetTransfer(let id): try await repositories.assets.deleteTransfer(id)
-            }
+            try await repositories.deleter.delete(id)
         } catch {
-            deleteFailed = true
+            deleteError = MovementDeleter.failureMessage(for: error, of: id)
         }
     }
 
     func clearDeleteFailure() {
-        deleteFailed = false
+        deleteError = nil
     }
 
     // MARK: Letture

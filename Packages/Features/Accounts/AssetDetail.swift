@@ -141,12 +141,16 @@ struct AssetDetailView: View {
     @State private var isConfirmingArchive = false
     @State private var isConfirmingRemoval = false
     @State private var actionFailed = false
+    @State private var pendingDeletion: MovementID?
+    @State private var deleteError: String?
     @Environment(AppRouter.self) private var router
     @Environment(\.dismiss) private var dismiss
+    private let deleter: MovementDeleter
     private let onRemoved: () -> Void
 
-    init(assetID: AssetID, assets: any AssetRepository, onRemoved: @escaping () -> Void) {
-        _model = State(initialValue: AssetDetailModel(assetID: assetID, assets: assets))
+    init(assetID: AssetID, repositories: AccountsRepositories, onRemoved: @escaping () -> Void) {
+        _model = State(initialValue: AssetDetailModel(assetID: assetID, assets: repositories.assets))
+        deleter = repositories.deleter
         self.onRemoved = onRemoved
     }
 
@@ -179,6 +183,7 @@ struct AssetDetailView: View {
         .alert("Operazione non riuscita", isPresented: $actionFailed) {
             Button("OK", role: .cancel) {}
         }
+        .movementDeletionAlert($deleteError)
         .task { await model.observeHolding() }
         .task { await model.observeTrades() }
         .task { await model.observeTransfers() }
@@ -320,14 +325,25 @@ struct AssetDetailView: View {
                         AccountsRouteRow(route: .assetTrade(item.id), isSelectable: false) {
                             AssetTradeRow(item: item)
                         }
+                        .movementActions(.assetTrade(item.id), pendingDeletion: $pendingDeletion) {
+                            deleteEntry(.assetTrade(item.id))
+                        }
                     case .transfer(let item):
                         AccountsRouteRow(route: .assetTransfer(item.id), isSelectable: false) {
                             AssetTransferRow(item: item, asset: model.assetID)
+                        }
+                        .movementActions(.assetTransfer(item.id), pendingDeletion: $pendingDeletion) {
+                            deleteEntry(.assetTransfer(item.id))
                         }
                     }
                 }
             }
         }
+    }
+
+    /// Come negli altri elenchi dei movimenti (PIANO-GRAFICA § 2.5).
+    private func deleteEntry(_ id: MovementID) {
+        deleteMovement(id, deleter: deleter, router: router) { deleteError = $0 }
     }
 
     private func setArchived(_ isArchived: Bool) {

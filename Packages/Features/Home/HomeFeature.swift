@@ -9,6 +9,8 @@ public struct HomeView: View {
     private let transfers: any TransferRepository
     private let assets: any AssetRepository
     @State private var model: HomeModel
+    @State private var pendingDeletion: MovementID?
+    @State private var deleteError: String?
     @Environment(AppRouter.self) private var router
     @Environment(\.scenePhase) private var scenePhase
 
@@ -60,12 +62,27 @@ public struct HomeView: View {
                 AssetTransferDetailView(id: id, assets: assets)
             }
         }
+        .movementDeletionAlert($deleteError)
         .task(id: model.month) { await model.observeTotals() }
         .task { await model.observeRecent() }
         .task { await model.observeCurrency() }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
                 model.refreshToday()
+            }
+        }
+    }
+
+    /// Come nello Storico (PIANO-GRAFICA § 2.5). Un dettaglio aperto su questo movimento non avrebbe più nulla da mostrare.
+    private func delete(_ id: MovementID) {
+        let route = HomeRoute(id)
+        router.homePath.removeAll { $0 == route }
+        let deleter = MovementDeleter(operations: operations, transfers: transfers, assets: assets)
+        Task {
+            do {
+                try await deleter.delete(id)
+            } catch {
+                deleteError = MovementDeleter.failureMessage(for: error, of: id)
             }
         }
     }
@@ -131,6 +148,7 @@ public struct HomeView: View {
                         NavigationLink(value: HomeRoute(item.id)) {
                             MovementRow(item: item, today: model.today)
                         }
+                        .movementActions(item.id, pendingDeletion: $pendingDeletion) { delete(item.id) }
                     }
                     Button {
                         router.showAllOperations()
