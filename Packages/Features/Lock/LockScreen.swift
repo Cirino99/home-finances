@@ -17,9 +17,7 @@ struct LockScreen: View {
             let remaining = appLock.lockedUntil.map { $0.timeIntervalSince(context.date) } ?? 0
             VStack(spacing: 32) {
                 VStack(spacing: 12) {
-                    Image(systemName: "lock.fill")
-                        .font(.largeTitle)
-                        .foregroundStyle(.tint)
+                    HeroSymbol("lock.fill")
                     Text("Inserisci il PIN")
                         .font(.title2.bold())
                     status(remaining: remaining)

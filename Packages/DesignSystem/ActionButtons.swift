@@ -23,7 +23,7 @@ public struct ActionButtonRow<Content: View>: View {
         // Con icona e testo su due righe una capsula diventa un ovale: meglio un rettangolo arrotondato.
         // Raggio esplicito: senza, su iOS 26 gli angoli verso il bordo dello schermo seguono quelli del
         // contenitore e diventano più ampi degli altri, quindi i pulsanti esterni hanno un'altra forma.
-        .buttonBorderShape(.roundedRectangle(radius: 16))
+        .buttonBorderShape(.roundedRectangle(radius: DesignMetrics.buttonCornerRadius))
         #if os(iOS)
         // La riga di un elenco a sezioni viene ritagliata con gli angoli della sezione (circa 26 pt), più ampi
         // di quelli dei pulsanti (16 pt): con i pulsanti a filo del bordo, il ritaglio ne tagliava gli angoli

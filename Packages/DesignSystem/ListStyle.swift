@@ -34,3 +34,32 @@ public extension View {
         #endif
     }
 }
+
+/// Misure comuni dei dettagli disegnati a mano (PIANO-GRAFICA § 2.7): un solo valore per ruolo,
+/// invece di numeri ripetuti nei file.
+public enum DesignMetrics {
+    /// Angoli di tooltip e caselle selezionabili, come la griglia delle categorie e delle icone.
+    public static let cornerRadius: CGFloat = 10
+    /// Angoli dei pulsanti d'azione (`ActionButton`).
+    public static let buttonCornerRadius: CGFloat = 16
+    /// Altezza dei grafici dello Storico.
+    public static let chartHeight: CGFloat = 220
+}
+
+/// Simbolo grande in cima alle schermate a tutto schermo: blocco, onboarding, scelta della valuta.
+/// La stessa misura ovunque, che cresce con il Dynamic Type.
+public struct HeroSymbol: View {
+    private let systemName: String
+    @ScaledMetric(relativeTo: .largeTitle) private var size: CGFloat = 64
+
+    public init(_ systemName: String) {
+        self.systemName = systemName
+    }
+
+    public var body: some View {
+        Image(systemName: systemName)
+            .font(.system(size: size))
+            .foregroundStyle(.tint)
+            .accessibilityHidden(true)
+    }
+}

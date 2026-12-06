@@ -488,7 +488,7 @@ private struct CategoryEditor: View {
                                 .frame(width: 40, height: 40)
                                 .background(
                                     symbol == option ? color.color.opacity(0.25) : Color.clear,
-                                    in: RoundedRectangle(cornerRadius: 8)
+                                    in: RoundedRectangle(cornerRadius: DesignMetrics.cornerRadius)
                                 )
                                 .contentShape(Rectangle())
                         }

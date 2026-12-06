@@ -83,7 +83,7 @@ Packages/
   Core/          Modelli, regole, protocolli dei repository
   Persistence/   Database (GRDB), repository, export e import
   Security/      PIN, Keychain, biometria, blocco
-  DesignSystem/  Componenti condivisi
+  DesignSystem/  Componenti condivisi: righe, testate, icone, pulsanti, misure
   Features/      Schermate: blocco, Home, Storico, Conti, editor, Impostazioni
   Tests/         Test
 Config/          Configurazione di build

@@ -4,8 +4,9 @@
 
 > Documento base per lo sviluppo. Raccoglie le decisioni prese su piattaforme, stack, sicurezza, modello dati, navigazione e schermate.
 > Le voci marcate **[DA CONFERMARE]** sono proposte non ancora approvate.
-> Versione 1.20 — 5 dicembre 2026
+> Versione 1.21 — 6 dicembre 2026
 > **Modifiche:**
+> - 1.21 — coerenza grafica su iPhone, iPad e Mac: componenti comuni per icone, righe e testate; titoli specifici nei dettagli; menu "+" unico; azioni uguali su tutte le righe dei movimenti; riepiloghi dei saldi e testi uniformi; elenchi `.inset` e navigazione nella toolbar della finestra su Mac; regole su colori, misure e icone (§ 7, § 8, § 9). Analisi in [ANALISI-GRAFICA.md](ANALISI-GRAFICA.md), piano e decisioni in [PIANO-GRAFICA.md](PIANO-GRAFICA.md).
 > - 1.20 — trasferimento di asset tra conti: quote spostate con il loro prezzo medio di carico, senza effetti sulla liquidità e sui totali. Nuova tabella `asset_transfer` con la migrazione `v4` (§ 6.2), calcoli (§ 6.4), dettaglio asset e Storico (§ 8.3, § 8.9), export e CSV (§ 10). Piano in [PIANO-ASSET.md § 5](PIANO-ASSET.md#5-estensione-trasferimento-di-asset-tra-conti).
 > - 1.19 — asset nei conti (azioni, ETF, criptovalute, materie prime): acquisto, vendita, asset già posseduti, prezzo medio di carico e profitto/perdita con il prezzo inserito a mano. Nuove tabelle `asset` e `asset_trade` con la migrazione `v3` (§ 6.2), calcoli (§ 6.4), Conti e dettaglio asset (§ 7, § 8.7, § 8.9), Storico e Home (§ 8.2, § 8.3), export e CSV (§ 10). Piano e decisioni in [PIANO-ASSET.md](PIANO-ASSET.md).
 > - 1.18 — cifratura del database completata (§ 5.7): i § 5.1–5.5 descrivono ora il comportamento con la cifratura, il § 5.6 resta come storico. Licenze di terze parti nelle Impostazioni (§ 3, § 8.6). Con la cifratura, il PIN dimenticato con dati presenti permette di cancellarli e ricominciare (§ 5.2, § 5.7). Dati di un altro dispositivo: si ricomincia da zero e poi si importa un file (§ 5.7).
@@ -714,6 +715,9 @@ Calcoli nel § 6.4, motivazioni in [PIANO-ASSET.md](PIANO-ASSET.md). Tipi: Azion
   - nelle sezioni principali (Home, Storico, Conti) titolo grande ma fisso nella barra (`.inlineLarge`), uguale ovunque: un titolo che si comprime, con selettore e ricerca fissati sotto, scattava nel rimbalzo in cima (§ 8.3);
   - SF Symbols per tutte le icone;
   - su Mac gli elenchi con lo stile `.inset`; fanno eccezione le colonne di Storico e Conti, in stile sidebar, perché con `.inset` il Mac a volte non misura le righe e taglia quelle più alte;
+  - componenti comuni del DesignSystem invece di layout copiati: `CircleIcon` per le icone su cerchio colorato, `MovementRowLayout` per le righe dei movimenti, `DetailHeader` per le testate dei dettagli, `ActionButtonRow` per i pulsanti d'azione, `HeroSymbol` per il simbolo grande delle schermate a tutto schermo (64 pt, con il Dynamic Type); misure ripetute in `DesignMetrics` e `sheetFrame()`;
+  - pulsanti principali in vetro: `.glassProminent` per l'azione principale di una schermata, `.glass` per i pulsanti d'azione;
+  - colori di stato: rosso per un errore che impedisce di salvare, arancione per un avviso che lo lascia fare (per esempio un trasferimento oltre il saldo). Il colore `transfer` non si usa mai per testi toccabili, perché è vicino al blu dell'accento;
   - colori semantici di sistema più quattro token del DesignSystem: `income` (verde), `expense` (rosso), `transfer` (blu/indaco) e `investment` (per acquisti e vendite di asset), con varianti chiare e scure.
 - **Accessibilità:**
   - Dynamic Type supportato fino alle dimensioni di accessibilità;

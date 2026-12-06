@@ -1,3 +1,4 @@
+import DesignSystem
 import SwiftUI
 
 /// Ultimo passo del primo avvio: la valuta dell'app, unica in v1 (§ 6.1, § 8.1).
@@ -27,9 +28,8 @@ public struct CurrencySetupView: View {
     public var body: some View {
         VStack(spacing: 24) {
             Spacer()
-            Image(systemName: "dollarsign.circle")
-                .font(.system(size: 64))
-                .foregroundStyle(.tint)
+            // Neutro rispetto alla valuta: quella proposta non è sempre il dollaro.
+            HeroSymbol("banknote")
             Text("Scegli la valuta")
                 .font(.largeTitle.bold())
                 .multilineTextAlignment(.center)
@@ -49,7 +49,7 @@ public struct CurrencySetupView: View {
             }
             Spacer()
             Button("Continua", action: confirm)
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.glassProminent)
                 .controlSize(.large)
                 .disabled(isWorking)
         }

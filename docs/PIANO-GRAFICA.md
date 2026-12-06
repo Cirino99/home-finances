@@ -1,6 +1,7 @@
 # Piano di sviluppo — Coerenza grafica su iPhone, iPad e Mac
 
 > Rifinitura dell'interfaccia esistente. L'analisi di partenza è in [ANALISI-GRAFICA.md](ANALISI-GRAFICA.md), da cui vengono i codici tra parentesi (N1, T2…). I rimandi `§` puntano a [SPECIFICHE.md](SPECIFICHE.md).
+> Stato — 6 dicembre 2026: sviluppo completato, step 1–8 (§ 3.2). Restano le prove manuali del § 3.1 sull'insieme.
 > Versione 1.0 — 5 dicembre 2026: tutte le decisioni del § 4 sono confermate.
 
 ---
@@ -162,7 +163,7 @@ Ogni step compila da solo e finisce con un commit, dopo la tua conferma.
 | 5 | Fatto. `MovementDeleter` in Core elimina un movimento di qualunque tipo e dà il testo dell'avviso; `movementActions` e `movementDeletionAlert` nel DesignSystem. ⌫ su Mac resta solo nello Storico, l'unico elenco con selezione |
 | 6 | Fatto. Anche "Vedi tutti" e "Vedi tutti nello Storico", al maschile come i movimenti. Al posto di "Nuovo asset…" in entrambi gli editor, "Nuovo asset" senza puntini: le HIG li riservano alle azioni che chiedono altro in una finestra, e nel trasferimento non c'è altro da inserire; lì una nota sotto spiega che è una copia dell'asset di origine. Il segmento "Operazioni" dello Storico resta com'è |
 | 7 | Fatto. `sheetFrame()` nel DesignSystem; le finestre (principale, Impostazioni) mantengono le loro misure. "Totale" dell'acquisto usa `DecimalField`, come quantità e prezzo |
-| 8 | Da fare |
+| 8 | Fatto. `HeroSymbol` (64 pt con il Dynamic Type) su blocco, onboarding e valuta: sul blocco il lucchetto passa da `.largeTitle` a 64 pt. `DesignMetrics` per angoli e altezza dei grafici: i tooltip e la griglia delle icone del catalogo passano da 8 a 10 pt, il grafico degli anni da 200 a 220 pt. Regole di § 9 in SPECIFICHE 1.21 |
 
 ---
 
