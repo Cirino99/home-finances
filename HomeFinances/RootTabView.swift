@@ -88,9 +88,7 @@ struct RootTabView: View {
                     }
                 }
             }
-            #if os(macOS)
-            .frame(minWidth: 460, minHeight: 480)
-            #endif
+            .sheetFrame()
             // Lo sheet è presentato da qui: non eredita l'ambiente impostato sul contenuto.
             .environment(router)
             .privacyCover(appLock.isPrivacyCovered)

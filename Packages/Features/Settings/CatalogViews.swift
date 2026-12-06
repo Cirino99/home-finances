@@ -45,13 +45,13 @@ struct CategoriesView: View {
         }
         #endif
         .sheet(item: $editing) { category in
-            CategoryEditor(name: category.name, symbol: category.symbol, color: category.color) { name, symbol, color in
+            CategoryEditor(name: category.name, symbol: category.symbol, color: category.color, isNew: false) { name, symbol, color in
                 try await repository.update(category.id, name: name, symbol: symbol, color: color)
             }
             .inheritedPrivacyCover()
         }
         .sheet(item: $creating) { new in
-            CategoryEditor(name: "", symbol: "tag", color: .blue) { name, symbol, color in
+            CategoryEditor(name: "", symbol: "tag", color: .blue, isNew: true) { name, symbol, color in
                 try await repository.create(name: name, kind: new.kind, symbol: symbol, color: color)
             }
             .inheritedPrivacyCover()
@@ -265,11 +265,13 @@ public struct AccountsCatalogView: View {
             Group {
                 switch editing {
                 case .new:
-                    AccountEditor(name: "", initialBalance: 0, currency: newAccountCurrency) { name, balance in
+                    AccountEditor(name: "", initialBalance: 0, currency: newAccountCurrency, isNew: true) { name, balance in
                         try await repository.create(name: name, currency: newAccountCurrency, initialBalance: balance)
                     }
                 case .existing(let account):
-                    AccountEditor(name: account.name, initialBalance: account.initialBalance, currency: account.currency) { name, balance in
+                    AccountEditor(
+                        name: account.name, initialBalance: account.initialBalance, currency: account.currency, isNew: false
+                    ) { name, balance in
                         try await repository.update(account.id, name: name, initialBalance: balance)
                     }
                 }
@@ -413,15 +415,38 @@ private struct CategoryEditor: View {
         "banknote", "creditcard", "briefcase", "building.columns", "arrow.uturn.backward.circle", "ellipsis.circle",
     ]
 
-    @State var name: String
-    @State var symbol: String
-    @State var color: CategoryColor
-    let onSave: @MainActor (String, String, CategoryColor) async throws -> Void
+    @State private var name: String
+    @State private var symbol: String
+    @State private var color: CategoryColor
+    private let initial: (name: String, symbol: String, color: CategoryColor)
+    private let isNew: Bool
+    private let onSave: @MainActor (String, String, CategoryColor) async throws -> Void
     @State private var saveFailed = false
     @Environment(\.dismiss) private var dismiss
 
+    init(
+        name: String,
+        symbol: String,
+        color: CategoryColor,
+        isNew: Bool,
+        onSave: @escaping @MainActor (String, String, CategoryColor) async throws -> Void
+    ) {
+        _name = State(initialValue: name)
+        _symbol = State(initialValue: symbol)
+        _color = State(initialValue: color)
+        initial = (name, symbol, color)
+        self.isNew = isNew
+        self.onSave = onSave
+    }
+
     var body: some View {
-        EditorForm(title: "Categoria", canSave: !trimmedName.isEmpty, saveFailed: saveFailed, onSave: save) {
+        EditorForm(
+            title: isNew ? "Nuova categoria" : "Modifica categoria",
+            canSave: !trimmedName.isEmpty,
+            hasChanges: name != initial.name || symbol != initial.symbol || color != initial.color,
+            saveFailed: saveFailed,
+            onSave: save
+        ) {
             Section {
                 HStack(spacing: 12) {
                     CategoryIcon(symbol: symbol, color: color)
@@ -494,10 +519,12 @@ private struct CategoryEditor: View {
 }
 
 private struct AccountEditor: View {
-    @State var name: String
+    @State private var name: String
     @State private var balanceText: String
-    let currency: String
-    let onSave: @MainActor (String, Int64) async throws -> Void
+    private let initial: (name: String, balanceText: String)
+    private let currency: String
+    private let isNew: Bool
+    private let onSave: @MainActor (String, Int64) async throws -> Void
     @State private var saveFailed = false
     @Environment(\.dismiss) private var dismiss
 
@@ -505,16 +532,26 @@ private struct AccountEditor: View {
         name: String,
         initialBalance: Int64,
         currency: String,
+        isNew: Bool,
         onSave: @escaping @MainActor (String, Int64) async throws -> Void
     ) {
+        let balanceText = AmountInput.text(minorUnits: initialBalance)
         _name = State(initialValue: name)
-        _balanceText = State(initialValue: AmountInput.text(minorUnits: initialBalance))
+        _balanceText = State(initialValue: balanceText)
+        initial = (name, balanceText)
         self.currency = currency
+        self.isNew = isNew
         self.onSave = onSave
     }
 
     var body: some View {
-        EditorForm(title: "Conto", canSave: canSave, saveFailed: saveFailed, onSave: save) {
+        EditorForm(
+            title: isNew ? "Nuovo conto" : "Modifica conto",
+            canSave: canSave,
+            hasChanges: name != initial.name || balanceText != initial.balanceText,
+            saveFailed: saveFailed,
+            onSave: save
+        ) {
             Section {
                 TextField("Nome", text: $name)
             }
@@ -558,12 +595,16 @@ private struct AccountEditor: View {
     }
 }
 
+/// Modulo degli editor del catalogo: come gli editor dei movimenti (PIANO-GRAFICA § 2.6), con le modifiche
+/// non salvate non si chiude trascinando e Annulla chiede conferma.
 private struct EditorForm<Content: View>: View {
     let title: LocalizedStringKey
     let canSave: Bool
+    let hasChanges: Bool
     let saveFailed: Bool
     let onSave: () -> Void
     @ViewBuilder let content: Content
+    @State private var isConfirmingDiscard = false
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -583,8 +624,16 @@ private struct EditorForm<Content: View>: View {
             #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Annulla") { dismiss() }
+                    Button("Annulla", action: cancel)
                         .keyboardShortcut(.cancelAction)
+                        .confirmationDialog(
+                            "Scartare le modifiche?",
+                            isPresented: $isConfirmingDiscard,
+                            titleVisibility: .visible
+                        ) {
+                            Button("Scarta", role: .destructive) { dismiss() }
+                            Button("Continua a modificare", role: .cancel) {}
+                        }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Salva", action: onSave)
@@ -593,8 +642,15 @@ private struct EditorForm<Content: View>: View {
                 }
             }
         }
-        #if os(macOS)
-        .frame(minWidth: 420, minHeight: 460)
-        #endif
+        .interactiveDismissDisabled(hasChanges)
+        .sheetFrame()
+    }
+
+    private func cancel() {
+        if hasChanges {
+            isConfirmingDiscard = true
+        } else {
+            dismiss()
+        }
     }
 }

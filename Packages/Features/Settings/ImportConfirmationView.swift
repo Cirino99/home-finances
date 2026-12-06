@@ -1,4 +1,5 @@
 import Core
+import DesignSystem
 import SwiftUI
 
 /// Confronto tra i dati attuali e il file da importare, da confermare (§ 10.4).
@@ -44,9 +45,7 @@ public struct ImportConfirmationView: View {
         }
         // Una scelta che sostituisce i dati va fatta con un gesto esplicito.
         .interactiveDismissDisabled()
-        #if os(macOS)
-        .frame(minWidth: 460, minHeight: 480)
-        #endif
+        .sheetFrame()
     }
 
     private var lastModifiedWarning: String {

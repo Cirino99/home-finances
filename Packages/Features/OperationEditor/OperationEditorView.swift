@@ -42,9 +42,7 @@ public struct OperationEditorView: View {
                 }
         }
         .interactiveDismissDisabled(model.hasChanges)
-        #if os(macOS)
-        .frame(minWidth: 460, minHeight: 560)
-        #endif
+        .sheetFrame()
         .task {
             await model.load()
         }

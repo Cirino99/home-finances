@@ -42,9 +42,7 @@ public struct AssetTradeEditorView: View {
                 }
         }
         .interactiveDismissDisabled(model.hasChanges)
-        #if os(macOS)
-        .frame(minWidth: 460, minHeight: 560)
-        #endif
+        .sheetFrame()
         .task {
             await model.load()
         }
@@ -92,12 +90,13 @@ public struct AssetTradeEditorView: View {
             Section {
                 DecimalField("Quantità", text: $model.quantityText)
                 DecimalField(model.kind == .opening ? "Prezzo medio di carico" : "Prezzo unitario", text: $model.priceText)
-                LabeledContent(model.kind == .opening ? "Costo totale" : "Totale") {
-                    AmountField(
-                        text: Binding(get: { model.totalText }, set: { model.setTotal($0) }),
-                        currency: model.currency
-                    )
-                }
+                // Un campo come quantità e prezzo, non quello grande dell'importo (PIANO-GRAFICA § 2.6):
+                // qui il totale è una riga del calcolo, non il dato principale del modulo.
+                DecimalField(
+                    model.kind == .opening ? "Costo totale" : "Totale",
+                    text: Binding(get: { model.totalText }, set: { model.setTotal($0) }),
+                    prompt: AmountInput.text(minorUnits: 0)
+                )
                 if model.isTotalEdited {
                     Button("Ricalcola dal prezzo", systemImage: "arrow.clockwise", action: model.recalculateTotalFromPrice)
                 }

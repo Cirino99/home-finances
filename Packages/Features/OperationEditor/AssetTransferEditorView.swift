@@ -42,9 +42,7 @@ public struct AssetTransferEditorView: View {
                 }
         }
         .interactiveDismissDisabled(model.hasChanges)
-        #if os(macOS)
-        .frame(minWidth: 460, minHeight: 520)
-        #endif
+        .sheetFrame()
         .task {
             await model.load()
         }

@@ -501,7 +501,7 @@ Il trasferimento sta nello stesso menu "+": dal dettaglio di un conto parte già
 | Navigazione principale | Tab bar in basso | Tab bar in alto, comprimibile in sidebar | Sidebar |
 | Storico | Stack: elenco → dettaglio | `NavigationSplitView` | Due colonne ridimensionabili (§ 7.3) |
 | Conti | Stack: elenco → dettaglio conto | `NavigationSplitView` | Due colonne ridimensionabili, come lo Storico |
-| Editor | Sheet `.large` | Sheet `.formSheet` | Sheet sulla finestra |
+| Editor | Sheet `.large` | Sheet `.formSheet` | Sheet sulla finestra, di due sole misure minime: modulo (460 × 560) e modulo breve (420 × 320) |
 | Impostazioni | Ingranaggio in toolbar Home → sheet | Come iPhone | Finestra propria (⌘,), non la scena `Settings`, che centra il tasto indietro |
 | Blocco | Overlay a tutto schermo | Overlay a tutto schermo | Overlay sulla finestra + ⌃⌘L |
 | Scorciatoie | — | Tastiera esterna: ⌘N, ⇧⌘N, ⌘F, ⌘1/⌘2/⌘3 | ⌘N nuova operazione, ⇧⌘N nuovo trasferimento, ⌘F cerca, ⌘1/⌘2/⌘3 cambia sezione, ⌫ elimina selezione, ⇧⌘E esporta DB, ⇧⌘I importa DB |
@@ -627,6 +627,7 @@ Il database viene aperto e migrato all'avvio. Il passo della valuta compare finc
 
 - **Cambia PIN:** chiede il PIN attuale e quello nuovo (con conferma). Poi salva nel Keychain un nuovo salt e il nuovo hash, e azzera il contatore dei tentativi.
 - **Gestisci categorie:** elenco diviso per Entrate/Uscite. Si possono aggiungere, rinominare, scegliere icona e colore, riordinare e archiviare.
+- **Editor di categorie e conti:** titoli "Nuova categoria" / "Modifica categoria" e "Nuovo conto" / "Modifica conto"; come gli editor dei movimenti, con modifiche non salvate chiedono "Scartare le modifiche?" e non si chiudono trascinando.
 - **Gestisci conti:** stesse funzioni. Rimuovere un conto con saldo diverso da zero, che venga cancellato o archiviato, mostra prima un avviso: "Su questo conto restano [saldo]. Prima di rimuoverlo puoi trasferirli su un altro conto.", con i pulsanti "Trasferisci" (solo se c'è un altro conto attivo) e "Rimuovi comunque". L'editor si apre sopra la schermata dei conti, perché su Mac le Impostazioni sono una finestra a parte.
 
 ### 8.7 Conti

@@ -71,9 +71,7 @@ public struct AssetEditorView: View {
             }
         }
         .interactiveDismissDisabled(model.hasChanges)
-        #if os(macOS)
-        .frame(minWidth: 420, minHeight: 300)
-        #endif
+        .sheetFrame(.compact)
         .task {
             await model.load()
         }
@@ -147,9 +145,7 @@ public struct AssetPriceView: View {
             }
         }
         .interactiveDismissDisabled(model.hasChanges)
-        #if os(macOS)
-        .frame(minWidth: 420, minHeight: 300)
-        #endif
+        .sheetFrame(.compact)
         .task {
             await model.load()
         }

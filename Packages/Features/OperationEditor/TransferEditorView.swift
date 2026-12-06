@@ -42,9 +42,7 @@ public struct TransferEditorView: View {
                 }
         }
         .interactiveDismissDisabled(model.hasChanges)
-        #if os(macOS)
-        .frame(minWidth: 460, minHeight: 480)
-        #endif
+        .sheetFrame()
         .task {
             await model.load()
         }

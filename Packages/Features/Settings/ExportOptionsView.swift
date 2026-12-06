@@ -1,3 +1,4 @@
+import DesignSystem
 import SwiftUI
 
 /// Scelte prima di esportare il database: con o senza password (§ 10.3).
@@ -60,9 +61,7 @@ public struct ExportOptionsView: View {
                 }
             }
         }
-        #if os(macOS)
-        .frame(minWidth: 420, minHeight: 320)
-        #endif
+        .sheetFrame(.compact)
     }
 
     private var canExport: Bool {

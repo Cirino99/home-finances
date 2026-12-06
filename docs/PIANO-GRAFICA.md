@@ -161,7 +161,8 @@ Ogni step compila da solo e finisce con un commit, dopo la tua conferma.
 | 4 | Fatto. Su Mac le colonne di Storico e Conti tornano in stile sidebar (decisione 1). Menu "+" condiviso `NewItemMenu` nel DesignSystem; "Modifica" resta com'era (testo nei dettagli dei movimenti, menu "Altro" nel dettaglio asset) |
 | 5 | Fatto. `MovementDeleter` in Core elimina un movimento di qualunque tipo e dà il testo dell'avviso; `movementActions` e `movementDeletionAlert` nel DesignSystem. ⌫ su Mac resta solo nello Storico, l'unico elenco con selezione |
 | 6 | Fatto. Anche "Vedi tutti" e "Vedi tutti nello Storico", al maschile come i movimenti. Al posto di "Nuovo asset…" in entrambi gli editor, "Nuovo asset" senza puntini: le HIG li riservano alle azioni che chiedono altro in una finestra, e nel trasferimento non c'è altro da inserire; lì una nota sotto spiega che è una copia dell'asset di origine. Il segmento "Operazioni" dello Storico resta com'è |
-| 7–8 | Da fare |
+| 7 | Fatto. `sheetFrame()` nel DesignSystem; le finestre (principale, Impostazioni) mantengono le loro misure. "Totale" dell'acquisto usa `DecimalField`, come quantità e prezzo |
+| 8 | Da fare |
 
 ---
 
