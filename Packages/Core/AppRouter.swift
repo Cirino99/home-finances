@@ -27,6 +27,11 @@ public enum EditorRequest: Hashable, Identifiable, Sendable {
     /// "Trasferisci" dal dettaglio di un asset: quote verso un altro conto (PIANO-ASSET § 5).
     case newAssetTransfer(from: AssetID)
     case editAssetTransfer(AssetTransferID)
+    /// Nuovo strumento dell'anagrafica, o nome, simbolo e tipo di uno esistente (PIANO-ANAGRAFICA-ASSET § 2.5).
+    case newInstrument
+    case editInstrument(InstrumentID)
+    /// "Aggiorna prezzo" di uno strumento: vale per tutti i conti che lo hanno.
+    case updateInstrumentPrice(InstrumentID)
 
     public var id: Self { self }
 
@@ -34,14 +39,18 @@ public enum EditorRequest: Hashable, Identifiable, Sendable {
     public var isTransfer: Bool {
         switch self {
         case .newTransfer, .editTransfer: true
-        case .new, .edit, .newTrade, .editTrade, .editAsset, .updatePrice, .newAssetTransfer, .editAssetTransfer: false
+        case .new, .edit, .newTrade, .editTrade, .editAsset, .updatePrice, .newAssetTransfer, .editAssetTransfer,
+             .newInstrument, .editInstrument, .updateInstrumentPrice:
+            false
         }
     }
 
     /// `true` per le richieste che riguardano gli asset.
     public var isAsset: Bool {
         switch self {
-        case .newTrade, .editTrade, .editAsset, .updatePrice, .newAssetTransfer, .editAssetTransfer: true
+        case .newTrade, .editTrade, .editAsset, .updatePrice, .newAssetTransfer, .editAssetTransfer,
+             .newInstrument, .editInstrument, .updateInstrumentPrice:
+            true
         case .new, .edit, .newTransfer, .editTransfer: false
         }
     }
@@ -71,9 +80,12 @@ public enum HomeRoute: Hashable, Sendable {
     case assetTransfer(AssetTransferID)
 }
 
-/// Percorso del tab Conti (§ 8.7): un conto, e da lì un suo movimento o un suo asset (§ 8.9).
+/// Percorso del tab Conti (§ 8.7): un conto, e da lì un suo movimento o un suo asset (§ 8.9);
+/// oppure l'anagrafica degli strumenti, e da lì uno strumento (PIANO-ANAGRAFICA-ASSET § 2.5).
 public enum AccountsRoute: Hashable, Sendable {
     case account(AccountID)
+    case instruments
+    case instrument(InstrumentID)
     case operation(OperationID)
     case transfer(TransferID)
     case asset(AssetID)

@@ -13,10 +13,11 @@ public struct AccountsView: View {
         operations: any OperationRepository,
         transfers: any TransferRepository,
         movements: any MovementRepository,
-        assets: any AssetRepository
+        assets: any AssetRepository,
+        instruments: any InstrumentRepository
     ) {
         repositories = AccountsRepositories(
-            operations: operations, transfers: transfers, movements: movements, assets: assets
+            operations: operations, transfers: transfers, movements: movements, assets: assets, instruments: instruments
         )
     }
 
@@ -41,6 +42,12 @@ public struct AccountsView: View {
         switch route {
         case .account(let id):
             AccountDetailView(accountID: id, repositories: repositories)
+        case .instruments:
+            InstrumentsView(instruments: repositories.instruments)
+        case .instrument(let id):
+            InstrumentDetailView(instrumentID: id, instruments: repositories.instruments) {
+                router.accountsPath.removeAll { $0 == route }
+            }
         case .operation(let id):
             OperationDetailView(id: id, operations: repositories.operations) {
                 router.accountsPath.removeAll { $0 == route }
@@ -134,6 +141,14 @@ struct AccountsListView: View {
                 Section("Conti") {
                     ForEach(model.activeBalances) { balance in
                         row(balance)
+                    }
+                }
+            }
+            if model.currency != nil {
+                // L'anagrafica degli strumenti, con i prezzi che valgono per tutti i conti (PIANO-ANAGRAFICA-ASSET § 2.5).
+                Section {
+                    AccountsRouteRow(route: .instruments, isSelectable: selection != nil) {
+                        Label("Strumenti", systemImage: "chart.line.uptrend.xyaxis")
                     }
                 }
             }

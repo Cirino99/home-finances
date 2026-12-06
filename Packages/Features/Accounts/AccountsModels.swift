@@ -8,6 +8,7 @@ struct AccountsRepositories {
     let transfers: any TransferRepository
     let movements: any MovementRepository
     let assets: any AssetRepository
+    let instruments: any InstrumentRepository
 
     var deleter: MovementDeleter {
         MovementDeleter(operations: operations, transfers: transfers, assets: assets)

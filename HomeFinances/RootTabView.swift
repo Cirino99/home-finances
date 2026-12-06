@@ -61,7 +61,8 @@ struct RootTabView: View {
                     operations: database.operations,
                     transfers: database.transfers,
                     movements: database.movements,
-                    assets: database.assets
+                    assets: database.assets,
+                    instruments: database.instruments
                 )
             }
         }
@@ -142,6 +143,21 @@ struct RootTabView: View {
         case .editAssetTransfer(let id):
             AssetTransferEditorView(
                 model: AssetTransferEditorModel(transferID: id, assets: database.assets, movements: database.movements),
+                onSaved: { savedCount += 1 }
+            )
+        case .newInstrument:
+            InstrumentEditorView(
+                model: InstrumentEditorModel(instrumentID: nil, instruments: database.instruments),
+                onSaved: { savedCount += 1 }
+            )
+        case .editInstrument(let id):
+            InstrumentEditorView(
+                model: InstrumentEditorModel(instrumentID: id, instruments: database.instruments),
+                onSaved: { savedCount += 1 }
+            )
+        case .updateInstrumentPrice(let id):
+            InstrumentPriceView(
+                model: InstrumentPriceModel(instrumentID: id, instruments: database.instruments),
                 onSaved: { savedCount += 1 }
             )
         case .new, .edit:
