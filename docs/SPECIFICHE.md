@@ -450,9 +450,9 @@ App
      │    │      ├── Asset → Dettaglio asset → Movimenti dell'asset
      │    │      ├── Ultime 5 movimentazioni → Dettaglio
      │    │      ├── "Vedi tutte nello Storico" → Storico filtrato sul conto
-     │    │      └── "+": Compra asset · Aggiungi asset posseduto
+     │    │      └── "+": Nuova operazione · Nuovo trasferimento · Compra asset · Aggiungi asset posseduto
      │    ├── Conti archiviati con saldo diverso da zero
-     │    └── Toolbar: Trasferisci · Gestisci conti
+     │    └── Toolbar: Gestisci conti · "+"
      │
      └── Editor operazione / trasferimento / acquisto e vendita (sheet modale, aperto da più punti)
 ```
@@ -465,7 +465,7 @@ Le HIG riservano la tab bar alla **navigazione tra sezioni**, non alle azioni. D
 
 - **Opzione A — conforme alle HIG (scelta)**
   - Tab bar con le sole sezioni: Home e Storico, poi Conti dalla 1.16.
-  - Pulsante "+" (`plus`) come `ToolbarItem(placement: .primaryAction)` in Home e Storico.
+  - Pulsante "+" (`plus`) come `ToolbarItem(placement: .primaryAction)` in Home, Storico e Conti. È un menu (`NewItemMenu`), uguale ovunque: **Nuova operazione** · **Nuovo trasferimento**; nel dettaglio di un conto attivo anche **Compra asset** · **Aggiungi asset posseduto**, che partono da quel conto.
 - **Opzione B — "+" al centro della tab bar (richiesta originale, scartata)**
   - Tab centrale "finto" con icona `plus.circle.fill`. Alla selezione si apre lo sheet e si torna al tab precedente.
   - **Solo su iPhone** (size class compatta). Su iPad e Mac si applica comunque l'Opzione A, perché una voce-azione in sidebar non è accettabile.
@@ -473,7 +473,7 @@ Le HIG riservano la tab bar alla **navigazione tra sezioni**, non alle azioni. D
 
 In entrambi i casi su Mac c'è la voce di menu **File › Nuova operazione** con **⌘N** (`CommandGroup(replacing: .newItem)`).
 
-Il trasferimento ha un pulsante proprio, **Trasferisci** (`arrow.left.arrow.right`), nella toolbar del tab Conti e del dettaglio di un conto. Il "+" resta per le operazioni. Su Mac c'è anche **File › Nuovo trasferimento** con **⇧⌘N**.
+Il trasferimento sta nello stesso menu "+": dal dettaglio di un conto parte già da quel conto. Su Mac c'è anche **File › Nuovo trasferimento** con **⇧⌘N**. "+" vuol dire sempre "crea" (PIANO-GRAFICA § 2.2).
 
 ### 7.3 Implementazione della navigazione
 
@@ -635,7 +635,7 @@ Il database viene aperto e migrato all'avvio. Il passo della valuta compare finc
 - **Card del patrimonio totale**, con il segno esplicito, e sotto liquidità e investimenti. Senza asset resta il saldo totale di prima.
 - **Elenco dei conti attivi**, nell'ordine scelto in Gestisci conti: nome e liquidità; sotto, se il conto ha asset, il loro valore. Tap → dettaglio del conto.
 - **Conti archiviati** con saldo diverso da zero, in una sezione a parte comprimibile.
-- **Toolbar:** **Trasferisci** · **Gestisci conti** (la stessa schermata delle Impostazioni).
+- **Toolbar:** **Gestisci conti** (la stessa schermata delle Impostazioni) · menu **"+"** (§ 7.2). Con meno di due conti attivi, "Nuovo trasferimento" propone di aggiungerne uno.
 - Con un solo conto attivo, "Trasferisci" apre l'avviso "Per trasferire servono almeno due conti", con il pulsante "Aggiungi un conto".
 
 **Dettaglio conto:**
@@ -643,7 +643,7 @@ Il database viene aperto e migrato all'avvio. Il passo della valuta compare finc
 - **sezione Asset** (§ 8.9), con "Mostra chiusi" per gli asset a quantità zero;
 - **ultime 5 movimentazioni** del conto, con il segno relativo al conto anche per i trasferimenti → dettaglio;
 - **"Vedi tutte nello Storico"** → Storico › Operazioni filtrato sul conto;
-- toolbar: **Trasferisci**, con il conto già impostato come origine, e menu **"+"**: **Compra asset** · **Aggiungi asset posseduto**. Non ci sono nel dettaglio di un conto archiviato, perché gli editor propongono solo conti attivi.
+- toolbar: menu **"+"** (§ 7.2) con **Nuova operazione**, **Nuovo trasferimento** (dal conto) e **Compra asset** · **Aggiungi asset posseduto**. Non c'è nel dettaglio di un conto archiviato, perché gli editor propongono solo conti attivi.
 
 ### 8.8 Trasferimento
 
@@ -711,7 +711,7 @@ Calcoli nel § 6.4, motivazioni in [PIANO-ASSET.md](PIANO-ASSET.md). Tipi: Azion
 - **HIG:**
   - nelle sezioni principali (Home, Storico, Conti) titolo grande ma fisso nella barra (`.inlineLarge`), uguale ovunque: un titolo che si comprime, con selettore e ricerca fissati sotto, scattava nel rimbalzo in cima (§ 8.3);
   - SF Symbols per tutte le icone;
-  - su Mac tutti gli elenchi con lo stile `.inset`: lo stile sidebar resta alla sola sidebar dei tab;
+  - su Mac gli elenchi con lo stile `.inset`; fanno eccezione le colonne di Storico e Conti, in stile sidebar, perché con `.inset` il Mac a volte non misura le righe e taglia quelle più alte;
   - colori semantici di sistema più quattro token del DesignSystem: `income` (verde), `expense` (rosso), `transfer` (blu/indaco) e `investment` (per acquisti e vendite di asset), con varianti chiare e scure.
 - **Accessibilità:**
   - Dynamic Type supportato fino alle dimensioni di accessibilità;

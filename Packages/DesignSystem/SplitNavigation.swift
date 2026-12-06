@@ -145,12 +145,11 @@ public struct SelectableList<Route: Hashable, Content: View>: View {
     public var body: some View {
         if let selection {
             List(selection: selection) { content }
-                .appListStyle()
-                // Altezza minima: su Mac, senza, le righe su due livelli di questi elenchi risultavano tagliate.
+                .splitListStyle()
                 .environment(\.defaultMinListRowHeight, 52)
         } else {
             List { content }
-                .appListStyle()
+                .splitListStyle()
                 .environment(\.defaultMinListRowHeight, 52)
         }
     }
@@ -192,5 +191,18 @@ public struct RouteRow<Route: Hashable, Content: View>: View {
             NavigationLink(value: route) { content }
             #endif
         }
+    }
+}
+
+private extension View {
+    /// Su Mac lo stile sidebar, unica eccezione a `appListStyle()` (PIANO-GRAFICA § 2.1): con `.inset`, in queste
+    /// colonne affiancate a mano, il Mac a volte non misura le righe e le lascia tutte all'altezza minima.
+    /// Per esempio aprendo Conti dopo uno sheet in Home: il patrimonio, più alto, risultava tagliato.
+    func splitListStyle() -> some View {
+        #if os(macOS)
+        listStyle(.sidebar)
+        #else
+        self
+        #endif
     }
 }

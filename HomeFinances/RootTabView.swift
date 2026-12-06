@@ -40,7 +40,7 @@ struct RootTabView: View {
                             }
                         }
                         #endif
-                        newOperationButton
+                        newItemMenu
                     }
                 }
             }
@@ -160,9 +160,9 @@ struct RootTabView: View {
     }
 
     /// Azione, non sezione: sta nella toolbar e non nella tab bar (§ 7.2, Opzione A).
-    private var newOperationButton: some ToolbarContent {
+    private var newItemMenu: some ToolbarContent {
         ToolbarItem(placement: .primaryAction) {
-            Button("Nuova operazione", systemImage: "plus") { router.newOperation() }
+            NewItemMenu()
         }
     }
 }

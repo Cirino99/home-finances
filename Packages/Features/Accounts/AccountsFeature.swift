@@ -160,16 +160,16 @@ struct AccountsListView: View {
         .toolbarTitleDisplayMode(.inlineLarge)
         #endif
         .toolbar {
-            // Accanto a "Trasferisci": con `.secondaryAction` su Mac finirebbe al centro della toolbar.
-            // Prima nel codice, quindi a sinistra, anche quando "Trasferisci" è quello del dettaglio.
+            // Accanto al "+": con `.secondaryAction` su Mac finirebbe al centro della toolbar.
+            // Prima nel codice, quindi a sinistra, anche quando il "+" è quello del dettaglio.
             ToolbarItem(placement: .primaryAction) {
                 Button("Gestisci conti", systemImage: "slider.horizontal.3") {
                     router.isAccountManagementPresented = true
                 }
             }
-            if !detailShowsTransferButton {
+            if !detailShowsNewItemMenu {
                 ToolbarItem(placement: .primaryAction) {
-                    Button("Trasferisci", systemImage: "arrow.left.arrow.right") {
+                    NewItemMenu {
                         if model.canTransfer {
                             router.newTransfer()
                         } else {
@@ -184,8 +184,8 @@ struct AccountsListView: View {
     }
 
     /// Con elenco e dettaglio affiancati (iPad e Mac) le toolbar si vedono insieme, e su Mac sono
-    /// una sola: se il dettaglio mostra un conto attivo, il suo "Trasferisci" basta e parte già da quel conto.
-    private var detailShowsTransferButton: Bool {
+    /// una sola: se il dettaglio mostra un conto attivo, il suo "+" basta, e parte già da quel conto.
+    private var detailShowsNewItemMenu: Bool {
         guard selection != nil, case .account(let id) = router.accountsPath.last else { return false }
         return model.activeBalances.contains { $0.account.id == id }
     }
@@ -236,25 +236,15 @@ struct AccountDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         #endif
         .toolbar {
+            // Lo stesso "+" delle altre sezioni (PIANO-GRAFICA § 2.2), con in più gli asset di questo conto.
+            // Solo per un conto attivo: gli editor propongono solo conti attivi.
             if model.showsTransferButton {
                 ToolbarItem(placement: .primaryAction) {
-                    Button("Trasferisci", systemImage: "arrow.left.arrow.right") {
+                    NewItemMenu(account: model.accountID, showsAssetActions: model.showsAssetActions) {
                         if model.canTransfer {
                             router.newTransfer(from: model.accountID)
                         } else {
                             isShowingTooFewAccounts = true
-                        }
-                    }
-                }
-            }
-            if model.showsAssetActions {
-                ToolbarItem(placement: .primaryAction) {
-                    Menu("Asset", systemImage: "plus") {
-                        Button("Compra asset", systemImage: "cart") {
-                            router.newTrade(.buy, account: model.accountID)
-                        }
-                        Button("Aggiungi asset posseduto", systemImage: "tray.and.arrow.down") {
-                            router.newTrade(.opening, account: model.accountID)
                         }
                     }
                 }

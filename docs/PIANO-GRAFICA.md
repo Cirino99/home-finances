@@ -158,7 +158,8 @@ Ogni step compila da solo e finisce con un commit, dopo la tua conferma.
 | 1 | Fatto (482c3ce) |
 | 2 | Fatto. Su Mac la fascia sopra il dettaglio non conosce il tipo di operazione: mostra "Operazione" e "Movimento", finché lo step 3 non sposta il titolo nella toolbar della finestra. Nuovi componenti `ActionButtonRow` e `ActionButton`, usati anche dall'aggiunta rapida in Home |
 | 3 | Fatto. La barra disegnata sopra il dettaglio non c'è più: il titolo è quello del dettaglio, nella toolbar della finestra, come già per il dettaglio del conto; "Indietro" è un elemento `.navigation` della toolbar |
-| 4–8 | Da fare |
+| 4 | Fatto. Su Mac le colonne di Storico e Conti tornano in stile sidebar (decisione 1). Menu "+" condiviso `NewItemMenu` nel DesignSystem; "Modifica" resta com'era (testo nei dettagli dei movimenti, menu "Altro" nel dettaglio asset) |
+| 5–8 | Da fare |
 
 ---
 
@@ -166,7 +167,7 @@ Ogni step compila da solo e finisce con un commit, dopo la tua conferma.
 
 | # | Decisione | Proposta | Stato |
 |---|---|---|---|
-| 1 | Stile degli elenchi su Mac (§ 2.1) | `.inset` ovunque; la sola sidebar è quella dei tab | Confermata il 5 dicembre 2026 |
+| 1 | Stile degli elenchi su Mac (§ 2.1) | `.inset` ovunque, tranne le colonne di Storico e Conti, in stile sidebar | Confermata il 5 dicembre 2026; eccezione decisa il 6 dicembre 2026: con `.inset` il Mac a volte non misurava le righe di quelle colonne e tagliava il patrimonio |
 | 2 | Barra del dettaglio su Mac (§ 2.1) | Titolo e "Indietro" nella toolbar della finestra, se non torna il vuoto a sinistra; altrimenti la fascia resta, allineata nelle misure | Confermata il 5 dicembre 2026 |
 | 3 | Titoli dei dettagli (§ 2.1) | Il tipo di movimento | Confermata il 5 dicembre 2026 |
 | 4 | Il "+" nella toolbar (§ 2.2) | Menu "+" unico ovunque, anche nel tab Conti | Confermata il 5 dicembre 2026 |

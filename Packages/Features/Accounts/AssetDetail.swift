@@ -187,7 +187,7 @@ struct AssetDetailView: View {
     @ToolbarContentBuilder
     private func toolbar(_ holding: AssetHolding) -> some ToolbarContent {
         ToolbarItem(placement: .primaryAction) {
-            Menu("Altro", systemImage: "ellipsis.circle") {
+            Menu("Altro", systemImage: "ellipsis") {
                 Button("Modifica", systemImage: "pencil") { router.editor = .editAsset(model.assetID) }
                 if holding.asset.isArchived {
                     Button("Ripristina", systemImage: "tray.and.arrow.up") { setArchived(false) }

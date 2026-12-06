@@ -131,7 +131,7 @@ private struct HistoryRoot: View {
         .toolbar {
             // Azione, non sezione: sta nella toolbar e non nella tab bar (§ 7.2, Opzione A).
             ToolbarItem(placement: .primaryAction) {
-                Button("Nuova operazione", systemImage: "plus") { router.newOperation() }
+                NewItemMenu()
             }
         }
         // Le righe di un altro segmento non possono restare selezionate.
