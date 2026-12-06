@@ -376,6 +376,12 @@ public final class AppDatabase: Sendable {
                 CREATE INDEX idx_asset_transfer_date ON asset_transfer(date DESC, created_at DESC);
                 """)
         }
+
+        // Anagrafica degli strumenti e storico dei prezzi (PIANO-ANAGRAFICA-ASSET): `asset` diventa la posizione
+        // di uno strumento in un conto. Unisce i dati esistenti e verifica che liquidità e quote non cambino.
+        migrator.registerMigration("v5") { db in
+            try InstrumentMigration.migrate(db)
+        }
         return migrator
     }
 }

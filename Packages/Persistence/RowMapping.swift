@@ -166,6 +166,7 @@ extension Asset {
         self.init(
             id: try row.entityID(prefix + "id"),
             accountID: try row.entityID(prefix + "account_id"),
+            instrumentID: try row.entityID(prefix + "instrument_id"),
             name: row[prefix + "name"],
             symbol: row[prefix + "symbol"],
             kind: kind,
@@ -248,5 +249,40 @@ extension EntityID {
     /// Forma salvata nelle colonne `TEXT`.
     var databaseValue: String {
         rawValue.uuidString
+    }
+}
+
+extension Instrument {
+    init(row: Row) throws {
+        let kindName: String = row["kind"]
+        guard let kind = AssetKind(rawValue: kindName) else {
+            throw PersistenceError.corruptedValue(column: "kind")
+        }
+        self.init(
+            id: try row.entityID("id"),
+            name: row["name"],
+            symbol: row["symbol"],
+            kind: kind,
+            currency: row["currency"],
+            isArchived: row["is_archived"],
+            createdAt: try row.timestamp("created_at"),
+            updatedAt: try row.timestamp("updated_at")
+        )
+    }
+}
+
+extension InstrumentPrice {
+    init(row: Row) throws {
+        let sourceName: String = row["source"]
+        guard let source = InstrumentPriceSource(rawValue: sourceName) else {
+            throw PersistenceError.corruptedValue(column: "source")
+        }
+        self.init(
+            instrumentID: try row.entityID("instrument_id"),
+            date: try row.day("date"),
+            price: row["price"],
+            source: source,
+            updatedAt: try row.timestamp("updated_at")
+        )
     }
 }

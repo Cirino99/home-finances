@@ -69,11 +69,9 @@ struct GRDBMovementRepository: MovementRepository {
                c.created_at AS c_created_at, c.updated_at AS c_updated_at,
                a.name AS account_name, NULL AS from_account_name, NULL AS to_account_name,
                NULL AS asset_id, NULL AS quantity,
-               NULL AS s_id, NULL AS s_account_id, NULL AS s_name, NULL AS s_symbol, NULL AS s_kind,
-               NULL AS s_currency, NULL AS s_current_price, NULL AS s_current_price_date,
-               NULL AS s_is_archived, NULL AS s_sort_order, NULL AS s_created_at, NULL AS s_updated_at,
+               \(GRDBAssetRepository.nullAssetColumns(prefix: "s_")),
                NULL AS from_asset_id, NULL AS to_asset_id,
-               NULL AS ts_id, NULL AS ts_account_id, NULL AS ts_name, NULL AS ts_symbol, NULL AS ts_kind, NULL AS ts_currency, NULL AS ts_current_price, NULL AS ts_current_price_date, NULL AS ts_is_archived, NULL AS ts_sort_order, NULL AS ts_created_at, NULL AS ts_updated_at
+               \(GRDBAssetRepository.nullAssetColumns(prefix: "ts_"))
         FROM operation o
         JOIN category c ON c.id = o.category_id
         JOIN account a ON a.id = o.account_id
@@ -90,11 +88,9 @@ struct GRDBMovementRepository: MovementRepository {
                NULL AS c_created_at, NULL AS c_updated_at,
                NULL AS account_name, fa.name AS from_account_name, ta.name AS to_account_name,
                NULL AS asset_id, NULL AS quantity,
-               NULL AS s_id, NULL AS s_account_id, NULL AS s_name, NULL AS s_symbol, NULL AS s_kind,
-               NULL AS s_currency, NULL AS s_current_price, NULL AS s_current_price_date,
-               NULL AS s_is_archived, NULL AS s_sort_order, NULL AS s_created_at, NULL AS s_updated_at,
+               \(GRDBAssetRepository.nullAssetColumns(prefix: "s_")),
                NULL AS from_asset_id, NULL AS to_asset_id,
-               NULL AS ts_id, NULL AS ts_account_id, NULL AS ts_name, NULL AS ts_symbol, NULL AS ts_kind, NULL AS ts_currency, NULL AS ts_current_price, NULL AS ts_current_price_date, NULL AS ts_is_archived, NULL AS ts_sort_order, NULL AS ts_created_at, NULL AS ts_updated_at
+               \(GRDBAssetRepository.nullAssetColumns(prefix: "ts_"))
         FROM transfer t
         JOIN account fa ON fa.id = t.from_account_id
         JOIN account ta ON ta.id = t.to_account_id
@@ -113,15 +109,11 @@ struct GRDBMovementRepository: MovementRepository {
                NULL AS c_created_at, NULL AS c_updated_at,
                a.name AS account_name, NULL AS from_account_name, NULL AS to_account_name,
                t.asset_id AS asset_id, t.quantity AS quantity,
-               s.id AS s_id, s.account_id AS s_account_id, s.name AS s_name, s.symbol AS s_symbol, s.kind AS s_kind,
-               s.currency AS s_currency, s.current_price AS s_current_price,
-               s.current_price_date AS s_current_price_date,
-               s.is_archived AS s_is_archived, s.sort_order AS s_sort_order,
-               s.created_at AS s_created_at, s.updated_at AS s_updated_at,
+               \(GRDBAssetRepository.assetColumns("s", prefix: "s_")),
                NULL AS from_asset_id, NULL AS to_asset_id,
-               NULL AS ts_id, NULL AS ts_account_id, NULL AS ts_name, NULL AS ts_symbol, NULL AS ts_kind, NULL AS ts_currency, NULL AS ts_current_price, NULL AS ts_current_price_date, NULL AS ts_is_archived, NULL AS ts_sort_order, NULL AS ts_created_at, NULL AS ts_updated_at
+               \(GRDBAssetRepository.nullAssetColumns(prefix: "ts_"))
         FROM asset_trade t
-        JOIN asset s ON s.id = t.asset_id
+        JOIN \(GRDBAssetRepository.assetRelation) s ON s.id = t.asset_id
         JOIN account a ON a.id = s.account_id
         """
 
@@ -142,8 +134,8 @@ struct GRDBMovementRepository: MovementRepository {
                x.from_asset_id AS from_asset_id, x.to_asset_id AS to_asset_id,
                \(GRDBAssetRepository.assetColumns("ts", prefix: "ts_"))
         FROM asset_transfer x
-        JOIN asset fs ON fs.id = x.from_asset_id
-        JOIN asset ts ON ts.id = x.to_asset_id
+        JOIN \(GRDBAssetRepository.assetRelation) fs ON fs.id = x.from_asset_id
+        JOIN \(GRDBAssetRepository.assetRelation) ts ON ts.id = x.to_asset_id
         JOIN account fa ON fa.id = fs.account_id
         JOIN account ta ON ta.id = ts.account_id
         """

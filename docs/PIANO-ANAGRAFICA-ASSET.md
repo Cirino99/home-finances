@@ -218,7 +218,8 @@ Migrazione e persistenza stanno nello stesso step: dopo la `v5` la tabella `asse
 | Step | Stato |
 |---|---|
 | 1 | Fatto |
-| 2–6 | Da fare |
+| 2 | Fatto. Comprende anche la validazione dell'import (anticipata dallo step 6, perché le letture degli asset cambiano), e nell'editor del trasferimento la destinazione limitata allo stesso strumento. I trasferimenti di prima della `v5` tra asset diversi restano validi |
+| 3–6 | Da fare |
 
 ---
 

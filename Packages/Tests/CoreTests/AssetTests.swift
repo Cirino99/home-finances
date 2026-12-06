@@ -205,7 +205,7 @@ struct AssetHoldingTests {
             try position.apply(kind, quantity: quantity * AssetUnits.perUnit, amount: amount)
         }
         let asset = Asset(
-            id: AssetID(), accountID: account, name: "Vanguard FTSE All-World", symbol: "VWCE", kind: .etf,
+            id: AssetID(), accountID: account, instrumentID: InstrumentID(), name: "Vanguard FTSE All-World", symbol: "VWCE", kind: .etf,
             currency: "EUR", currentPrice: price, currentPriceDate: nil, isArchived: false, sortOrder: 0,
             createdAt: Date(), updatedAt: Date()
         )
@@ -286,7 +286,7 @@ struct AssetMovementTests {
     func item(_ kind: AssetTradeKind, symbol: String? = "VWCE", note: String? = nil) -> AssetTradeListItem {
         let account = AccountID()
         let asset = Asset(
-            id: AssetID(), accountID: account, name: "Vanguard FTSE All-World", symbol: symbol, kind: .etf,
+            id: AssetID(), accountID: account, instrumentID: InstrumentID(), name: "Vanguard FTSE All-World", symbol: symbol, kind: .etf,
             currency: "EUR", currentPrice: nil, currentPriceDate: nil, isArchived: false, sortOrder: 0,
             createdAt: Date(), updatedAt: Date()
         )
@@ -431,7 +431,7 @@ struct AssetTransferMovementTests {
     func item(note: String? = nil) -> AssetTransferListItem {
         func asset(_ account: AccountID) -> Asset {
             Asset(
-                id: AssetID(), accountID: account, name: "Bitcoin", symbol: "BTC", kind: .crypto, currency: "EUR",
+                id: AssetID(), accountID: account, instrumentID: InstrumentID(), name: "Bitcoin", symbol: "BTC", kind: .crypto, currency: "EUR",
                 currentPrice: nil, currentPriceDate: nil, isArchived: false, sortOrder: 0, createdAt: Date(), updatedAt: Date()
             )
         }

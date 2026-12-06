@@ -2,7 +2,8 @@ import Core
 import Foundation
 import GRDB
 
-/// Asset nei conti e i loro movimenti (§ 6.2, § 8.9).
+/// Asset nei conti e i loro movimenti (§ 6.2, § 8.9). Dalla `v5` un asset è la posizione di uno strumento
+/// dell'anagrafica in un conto: nome, simbolo, tipo e prezzi sono dello strumento (PIANO-ANAGRAFICA-ASSET).
 ///
 /// Ogni scrittura di un movimento o di un trasferimento ricontrolla la storia di tutti gli asset nella stessa
 /// transazione: un acquisto non supera la liquidità del conto, e nessuna vendita o trasferimento le quote
@@ -19,37 +20,34 @@ struct GRDBAssetRepository: AssetRepository {
         let timestamp = Timestamp.string(now)
         return try await database.writer.write { [database] db in
             guard let currency = try Self.currency(of: account, in: db) else { throw RepositoryError.notFound }
-            var asset = try Self.insertAsset(
-                name: draft.normalizedName, symbol: draft.normalizedSymbol, kind: draft.kind,
-                currency: currency, price: nil, priceDate: nil, in: account, now: now, db: db
-            )
+            // Lo stesso strumento se c'è già, per simbolo o per nome: anche la posizione, se il conto ce l'ha.
+            let instrument = try Self.findOrCreateInstrument(draft, currency: currency, now: now, in: db)
+            let asset = try Self.position(of: instrument, in: account, now: now, in: db)
             if let firstTrade {
                 // Se il movimento non è valido, la transazione si annulla e l'asset non resta.
                 _ = try Self.insertTrade(firstTrade, for: asset, now: now, in: db)
-                asset = try Self.fetchAsset(asset.id, in: db) ?? asset
             }
             try database.touchMetadata(db, timestamp: timestamp)
-            return asset
+            // Riletto: nome e prezzo attuale vengono dallo strumento.
+            return try Self.fetchAsset(asset.id, in: db) ?? asset
         }
     }
 
+    /// Nome, simbolo e tipo sono dello strumento: cambiano per tutti i conti che lo hanno.
     func updateAsset(_ id: AssetID, with draft: AssetDraft) async throws {
         try draft.validate()
         try await updateRow(database: database) { db, timestamp in
-            try db.execute(
-                sql: "UPDATE asset SET name = ?, symbol = ?, kind = ?, updated_at = ? WHERE id = ?",
-                arguments: [draft.normalizedName, draft.normalizedSymbol, draft.kind.rawValue, timestamp, id.databaseValue]
-            )
+            guard let instrument = try Self.instrumentID(of: id, in: db) else { return }
+            try Self.updateInstrument(instrument, with: draft, timestamp: timestamp, in: db)
         }
     }
 
+    /// Un prezzo inserito a mano: va nello storico dello strumento e vale per tutti i conti.
     func updatePrice(_ id: AssetID, price: Int64, date: Day) async throws {
         guard price >= 0 else { throw AssetDraftError.priceNegative }
         try await updateRow(database: database) { db, timestamp in
-            try db.execute(
-                sql: "UPDATE asset SET current_price = ?, current_price_date = ?, updated_at = ? WHERE id = ?",
-                arguments: [price, date.string, timestamp, id.databaseValue]
-            )
+            guard let instrument = try Self.instrumentID(of: id, in: db) else { return }
+            try Self.setManualPrice(instrument, price: price, date: date, timestamp: timestamp, in: db)
         }
     }
 
@@ -112,7 +110,10 @@ struct GRDBAssetRepository: AssetRepository {
                     timestamp, id.databaseValue,
                 ]
             )
-            try Self.updatePrice(of: asset, after: updated, timestamp: timestamp, in: db)
+            // Il prezzo del giorno di prima e quello del giorno nuovo, se la data è cambiata.
+            for day in Set([existing.date, updated.date]) {
+                try Self.refreshTradePrice(of: asset.instrumentID, on: day, timestamp: timestamp, in: db)
+            }
             try database.touchMetadata(db, timestamp: timestamp)
             return updated
         }
@@ -121,13 +122,16 @@ struct GRDBAssetRepository: AssetRepository {
     func deleteTrade(_ id: AssetTradeID) async throws {
         let timestamp = Timestamp.string(database.now())
         try await database.writer.write { [database] db in
-            guard try Self.fetchTrade(id, in: db) != nil else { throw RepositoryError.notFound }
+            guard let existing = try Self.fetchTrade(id, in: db),
+                  let instrument = try Self.instrumentID(of: existing.assetID, in: db)
+            else { throw RepositoryError.notFound }
             // Senza quel movimento, vendite e trasferimenti successivi devono restare coperti (§ 6.2).
             _ = try AssetPortfolio(
                 trades: try Self.allTrades(in: db).filter { $0.id != id },
                 transfers: try Self.allTransfers(in: db)
             )
             try db.execute(sql: "DELETE FROM asset_trade WHERE id = ?", arguments: [id.databaseValue])
+            try Self.refreshTradePrice(of: instrument, on: existing.date, timestamp: timestamp, in: db)
             try database.touchMetadata(db, timestamp: timestamp)
         }
     }
@@ -183,21 +187,20 @@ struct GRDBAssetRepository: AssetRepository {
             switch destination {
             case .existing(let id):
                 guard let found = try Self.fetchAsset(id, in: db) else { throw RepositoryError.notFound }
-                // Come per gli acquisti: su un asset archiviato non arriva nulla.
-                guard !found.isArchived else { throw AssetTradeError.assetArchived }
                 target = found
             case .newAsset(let account):
                 guard let currency = try Self.currency(of: account, in: db) else { throw RepositoryError.notFound }
                 guard account != source.accountID else { throw AssetTransferError.sameAccount }
                 guard currency == source.currency else { throw AssetTransferError.currencyMismatch }
-                // Copia dell'origine, prezzo attuale compreso: è lo stesso strumento (PIANO-ASSET § 5.1).
-                target = try Self.insertAsset(
-                    name: source.name, symbol: source.symbol, kind: source.kind, currency: currency,
-                    price: source.currentPrice, priceDate: source.currentPriceDate, in: account, now: now, db: db
-                )
+                // La posizione dello stesso strumento nel conto di destinazione, creata se non c'è
+                // (PIANO-ANAGRAFICA-ASSET § 2.6): nome e prezzo sono già quelli, perché sono dello strumento.
+                target = try Self.position(of: source.instrumentID, in: account, now: now, in: db)
             }
             guard target.accountID != source.accountID else { throw AssetTransferError.sameAccount }
             guard target.currency == source.currency else { throw AssetTransferError.currencyMismatch }
+            guard target.instrumentID == source.instrumentID else { throw AssetTransferError.differentInstrument }
+            // Come per gli acquisti: su un asset archiviato non arriva nulla.
+            guard !target.isArchived else { throw AssetTradeError.assetArchived }
 
             let transfer = AssetTransfer(
                 id: AssetTransferID(),
@@ -287,21 +290,39 @@ struct GRDBAssetRepository: AssetRepository {
 
     // MARK: Supporto
 
+    /// Le colonne che `Asset(row:prefix:)` legge.
+    static let assetColumnNames = [
+        "id", "account_id", "instrument_id", "name", "symbol", "kind", "currency", "current_price", "current_price_date",
+        "is_archived", "sort_order", "created_at", "updated_at",
+    ]
+
+    /// La posizione con i dati del suo strumento e il prezzo attuale, cioè l'ultimo dello storico: si legge
+    /// come la tabella `asset` di prima della `v5`. Va usata al posto di `asset` nelle `FROM` e nelle `JOIN`.
+    static let assetRelation = """
+        (SELECT p.id, p.account_id, p.instrument_id, i.name, i.symbol, i.kind, i.currency,
+                lp.price AS current_price, lp.date AS current_price_date,
+                p.is_archived, p.sort_order, p.created_at, p.updated_at
+         FROM asset p
+         JOIN instrument i ON i.id = p.instrument_id
+         LEFT JOIN instrument_price lp ON lp.instrument_id = p.instrument_id
+             AND lp.date = (SELECT MAX(date) FROM instrument_price WHERE instrument_id = p.instrument_id))
+        """
+
     /// Le colonne di un asset della join `alias`, con il prefisso `prefix`, per `Asset(row:prefix:)`.
     static func assetColumns(_ alias: String, prefix: String) -> String {
-        [
-            "id", "account_id", "name", "symbol", "kind", "currency", "current_price", "current_price_date",
-            "is_archived", "sort_order", "created_at", "updated_at",
-        ]
-        .map { "\(alias).\($0) AS \(prefix)\($0)" }
-        .joined(separator: ", ")
+        assetColumnNames.map { "\(alias).\($0) AS \(prefix)\($0)" }.joined(separator: ", ")
+    }
+
+    /// Le stesse colonne vuote, per le parti di una `UNION ALL` senza asset.
+    static func nullAssetColumns(prefix: String) -> String {
+        assetColumnNames.map { "NULL AS \(prefix)\($0)" }.joined(separator: ", ")
     }
 
     /// Colonne dell'asset con il prefisso `s_`, per `AssetTradeListItem(row:)`.
     static let tradeItemSelect = """
         SELECT t.*, \(assetColumns("s", prefix: "s_")), a.name AS account_name
         FROM asset_trade t
-        JOIN asset s ON s.id = t.asset_id
+        JOIN \(assetRelation) s ON s.id = t.asset_id
         JOIN account a ON a.id = s.account_id
         """
 
@@ -310,8 +331,8 @@ struct GRDBAssetRepository: AssetRepository {
         SELECT x.*, \(assetColumns("fs", prefix: "fs_")), \(assetColumns("ts", prefix: "ts_")),
                fa.name AS from_account_name, ta.name AS to_account_name
         FROM asset_transfer x
-        JOIN asset fs ON fs.id = x.from_asset_id
-        JOIN asset ts ON ts.id = x.to_asset_id
+        JOIN \(assetRelation) fs ON fs.id = x.from_asset_id
+        JOIN \(assetRelation) ts ON ts.id = x.to_asset_id
         JOIN account fa ON fa.id = fs.account_id
         JOIN account ta ON ta.id = ts.account_id
         """
@@ -322,7 +343,7 @@ struct GRDBAssetRepository: AssetRepository {
         arguments: StatementArguments = StatementArguments(),
         in db: Database
     ) throws -> [AssetHolding] {
-        var sql = "SELECT s.*, a.name AS account_name FROM asset s JOIN account a ON a.id = s.account_id"
+        var sql = "SELECT s.*, a.name AS account_name FROM \(assetRelation) s JOIN account a ON a.id = s.account_id"
         if !conditions.isEmpty {
             sql += " WHERE " + conditions.joined(separator: " AND ")
         }
@@ -338,41 +359,159 @@ struct GRDBAssetRepository: AssetRepository {
         }
     }
 
-    /// Nuovo asset in coda a quelli del conto. Nella transazione di chi chiama.
-    private static func insertAsset(
-        name: String,
-        symbol: String?,
-        kind: AssetKind,
+    // MARK: Strumenti e posizioni
+
+    /// Lo strumento con lo stesso simbolo, senza distinguere maiuscole e minuscole, o, senza simbolo, con lo
+    /// stesso nome (PIANO-ANAGRAFICA-ASSET § 2.3); se non c'è, uno nuovo. Nella transazione di chi chiama.
+    static func findOrCreateInstrument(
+        _ draft: InstrumentDraft,
         currency: String,
-        price: Int64?,
-        priceDate: Day?,
-        in account: AccountID,
         now: Date,
-        db: Database
-    ) throws -> Asset {
-        let sortOrder = try Int.fetchOne(
-            db,
-            sql: "SELECT COALESCE(MAX(sort_order), -1) + 1 FROM asset WHERE account_id = ?",
-            arguments: [account.databaseValue]
-        ) ?? 0
-        let asset = Asset(
-            id: AssetID(), accountID: account, name: name, symbol: symbol, kind: kind, currency: currency,
-            currentPrice: price, currentPriceDate: priceDate, isArchived: false, sortOrder: sortOrder,
-            createdAt: now, updatedAt: now
-        )
+        in db: Database
+    ) throws -> InstrumentID {
+        let row: Row?
+        if let symbol = draft.normalizedSymbol {
+            row = try Row.fetchOne(
+                db,
+                sql: "SELECT id, currency, is_archived FROM instrument WHERE symbol = ? COLLATE NOCASE",
+                arguments: [symbol]
+            )
+        } else {
+            row = try Row.fetchOne(
+                db,
+                sql: "SELECT id, currency, is_archived FROM instrument WHERE symbol IS NULL AND name = ? COLLATE NOCASE",
+                arguments: [draft.normalizedName]
+            )
+        }
+        if let row {
+            guard row["currency"] as String == currency else { throw InstrumentError.currencyMismatch }
+            guard !(row["is_archived"] as Bool) else { throw InstrumentError.archived }
+            return try row.entityID("id")
+        }
+        return try insertInstrument(draft, currency: currency, now: now, in: db)
+    }
+
+    /// Nuovo strumento. Lancia `InstrumentError.symbolInUse` se il simbolo è già di un altro.
+    static func insertInstrument(_ draft: InstrumentDraft, currency: String, now: Date, in db: Database) throws -> InstrumentID {
+        try checkSymbol(draft.normalizedSymbol, excluding: nil, in: db)
+        let id = InstrumentID()
         let timestamp = Timestamp.string(now)
         try db.execute(
             sql: """
-                INSERT INTO asset (id, account_id, name, symbol, kind, currency, current_price, current_price_date,
-                                   sort_order, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO instrument (id, name, symbol, kind, currency, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
             arguments: [
-                asset.id.databaseValue, account.databaseValue, name, symbol, kind.rawValue, currency,
-                price, priceDate?.string, sortOrder, timestamp, timestamp,
+                id.databaseValue, draft.normalizedName, draft.normalizedSymbol, draft.kind.rawValue, currency,
+                timestamp, timestamp,
             ]
         )
+        return id
+    }
+
+    static func updateInstrument(_ id: InstrumentID, with draft: InstrumentDraft, timestamp: String, in db: Database) throws {
+        try checkSymbol(draft.normalizedSymbol, excluding: id, in: db)
+        try db.execute(
+            sql: "UPDATE instrument SET name = ?, symbol = ?, kind = ?, updated_at = ? WHERE id = ?",
+            arguments: [draft.normalizedName, draft.normalizedSymbol, draft.kind.rawValue, timestamp, id.databaseValue]
+        )
+    }
+
+    /// Il simbolo è unico nell'anagrafica: lo garantisce anche un indice, ma così l'errore dice chi lo usa.
+    private static func checkSymbol(_ symbol: String?, excluding id: InstrumentID?, in db: Database) throws {
+        guard let symbol else { return }
+        let owner = try Row.fetchOne(
+            db,
+            sql: "SELECT id FROM instrument WHERE symbol = ? COLLATE NOCASE AND id <> ?",
+            arguments: [symbol, id?.databaseValue ?? ""]
+        )
+        if let owner {
+            throw InstrumentError.symbolInUse(try owner.entityID("id"))
+        }
+    }
+
+    /// La posizione dello strumento nel conto, creata in coda a quelle del conto se non c'è.
+    /// Nella transazione di chi chiama.
+    static func position(of instrument: InstrumentID, in account: AccountID, now: Date, in db: Database) throws -> Asset {
+        let existing = try Row.fetchOne(
+            db,
+            sql: "SELECT id FROM asset WHERE account_id = ? AND instrument_id = ?",
+            arguments: [account.databaseValue, instrument.databaseValue]
+        )
+        let id: AssetID
+        if let existing {
+            id = try existing.entityID("id")
+        } else {
+            id = AssetID()
+            let sortOrder = try Int.fetchOne(
+                db,
+                sql: "SELECT COALESCE(MAX(sort_order), -1) + 1 FROM asset WHERE account_id = ?",
+                arguments: [account.databaseValue]
+            ) ?? 0
+            let timestamp = Timestamp.string(now)
+            try db.execute(
+                sql: """
+                    INSERT INTO asset (id, account_id, instrument_id, sort_order, created_at, updated_at)
+                    VALUES (?, ?, ?, ?, ?, ?)
+                    """,
+                arguments: [
+                    id.databaseValue, account.databaseValue, instrument.databaseValue, sortOrder, timestamp, timestamp,
+                ]
+            )
+        }
+        guard let asset = try fetchAsset(id, in: db) else { throw RepositoryError.notFound }
         return asset
+    }
+
+    static func instrumentID(of asset: AssetID, in db: Database) throws -> InstrumentID? {
+        try Row.fetchOne(db, sql: "SELECT instrument_id FROM asset WHERE id = ?", arguments: [asset.databaseValue])
+            .map { try $0.entityID("instrument_id") }
+    }
+
+    // MARK: Prezzi
+
+    /// Il prezzo inserito a mano per un giorno: sostituisce quello già presente, anche se veniva da un movimento.
+    static func setManualPrice(_ instrument: InstrumentID, price: Int64, date: Day, timestamp: String, in db: Database) throws {
+        try db.execute(
+            sql: """
+                INSERT INTO instrument_price (instrument_id, date, price, source, updated_at) VALUES (?, ?, ?, 'manual', ?)
+                ON CONFLICT (instrument_id, date) DO UPDATE
+                SET price = excluded.price, source = excluded.source, updated_at = excluded.updated_at
+                """,
+            arguments: [instrument.databaseValue, date.string, price, timestamp]
+        )
+    }
+
+    /// Ricalcola il prezzo `trade` di un giorno dopo un movimento (PIANO-ANAGRAFICA-ASSET § 2.4): l'ultimo
+    /// acquisto o vendita del giorno, di qualunque conto. Un prezzo manuale dello stesso giorno resta;
+    /// un giorno senza più movimenti perde il suo prezzo `trade`.
+    static func refreshTradePrice(of instrument: InstrumentID, on day: Day, timestamp: String, in db: Database) throws {
+        let source = try String.fetchOne(
+            db,
+            sql: "SELECT source FROM instrument_price WHERE instrument_id = ? AND date = ?",
+            arguments: [instrument.databaseValue, day.string]
+        )
+        guard source != InstrumentPriceSource.manual.rawValue else { return }
+        let trades = try Row.fetchAll(
+            db,
+            sql: "SELECT t.* FROM asset_trade t JOIN asset p ON p.id = t.asset_id WHERE p.instrument_id = ? AND t.date = ?",
+            arguments: [instrument.databaseValue, day.string]
+        ).map(AssetTrade.init(row:))
+        if let result = InstrumentPricing.price(on: day, manual: nil, trades: trades) {
+            try db.execute(
+                sql: """
+                    INSERT INTO instrument_price (instrument_id, date, price, source, updated_at) VALUES (?, ?, ?, ?, ?)
+                    ON CONFLICT (instrument_id, date) DO UPDATE
+                    SET price = excluded.price, source = excluded.source, updated_at = excluded.updated_at
+                    """,
+                arguments: [instrument.databaseValue, day.string, result.price, result.source.rawValue, timestamp]
+            )
+        } else if source != nil {
+            try db.execute(
+                sql: "DELETE FROM instrument_price WHERE instrument_id = ? AND date = ? AND source = 'trade'",
+                arguments: [instrument.databaseValue, day.string]
+            )
+        }
     }
 
     private static func currency(of account: AccountID, in db: Database) throws -> String? {
@@ -386,7 +525,7 @@ struct GRDBAssetRepository: AssetRepository {
         _ = try AssetPortfolio(trades: try allTrades(in: db), transfers: transfers)
     }
 
-    /// Controlla e inserisce un movimento, poi aggiorna il prezzo attuale. Nella transazione di chi chiama.
+    /// Controlla e inserisce un movimento, poi aggiorna il prezzo del suo giorno. Nella transazione di chi chiama.
     private static func insertTrade(_ draft: AssetTradeDraft, for asset: Asset, now: Date, in db: Database) throws -> AssetTrade {
         let trade = AssetTrade(
             id: AssetTradeID(),
@@ -411,7 +550,7 @@ struct GRDBAssetRepository: AssetRepository {
                 trade.date.string, trade.note, timestamp, timestamp,
             ]
         )
-        try updatePrice(of: asset, after: trade, timestamp: timestamp, in: db)
+        try refreshTradePrice(of: asset.instrumentID, on: trade.date, timestamp: timestamp, in: db)
         return trade
     }
 
@@ -438,22 +577,8 @@ struct GRDBAssetRepository: AssetRepository {
         _ = try AssetPortfolio(trades: trades, transfers: try allTransfers(in: db))
     }
 
-    /// Dopo un acquisto o una vendita il prezzo attuale diventa quello del movimento, se non è più vecchio
-    /// dell'ultimo aggiornamento (§ 8.9): è il prezzo più fresco che l'app conosce.
-    private static func updatePrice(of asset: Asset, after trade: AssetTrade, timestamp: String, in db: Database) throws {
-        guard trade.kind != .opening else { return }
-        if let date = asset.currentPriceDate, trade.date < date { return }
-        try db.execute(
-            sql: "UPDATE asset SET current_price = ?, current_price_date = ?, updated_at = ? WHERE id = ?",
-            arguments: [
-                TradeMath.unitPriceUnits(amount: trade.amount, quantity: trade.quantity), trade.date.string,
-                timestamp, asset.id.databaseValue,
-            ]
-        )
-    }
-
     static func fetchAsset(_ id: AssetID, in db: Database) throws -> Asset? {
-        try Row.fetchOne(db, sql: "SELECT * FROM asset WHERE id = ?", arguments: [id.databaseValue])
+        try Row.fetchOne(db, sql: "SELECT * FROM \(assetRelation) s WHERE s.id = ?", arguments: [id.databaseValue])
             .map { try Asset(row: $0) }
     }
 

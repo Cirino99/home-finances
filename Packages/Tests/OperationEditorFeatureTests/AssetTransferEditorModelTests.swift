@@ -76,7 +76,7 @@ struct AssetTransferEditorModelTests {
         let model = await makeModel()
         model.targetAccountID = wallet.id
         #expect(model.destination == .existing(same.id))
-        #expect(model.targetAssets.count == 2)
+        #expect(model.targetAssets.map(\.asset.id) == [same.id], "Solo lo stesso strumento")
     }
 
     @Test func quantityBeyondHoldingsCannotBeSaved() async throws {

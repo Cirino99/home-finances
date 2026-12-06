@@ -106,10 +106,13 @@ public final class AssetTransferEditorModel {
         loadState == .ready && !isEditing && targetAccounts.isEmpty
     }
 
-    /// Asset del conto di destinazione su cui possono arrivare le quote: non archiviati.
+    /// Asset del conto di destinazione su cui possono arrivare le quote: lo stesso strumento, se il conto ne ha
+    /// già una posizione non archiviata (PIANO-ANAGRAFICA-ASSET § 2.6). Al massimo uno.
     public var targetAssets: [AssetHolding] {
-        guard let targetAccountID else { return [] }
-        return holdingsByAccount[targetAccountID, default: []].filter { !$0.asset.isArchived }
+        guard let targetAccountID, let source else { return [] }
+        return holdingsByAccount[targetAccountID, default: []].filter {
+            !$0.asset.isArchived && $0.asset.instrumentID == source.asset.instrumentID
+        }
     }
 
     /// Quote dell'origine disponibili: in modifica, comprendono quelle del trasferimento stesso.
@@ -225,16 +228,10 @@ public final class AssetTransferEditorModel {
 
     // MARK: Supporto
 
-    /// L'asset del conto con lo stesso simbolo o, senza, lo stesso nome; altrimenti uno nuovo.
+    /// La posizione dello stesso strumento nel conto, se c'è; altrimenti una nuova.
     private func suggestedDestination() -> DestinationChoice? {
-        guard let source, targetAccountID != nil else { return nil }
-        let match = targetAssets.first { holding in
-            if let symbol = source.asset.symbol {
-                return holding.asset.symbol?.caseInsensitiveCompare(symbol) == .orderedSame
-            }
-            return holding.asset.name.caseInsensitiveCompare(source.asset.name) == .orderedSame
-        }
-        return match.map { .existing($0.asset.id) } ?? .new
+        guard source != nil, targetAccountID != nil else { return nil }
+        return targetAssets.first.map { .existing($0.asset.id) } ?? .new
     }
 
     private struct Snapshot: Equatable {

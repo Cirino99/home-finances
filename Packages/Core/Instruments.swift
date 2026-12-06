@@ -54,6 +54,8 @@ public enum InstrumentError: Error, Equatable {
     case symbolInUse(InstrumentID)
     /// Uno strumento archiviato non si può comprare.
     case archived
+    /// Lo strumento ha una valuta diversa da quella del conto.
+    case currencyMismatch
 }
 
 // MARK: Prezzi

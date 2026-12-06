@@ -91,7 +91,7 @@ struct SchemaTests {
                 #expect(indexes.contains(index), "Manca l'indice \(index)")
             }
         }
-        #expect(AppDatabase.migrator.migrations == ["v1", "v2", "v3", "v4"])
+        #expect(AppDatabase.migrator.migrations == ["v1", "v2", "v3", "v4", "v5"])
     }
 
     @Test func migrationCreatesAssetTables() throws {
@@ -121,10 +121,19 @@ struct SchemaTests {
             }
         }
         #expect(throws: DatabaseError.self) {
-            try fixture.execute("UPDATE asset SET kind = 'house' WHERE id = ?", arguments: [asset.id.databaseValue])
+            try fixture.execute("UPDATE instrument SET kind = 'house' WHERE id = ?", arguments: [asset.instrumentID.databaseValue])
         }
         #expect(throws: DatabaseError.self) {
-            try fixture.execute("UPDATE asset SET current_price = -1 WHERE id = ?", arguments: [asset.id.databaseValue])
+            try fixture.execute(
+                "INSERT INTO instrument_price (instrument_id, date, price, source, updated_at) VALUES (?, '2026-12-01', -1, 'manual', 'x')",
+                arguments: [asset.instrumentID.databaseValue]
+            )
+        }
+        #expect(throws: DatabaseError.self, "Una posizione per strumento in ogni conto") {
+            try fixture.execute(
+                "INSERT INTO asset (id, account_id, instrument_id, created_at, updated_at) VALUES (?, ?, ?, 'x', 'x')",
+                arguments: [UUID().uuidString, fixture.account.id.databaseValue, asset.instrumentID.databaseValue]
+            )
         }
         #expect(throws: DatabaseError.self, "RESTRICT: un conto con asset non si cancella") {
             try fixture.execute("DELETE FROM account WHERE id = ?", arguments: [fixture.account.id.databaseValue])
@@ -183,7 +192,7 @@ struct SchemaTests {
         let applied = try await database.writer.read { db in
             try String.fetchAll(db, sql: "SELECT identifier FROM grdb_migrations ORDER BY identifier")
         }
-        #expect(applied == ["v1", "v2", "v3", "v4"])
+        #expect(applied == ["v1", "v2", "v3", "v4", "v5"])
         #expect(try await database.operations.allItems().count == 2)
         #expect(try await database.movements.allMovements().count == 2)
 

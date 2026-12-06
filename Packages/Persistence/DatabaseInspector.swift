@@ -128,12 +128,42 @@ enum DatabaseInspector {
 
     /// Asset, movimenti e trasferimenti leggibili, con importi e quantità positivi, prezzi non negativi e,
     /// ripercorrendo tutti gli asset insieme, nessuna vendita o trasferimento oltre le quote possedute (§ 10.4).
+    /// Un file della `v5` ha anche anagrafica e prezzi; uno più vecchio ha nome e prezzo nell'asset, e viene
+    /// migrato dopo l'import (PIANO-ANAGRAFICA-ASSET § 2.8).
     private static func checkAssets(_ db: Database) throws {
-        var assets: [AssetID: Asset] = [:]
-        for row in try Row.fetchAll(db, sql: "SELECT * FROM asset") {
-            let asset = try Asset(row: row)
-            guard (asset.currentPrice ?? 0) >= 0 else { throw DataTransferError.corruptedData }
-            assets[asset.id] = asset
+        struct Position {
+            let accountID: AccountID
+            let currency: String
+        }
+        var assets: [AssetID: Position] = [:]
+        if try db.tableExists("instrument") {
+            var instruments: [String: Instrument] = [:]
+            for row in try Row.fetchAll(db, sql: "SELECT * FROM instrument") {
+                let instrument = try Instrument(row: row)
+                instruments[instrument.id.databaseValue] = instrument
+            }
+            for row in try Row.fetchAll(db, sql: "SELECT * FROM instrument_price") {
+                let price = try InstrumentPrice(row: row)
+                guard price.price >= 0, instruments[price.instrumentID.databaseValue] != nil else {
+                    throw DataTransferError.corruptedData
+                }
+            }
+            for row in try Row.fetchAll(db, sql: "SELECT id, account_id, instrument_id FROM asset") {
+                let instrumentID: String = row["instrument_id"]
+                guard let instrument = instruments[instrumentID] else { throw DataTransferError.corruptedData }
+                assets[try row.entityID("id")] = Position(
+                    accountID: try row.entityID("account_id"), currency: instrument.currency
+                )
+            }
+        } else {
+            for row in try Row.fetchAll(db, sql: "SELECT * FROM asset") {
+                let kind: String = row["kind"]
+                let price: Int64? = row["current_price"]
+                guard AssetKind(rawValue: kind) != nil, (price ?? 0) >= 0 else { throw DataTransferError.corruptedData }
+                assets[try row.entityID("id")] = Position(
+                    accountID: try row.entityID("account_id"), currency: row["currency"]
+                )
+            }
         }
         let trades = try Row.fetchAll(db, sql: "SELECT * FROM asset_trade").map(AssetTrade.init(row:))
         for trade in trades {
@@ -148,6 +178,8 @@ enum DatabaseInspector {
         for transfer in transfers {
             guard transfer.quantity > 0, transfer.fromAssetID != transfer.toAssetID,
                   let from = assets[transfer.fromAssetID], let to = assets[transfer.toAssetID],
+                  // Lo stesso strumento non si controlla: prima della `v5` si poteva trasferire verso un asset
+                  // qualsiasi, e quei trasferimenti restano validi.
                   from.accountID != to.accountID, from.currency == to.currency
             else {
                 throw DataTransferError.corruptedData

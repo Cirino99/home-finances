@@ -65,18 +65,20 @@ public enum AssetKind: String, Sendable, CaseIterable, Codable {
     case other
 }
 
-/// Uno strumento posseduto in un conto (§ 6.2, migrazione `v3`). Appartiene a un solo conto:
-/// lo stesso strumento su due conti sono due asset, ognuno con il suo prezzo medio.
+/// La posizione di uno strumento in un conto (§ 6.2, PIANO-ANAGRAFICA-ASSET § 2.1): al massimo una per
+/// strumento in ogni conto, ognuna con i suoi movimenti e il suo prezzo medio. Nome, simbolo, tipo, valuta e
+/// prezzo attuale sono dello strumento (`Instrument`): qui arrivano dalla lettura, per comodità di chi li mostra.
 public struct Asset: Identifiable, Equatable, Sendable {
     public let id: AssetID
     public let accountID: AccountID
+    public let instrumentID: InstrumentID
     public var name: String
     /// Ticker, facoltativo: "VWCE", "BTC".
     public var symbol: String?
     public var kind: AssetKind
-    /// Quella del conto.
+    /// Quella dello strumento, uguale a quella del conto.
     public var currency: String
-    /// Per unità, con 8 decimali (`AssetUnits`). `nil` se non è mai stato inserito.
+    /// L'ultimo prezzo dello storico dello strumento, per unità con 8 decimali (`AssetUnits`). `nil` se non ce n'è.
     public var currentPrice: Int64?
     public var currentPriceDate: Day?
     public var isArchived: Bool
@@ -87,6 +89,7 @@ public struct Asset: Identifiable, Equatable, Sendable {
     public init(
         id: AssetID,
         accountID: AccountID,
+        instrumentID: InstrumentID,
         name: String,
         symbol: String?,
         kind: AssetKind,
@@ -100,6 +103,7 @@ public struct Asset: Identifiable, Equatable, Sendable {
     ) {
         self.id = id
         self.accountID = accountID
+        self.instrumentID = instrumentID
         self.name = name
         self.symbol = symbol
         self.kind = kind
@@ -414,6 +418,8 @@ public enum AssetTransferError: Error, Equatable {
     /// Origine e destinazione sono nello stesso conto: non c'è nulla da spostare.
     case sameAccount
     case currencyMismatch
+    /// Le quote passano solo tra posizioni dello stesso strumento (PIANO-ANAGRAFICA-ASSET § 2.6).
+    case differentInstrument
 }
 
 /// Quantità, data e nota di un trasferimento da creare o modificare (PIANO-ASSET § 5.4). Gli asset

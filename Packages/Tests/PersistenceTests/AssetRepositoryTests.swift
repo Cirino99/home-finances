@@ -203,8 +203,12 @@ struct AssetRepositoryTests {
         try await fixture.database.assets.createTrade(try fixture.tradeDraft(.buy, 1, amount: 12_000, on: "2026-12-05"), for: asset.id)
         #expect(try await fixture.holding(asset).asset.currentPrice == 150 * AssetUnits.perUnit)
 
+        // Stesso giorno del prezzo inserito a mano: vale quello (PIANO-ANAGRAFICA-ASSET § 2.4).
         try await fixture.database.assets.createTrade(try fixture.tradeDraft(.buy, 1, amount: 16_000, on: "2026-12-10"), for: asset.id)
-        #expect(try await fixture.holding(asset).asset.currentPrice == 160 * AssetUnits.perUnit, "Stesso giorno: vale il movimento")
+        #expect(try await fixture.holding(asset).asset.currentPrice == 150 * AssetUnits.perUnit, "Stesso giorno: vale il prezzo manuale")
+
+        try await fixture.database.assets.createTrade(try fixture.tradeDraft(.buy, 1, amount: 17_000, on: "2026-12-11"), for: asset.id)
+        #expect(try await fixture.holding(asset).asset.currentPrice == 170 * AssetUnits.perUnit, "Un movimento più recente")
     }
 
     @Test func manualPriceWithEightDecimals() async throws {
