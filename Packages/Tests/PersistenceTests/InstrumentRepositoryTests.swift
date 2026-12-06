@@ -36,18 +36,24 @@ struct InstrumentRepositoryTests {
         #expect(try await fixture.database.instruments.observePositions(instrument.id).firstValue() == [])
     }
 
-    @Test func symbolIsUniqueIgnoringCase() async throws {
+    /// Nome e simbolo, insieme, sono unici; senza distinguere maiuscole e minuscole (PIANO-ANAGRAFICA-ASSET, decisione 8).
+    @Test func nameAndSymbolTogetherAreUniqueIgnoringCase() async throws {
         let fixture = try await Fixture()
-        let bitcoin = try await fixture.database.instruments.createInstrument(InstrumentDraft(name: "Bitcoin", symbol: "BTC", kind: .crypto))
-        await #expect(throws: InstrumentError.symbolInUse(bitcoin.id)) {
-            try await fixture.database.instruments.createInstrument(InstrumentDraft(name: "Altro", symbol: "btc", kind: .crypto))
+        let instruments = fixture.database.instruments
+        let bitcoin = try await instruments.createInstrument(InstrumentDraft(name: "Bitcoin", symbol: "BTC", kind: .crypto))
+        await #expect(throws: InstrumentError.alreadyExists(bitcoin.id)) {
+            try await instruments.createInstrument(InstrumentDraft(name: "bitcoin", symbol: "btc", kind: .crypto))
         }
-        let ether = try await fixture.database.instruments.createInstrument(InstrumentDraft(name: "Ether", symbol: "ETH", kind: .crypto))
-        await #expect(throws: InstrumentError.symbolInUse(bitcoin.id)) {
-            try await fixture.database.instruments.updateInstrument(ether.id, with: InstrumentDraft(name: "Ether", symbol: "Btc", kind: .crypto))
+        // Lo stesso simbolo con un altro nome è un altro strumento.
+        let other = try await instruments.createInstrument(InstrumentDraft(name: "Bitcoin ETP", symbol: "BTC", kind: .etf))
+        await #expect(throws: InstrumentError.alreadyExists(bitcoin.id)) {
+            try await instruments.updateInstrument(other.id, with: InstrumentDraft(name: "BITCOIN", symbol: "Btc", kind: .etf))
         }
-        // Lo stesso strumento può tenere il suo simbolo.
-        try await fixture.database.instruments.updateInstrument(bitcoin.id, with: InstrumentDraft(name: "Bitcoin", symbol: "BTC", kind: .crypto))
+        await #expect(throws: AssetDraftError.symbolEmpty) {
+            try await instruments.createInstrument(InstrumentDraft(name: "Oro", kind: .commodity))
+        }
+        // Lo stesso strumento può tenere nome e simbolo.
+        try await instruments.updateInstrument(bitcoin.id, with: InstrumentDraft(name: "Bitcoin", symbol: "BTC", kind: .crypto))
     }
 
     @Test func renamingChangesEveryAccount() async throws {
@@ -67,7 +73,7 @@ struct InstrumentRepositoryTests {
     @Test func unusedInstrumentIsDeletedWithItsPricesUsedOneIsArchived() async throws {
         let fixture = try await Fixture()
         let broker = try await fixture.addAccount("Broker", initialBalance: 300_000)
-        let unused = try await fixture.database.instruments.createInstrument(InstrumentDraft(name: "Oro", kind: .commodity))
+        let unused = try await fixture.database.instruments.createInstrument(InstrumentDraft(name: "Oro", symbol: "XAU", kind: .commodity))
         try await fixture.database.instruments.setPrice(unused.id, price: AssetUnits.perUnit, date: try day("2026-12-01"))
         let used = try await fixture.addAsset(in: broker)
 
@@ -119,7 +125,7 @@ struct InstrumentRepositoryTests {
 
     @Test func pricesAreNewestFirst() async throws {
         let fixture = try await Fixture()
-        let instrument = try await fixture.database.instruments.createInstrument(InstrumentDraft(name: "Oro", kind: .commodity))
+        let instrument = try await fixture.database.instruments.createInstrument(InstrumentDraft(name: "Oro", symbol: "XAU", kind: .commodity))
         for (date, price) in [("2026-12-02", 2), ("2026-12-05", 5), ("2026-12-01", 1)] as [(String, Int64)] {
             try await fixture.database.instruments.setPrice(instrument.id, price: price, date: try day(date))
         }
@@ -142,7 +148,7 @@ struct InstrumentRepositoryTests {
             from: first.id,
             to: .newAsset(in: wallet.id)
         )
-        try await fixture.addAsset("Oro", symbol: nil, in: broker)
+        try await fixture.addAsset("Oro", symbol: "XAU", in: broker)
 
         let all = try await summaries(fixture)
         #expect(all.map(\.instrument.name) == ["Oro", "Vanguard FTSE All-World"], "In ordine di nome")

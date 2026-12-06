@@ -46,14 +46,16 @@ struct InstrumentEditorModelTests {
         #expect(model.created?.currency == "EUR")
     }
 
-    @Test func symbolInUseNamesTheOtherInstrument() async throws {
+    @Test func sameNameAndSymbolIsRejected() async throws {
         try await database.instruments.createInstrument(InstrumentDraft(name: "Bitcoin", symbol: "BTC", kind: .crypto))
         let model = InstrumentEditorModel(instrumentID: nil, instruments: database.instruments)
         await model.load()
-        model.name = "Altro"
+        model.name = "bitcoin"
+        #expect(!model.canSave, "Manca il simbolo")
         model.symbol = "btc"
+        #expect(model.canSave)
         #expect(!(await model.save()))
-        #expect(model.saveError == .symbolInUse("Bitcoin"))
+        #expect(model.saveError == .alreadyExists)
     }
 
     @Test func editingChangesTheInstrumentOfEveryAccount() async throws {
@@ -114,5 +116,80 @@ struct InstrumentEditorModelTests {
         let price = InstrumentPriceModel(instrumentID: InstrumentID(), instruments: database.instruments)
         await price.load()
         #expect(price.loadState == .failed)
+    }
+}
+
+/// La scelta dello strumento nell'acquisto (PIANO-ANAGRAFICA-ASSET § 2.6).
+@MainActor
+struct AssetTradeInstrumentChoiceTests {
+    let database: AppDatabase
+    let broker: Account
+    let wallet: Account
+    let day: Day
+
+    init() async throws {
+        database = try AppDatabase.inMemory()
+        try await database.seedIfNeeded(currency: "EUR")
+        broker = try await database.accounts.create(name: "Broker", currency: "EUR", initialBalance: 100_000)
+        wallet = try await database.accounts.create(name: "Wallet", currency: "EUR", initialBalance: 100_000)
+        day = try #require(Day(string: "2026-12-01"))
+    }
+
+    func makeModel(_ kind: AssetTradeKind, in account: Account) async -> AssetTradeEditorModel {
+        let model = AssetTradeEditorModel(
+            kind: kind, account: account.id, assets: database.assets, instruments: database.instruments,
+            movements: database.movements
+        )
+        await model.load()
+        return model
+    }
+
+    @Test func instrumentsOfOtherAccountsCanBeBoughtWithTheirPrice() async throws {
+        let owned = try await database.assets.createAsset(
+            AssetDraft(name: "Vanguard FTSE All-World", symbol: "VWCE", kind: .etf),
+            in: broker.id,
+            firstTrade: AssetTradeDraft(kind: .buy, quantity: 10 * AssetUnits.perUnit, amount: 100_000, date: day)
+        )
+        try await database.instruments.createInstrument(InstrumentDraft(name: "Oro", symbol: "XAU", kind: .commodity))
+
+        let model = await makeModel(.buy, in: wallet)
+        #expect(model.selectableAssets.isEmpty)
+        #expect(model.otherInstruments.map(\.name) == ["Oro", "Vanguard FTSE All-World"])
+
+        model.assetChoice = .instrument(owned.instrumentID)
+        #expect(model.priceText == AssetUnitsInput.text(units: 100 * AssetUnits.perUnit), "Il prezzo dello strumento")
+        model.quantityText = "2"
+        #expect(await model.save())
+
+        let holdings = try await database.assets.observeHoldings(account: wallet.id, includingArchived: true).currentValue()
+        #expect(holdings.map(\.asset.instrumentID) == [owned.instrumentID])
+        #expect(holdings.first?.position.quantity == 2 * AssetUnits.perUnit)
+    }
+
+    @Test func ownedInstrumentsAreNotOfferedAgain() async throws {
+        try await database.assets.createAsset(
+            AssetDraft(name: "Vanguard FTSE All-World", symbol: "VWCE", kind: .etf), in: broker.id, firstTrade: nil
+        )
+        let model = await makeModel(.buy, in: broker)
+        #expect(model.selectableAssets.count == 1)
+        #expect(model.otherInstruments.isEmpty, "Lo strumento c'è già nel conto")
+    }
+
+    @Test func aNewInstrumentWithAKnownSymbolIsRecognized() async throws {
+        let bitcoin = try await database.instruments.createInstrument(InstrumentDraft(name: "Bitcoin", symbol: "BTC", kind: .crypto))
+        let model = await makeModel(.opening, in: broker)
+        #expect(model.assetChoice == .new)
+        model.newAssetName = "BITCOIN"
+        model.newAssetSymbol = "btc"
+        #expect(model.matchingInstrument?.id == bitcoin.id, "Stessi nome e simbolo")
+
+        model.newAssetName = "Bitcoin su wallet"
+        #expect(model.matchingInstrument == nil, "Un altro nome: un altro strumento")
+    }
+
+    @Test func sellingOffersOnlyTheAccountsAssets() async throws {
+        try await database.instruments.createInstrument(InstrumentDraft(name: "Oro", symbol: "XAU", kind: .commodity))
+        let model = await makeModel(.sell, in: broker)
+        #expect(model.otherInstruments.isEmpty)
     }
 }

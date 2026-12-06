@@ -12,7 +12,8 @@ public final class AssetTransferEditorModel {
         case failed
     }
 
-    /// Dove arrivano le quote nel conto scelto: un suo asset, o uno nuovo copiato dall'origine.
+    /// Dove arrivano le quote nel conto scelto: la posizione dello stesso strumento, o una nuova
+    /// (PIANO-ANAGRAFICA-ASSET § 2.6). Non si sceglie: segue il conto.
     public enum DestinationChoice: Hashable {
         case existing(AssetID)
         case new
@@ -34,7 +35,7 @@ public final class AssetTransferEditorModel {
             destination = suggestedDestination()
         }
     }
-    public var destination: DestinationChoice?
+    public private(set) var destination: DestinationChoice?
     public var date: Date
     public var note = ""
 

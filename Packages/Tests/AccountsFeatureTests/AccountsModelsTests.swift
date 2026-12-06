@@ -170,7 +170,7 @@ struct AccountsModelsTests {
         on date: String = "2026-12-01"
     ) async throws -> Asset {
         try await database.assets.createAsset(
-            AssetDraft(name: name, kind: .etf),
+            AssetDraft(name: name, symbol: name.uppercased(), kind: .etf),
             in: account.id,
             firstTrade: AssetTradeDraft(
                 kind: kind, quantity: quantity * AssetUnits.perUnit, amount: amount, date: try #require(Day(string: date))

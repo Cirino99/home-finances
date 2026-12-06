@@ -101,20 +101,13 @@ public struct AssetTransferEditorView: View {
                             Text(verbatim: account.name).tag(Optional(account.id))
                         }
                     }
-                    Picker("Asset", selection: $model.destination) {
-                        ForEach(model.targetAssets) { holding in
-                            Text(verbatim: label(holding.asset))
-                                .tag(Optional(AssetTransferEditorModel.DestinationChoice.existing(holding.asset.id)))
-                        }
-                        Text("Nuovo asset").tag(Optional(AssetTransferEditorModel.DestinationChoice.new))
-                    }
                 }
             } header: {
                 Text("A")
             } footer: {
-                // "Nuovo asset" come nell'acquisto (PIANO-GRAFICA § 2.4): qui spiega che è una copia dell'origine.
+                // Le quote vanno sempre nello stesso strumento (PIANO-ANAGRAFICA-ASSET § 2.6).
                 if !model.isEditing, model.destination == .new, let source = model.source {
-                    Text("Una copia di \(label(source.asset)) su questo conto, con lo stesso nome, simbolo e tipo.")
+                    Text("Il conto non ha ancora \(source.asset.shortName): comparirà con le quote trasferite.")
                 }
             }
 

@@ -9,7 +9,8 @@ public typealias InstrumentID = EntityID<Instrument>
 public struct Instrument: Identifiable, Equatable, Sendable {
     public let id: InstrumentID
     public var name: String
-    /// Ticker, facoltativo e unico nell'anagrafica, senza distinguere maiuscole e minuscole.
+    /// Ticker. Obbligatorio per gli strumenti nuovi e modificati; può mancare solo in quelli nati da asset
+    /// senza simbolo di prima della `v5`. Nome e simbolo insieme sono unici, senza distinguere maiuscole e minuscole.
     public var symbol: String?
     public var kind: AssetKind
     /// Quella dell'app (§ 6.1).
@@ -50,8 +51,8 @@ public struct Instrument: Identifiable, Equatable, Sendable {
 public typealias InstrumentDraft = AssetDraft
 
 public enum InstrumentError: Error, Equatable {
-    /// Il simbolo è già di un altro strumento.
-    case symbolInUse(InstrumentID)
+    /// Un altro strumento ha già lo stesso nome e lo stesso simbolo.
+    case alreadyExists(InstrumentID)
     /// Uno strumento archiviato non si può comprare.
     case archived
     /// Lo strumento ha una valuta diversa da quella del conto.

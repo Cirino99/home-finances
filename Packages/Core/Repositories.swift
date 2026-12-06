@@ -86,6 +86,11 @@ public protocol AssetRepository: Sendable {
     /// non è valido, l'asset non resta.
     @discardableResult
     func createAsset(_ draft: AssetDraft, in account: AccountID, firstTrade: AssetTradeDraft?) async throws -> Asset
+    /// Come `createAsset(_:in:firstTrade:)`, per uno strumento già nell'anagrafica (PIANO-ANAGRAFICA-ASSET § 2.6):
+    /// la posizione nel conto, creata se non c'è, e il primo movimento. Lancia `InstrumentError.archived`
+    /// per uno strumento archiviato e `InstrumentError.currencyMismatch` se la valuta non è quella del conto.
+    @discardableResult
+    func createAsset(instrument: InstrumentID, in account: AccountID, firstTrade: AssetTradeDraft?) async throws -> Asset
     func updateAsset(_ id: AssetID, with draft: AssetDraft) async throws
     /// Prezzo per unità con 8 decimali, ≥ 0.
     func updatePrice(_ id: AssetID, price: Int64, date: Day) async throws
@@ -159,7 +164,7 @@ public extension AsyncThrowingStream where Failure == any Error {
 /// Anagrafica degli strumenti e storico dei prezzi (PIANO-ANAGRAFICA-ASSET). Gli errori sono
 /// `InstrumentError`, `AssetDraftError` e `RepositoryError.notFound`.
 public protocol InstrumentRepository: Sendable {
-    /// Lancia `InstrumentError.symbolInUse` se il simbolo è già di un altro strumento.
+    /// Lancia `InstrumentError.alreadyExists` se un altro strumento ha lo stesso nome e lo stesso simbolo.
     @discardableResult
     func createInstrument(_ draft: InstrumentDraft) async throws -> Instrument
     /// Nome, simbolo e tipo cambiano per tutti i conti che hanno lo strumento.

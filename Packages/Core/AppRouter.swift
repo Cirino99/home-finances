@@ -20,10 +20,6 @@ public enum EditorRequest: Hashable, Identifiable, Sendable {
     /// senza, si sceglie tra gli asset del conto o se ne crea uno nuovo.
     case newTrade(kind: AssetTradeKind, account: AccountID, asset: AssetID?)
     case editTrade(AssetTradeID)
-    /// Nome, simbolo e tipo di un asset.
-    case editAsset(AssetID)
-    /// "Aggiorna prezzo" (§ 8.9).
-    case updatePrice(AssetID)
     /// "Trasferisci" dal dettaglio di un asset: quote verso un altro conto (PIANO-ASSET § 5).
     case newAssetTransfer(from: AssetID)
     case editAssetTransfer(AssetTransferID)
@@ -39,7 +35,7 @@ public enum EditorRequest: Hashable, Identifiable, Sendable {
     public var isTransfer: Bool {
         switch self {
         case .newTransfer, .editTransfer: true
-        case .new, .edit, .newTrade, .editTrade, .editAsset, .updatePrice, .newAssetTransfer, .editAssetTransfer,
+        case .new, .edit, .newTrade, .editTrade, .newAssetTransfer, .editAssetTransfer,
              .newInstrument, .editInstrument, .updateInstrumentPrice:
             false
         }
@@ -48,7 +44,7 @@ public enum EditorRequest: Hashable, Identifiable, Sendable {
     /// `true` per le richieste che riguardano gli asset.
     public var isAsset: Bool {
         switch self {
-        case .newTrade, .editTrade, .editAsset, .updatePrice, .newAssetTransfer, .editAssetTransfer,
+        case .newTrade, .editTrade, .newAssetTransfer, .editAssetTransfer,
              .newInstrument, .editInstrument, .updateInstrumentPrice:
             true
         case .new, .edit, .newTransfer, .editTransfer: false

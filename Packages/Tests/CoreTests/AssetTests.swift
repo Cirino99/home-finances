@@ -65,6 +65,13 @@ struct AssetDraftTests {
         #expect(throws: AssetDraftError.nameTooLong) {
             try AssetDraft(name: String(repeating: "a", count: 61), kind: .stock).validate()
         }
+        // Anche il simbolo è obbligatorio (PIANO-ANAGRAFICA-ASSET, decisione 8).
+        #expect(throws: AssetDraftError.symbolEmpty) {
+            try AssetDraft(name: "Oro", symbol: "  ", kind: .commodity).validate()
+        }
+        #expect(throws: AssetDraftError.symbolEmpty) {
+            try AssetDraft(name: "Oro", kind: .commodity).validate()
+        }
         #expect(throws: AssetDraftError.symbolTooLong) {
             try AssetDraft(name: "Azione", symbol: String(repeating: "A", count: 13), kind: .stock).validate()
         }

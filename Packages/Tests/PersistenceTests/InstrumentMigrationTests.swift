@@ -219,9 +219,12 @@ struct SharedInstrumentTests {
     @Test func sameSymbolOnTwoAccountsSharesTheInstrumentAndThePrice() async throws {
         let (fixture, broker, wallet) = try await makeFixture()
         let first = try await fixture.addAsset(in: broker, first: try fixture.tradeDraft(.buy, 10, amount: 100_000))
-        let second = try await fixture.addAsset("Vanguard", symbol: "vwce", in: wallet)
+        // Stessi nome e simbolo, scritti in un altro modo: è lo stesso strumento.
+        let second = try await fixture.addAsset("vanguard ftse all-world", symbol: "vwce", in: wallet)
         #expect(first.instrumentID == second.instrumentID)
         #expect(second.name == "Vanguard FTSE All-World", "Lo strumento c'era già: resta il suo nome")
+        let other = try await fixture.addAsset("Vanguard", symbol: "VWCE", in: wallet)
+        #expect(other.instrumentID != first.instrumentID, "Un altro nome: un altro strumento")
 
         try await fixture.database.assets.updatePrice(second.id, price: 130 * AssetUnits.perUnit, date: try #require(Day(string: "2026-12-05")))
         #expect(try await fixture.holding(first).asset.currentPrice == 130 * AssetUnits.perUnit, "Un prezzo per tutti i conti")
@@ -235,12 +238,14 @@ struct SharedInstrumentTests {
         #expect(try await fixture.holding(first).position.quantity == 15 * AssetUnits.perUnit)
     }
 
-    @Test func renamingToAnotherInstrumentsSymbolIsRejected() async throws {
+    @Test func renamingToAnotherInstrumentsNameAndSymbolIsRejected() async throws {
         let (fixture, broker, _) = try await makeFixture()
         let etf = try await fixture.addAsset(in: broker)
         let gold = try await fixture.addAsset("Oro", symbol: "XAU", in: broker)
-        await #expect(throws: InstrumentError.symbolInUse(etf.instrumentID)) {
-            try await fixture.database.assets.updateAsset(gold.id, with: AssetDraft(name: "Oro", symbol: "vwce", kind: .commodity))
+        await #expect(throws: InstrumentError.alreadyExists(etf.instrumentID)) {
+            try await fixture.database.assets.updateAsset(
+                gold.id, with: AssetDraft(name: "Vanguard FTSE All-World", symbol: "vwce", kind: .commodity)
+            )
         }
     }
 

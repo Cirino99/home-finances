@@ -134,20 +134,34 @@ public struct AssetTradeEditorView: View {
         @Bindable var model = model
         Section {
             if model.isEditing, let holding = model.selectedHolding {
-                LabeledContent("Asset", value: assetLabel(holding.asset))
+                LabeledContent("Strumento", value: assetLabel(holding.asset))
             } else {
-                Picker("Asset", selection: $model.assetChoice) {
-                    ForEach(model.selectableAssets) { holding in
-                        Text(verbatim: assetLabel(holding.asset)).tag(Optional(AssetTradeEditorModel.AssetChoice.existing(holding.asset.id)))
+                // Prima gli strumenti del conto, poi gli altri dell'anagrafica, poi uno nuovo (PIANO-ANAGRAFICA-ASSET § 2.6).
+                Picker("Strumento", selection: $model.assetChoice) {
+                    if !model.selectableAssets.isEmpty {
+                        Section("In questo conto") {
+                            ForEach(model.selectableAssets) { holding in
+                                Text(verbatim: assetLabel(holding.asset))
+                                    .tag(Optional(AssetTradeEditorModel.AssetChoice.existing(holding.asset.id)))
+                            }
+                        }
+                    }
+                    if !model.otherInstruments.isEmpty {
+                        Section("Altri strumenti") {
+                            ForEach(model.otherInstruments) { instrument in
+                                Text(verbatim: instrumentLabel(instrument))
+                                    .tag(Optional(AssetTradeEditorModel.AssetChoice.instrument(instrument.id)))
+                            }
+                        }
                     }
                     if model.canCreateAsset {
-                        Text("Nuovo asset").tag(Optional(AssetTradeEditorModel.AssetChoice.new))
+                        Text("Nuovo strumento").tag(Optional(AssetTradeEditorModel.AssetChoice.new))
                     }
                 }
             }
             if model.isNewAsset {
                 TextField("Nome", text: $model.newAssetName, prompt: Text("Vanguard FTSE All-World"))
-                TextField("Simbolo (facoltativo)", text: $model.newAssetSymbol, prompt: Text(verbatim: "VWCE"))
+                TextField("Simbolo", text: $model.newAssetSymbol, prompt: Text(verbatim: "VWCE"))
                     #if os(iOS)
                     .textInputAutocapitalization(.characters)
                     #endif
@@ -163,6 +177,9 @@ public struct AssetTradeEditorView: View {
             if model.isNewAsset, model.newAssetName.count > AssetDraft.maxNameLength {
                 Text("Massimo \(AssetDraft.maxNameLength) caratteri.")
                     .foregroundStyle(.red)
+            } else if let existing = model.matchingInstrument {
+                // Stessi nome e simbolo: non nasce un doppione, si usa quello dell'anagrafica.
+                Text("\(instrumentLabel(existing)) c'è già tra gli strumenti: verrà usato quello.")
             }
         }
     }
@@ -198,6 +215,10 @@ public struct AssetTradeEditorView: View {
         case .other:
             return String(localized: "Salvataggio non riuscito. Riprova.")
         }
+    }
+
+    private func instrumentLabel(_ instrument: Instrument) -> String {
+        instrument.symbol.map { "\($0) · \(instrument.name)" } ?? instrument.name
     }
 
     private func assetLabel(_ asset: Asset) -> String {

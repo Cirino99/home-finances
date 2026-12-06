@@ -15,9 +15,11 @@ public final class AssetTradeEditorModel {
         case failed
     }
 
-    /// Asset scelto nel selettore: uno del conto, o uno nuovo da creare insieme al movimento.
+    /// Cosa si compra o si vende (PIANO-ANAGRAFICA-ASSET § 2.6): un asset del conto, uno strumento dell'anagrafica
+    /// che il conto non ha ancora, o uno strumento nuovo, creato insieme al movimento.
     public enum AssetChoice: Hashable {
         case existing(AssetID)
+        case instrument(InstrumentID)
         case new
     }
 
@@ -61,12 +63,14 @@ public final class AssetTradeEditorModel {
 
     private var accountID: AccountID?
     private var holdings: [AssetHolding] = []
+    private var instrumentSummaries: [InstrumentSummary] = []
     private var liquidity: Int64?
     private var original: AssetTrade?
     private var initialSnapshot: Snapshot?
 
     private let requestedAsset: AssetID?
     private let assets: any AssetRepository
+    private let instruments: any InstrumentRepository
     private let movements: any MovementRepository
     private let calendar: Calendar
 
@@ -76,6 +80,7 @@ public final class AssetTradeEditorModel {
         account: AccountID,
         asset: AssetID? = nil,
         assets: any AssetRepository,
+        instruments: any InstrumentRepository,
         movements: any MovementRepository,
         now: Date = Date(),
         calendar: Calendar = .current
@@ -85,6 +90,7 @@ public final class AssetTradeEditorModel {
         accountID = account
         requestedAsset = asset
         self.assets = assets
+        self.instruments = instruments
         self.movements = movements
         self.calendar = calendar
         date = now
@@ -94,6 +100,7 @@ public final class AssetTradeEditorModel {
     public init(
         tradeID: AssetTradeID,
         assets: any AssetRepository,
+        instruments: any InstrumentRepository,
         movements: any MovementRepository,
         now: Date = Date(),
         calendar: Calendar = .current
@@ -103,6 +110,7 @@ public final class AssetTradeEditorModel {
         accountID = nil
         requestedAsset = nil
         self.assets = assets
+        self.instruments = instruments
         self.movements = movements
         self.calendar = calendar
         date = now
@@ -129,6 +137,25 @@ public final class AssetTradeEditorModel {
     /// In acquisto e carico si può creare un asset nuovo; in vendita no, e nemmeno in modifica.
     public var canCreateAsset: Bool {
         kind != .sell && !isEditing
+    }
+
+    /// Gli strumenti dell'anagrafica che il conto non ha ancora, tra cui scegliere in acquisto e carico.
+    public var otherInstruments: [Instrument] {
+        guard canCreateAsset else { return [] }
+        let owned = Set(holdings.map(\.asset.instrumentID))
+        return instrumentSummaries.map(\.instrument).filter { !$0.isArchived && !owned.contains($0.id) }
+    }
+
+    /// Lo strumento dell'anagrafica con il nome e il simbolo scritti per uno nuovo: salvando si userà quello
+    /// (PIANO-ANAGRAFICA-ASSET, decisione 8).
+    public var matchingInstrument: Instrument? {
+        guard isNewAsset else { return nil }
+        let draft = AssetDraft(name: newAssetName, symbol: newAssetSymbol, kind: newAssetKind)
+        guard let symbol = draft.normalizedSymbol else { return nil }
+        return instrumentSummaries.map(\.instrument).first { instrument in
+            instrument.symbol?.caseInsensitiveCompare(symbol) == .orderedSame
+                && instrument.name.caseInsensitiveCompare(draft.normalizedName) == .orderedSame
+        }
     }
 
     public var isNewAsset: Bool {
@@ -223,6 +250,9 @@ public final class AssetTradeEditorModel {
                 return
             }
             holdings = try await assets.observeHoldings(account: accountID, includingArchived: true).currentValue()
+            if !isEditing {
+                instrumentSummaries = try await instruments.observeInstruments(includingArchived: true).currentValue()
+            }
             let balance = try await movements.observeBalances().currentValue().first { $0.account.id == accountID }
             guard let balance else {
                 loadState = .failed
@@ -272,6 +302,8 @@ public final class AssetTradeEditorModel {
                 try await assets.createAsset(assetDraft, in: accountID, firstTrade: tradeDraft)
             } else if case .existing(let assetID) = assetChoice {
                 try await assets.createTrade(tradeDraft, for: assetID)
+            } else if case .instrument(let instrumentID) = assetChoice, let accountID {
+                try await assets.createAsset(instrument: instrumentID, in: accountID, firstTrade: tradeDraft)
             } else {
                 return false
             }
@@ -281,6 +313,8 @@ public final class AssetTradeEditorModel {
         } catch AssetTradeError.insufficientQuantity(let available) {
             saveError = .insufficientQuantity(available: available)
         } catch AssetTradeError.assetArchived {
+            saveError = .assetArchived
+        } catch InstrumentError.archived {
             saveError = .assetArchived
         } catch {
             saveError = .other
@@ -293,7 +327,13 @@ public final class AssetTradeEditorModel {
     /// In acquisto e vendita il prezzo parte dal prezzo attuale dell'asset; un asset posseduto si registra
     /// con il suo prezzo medio di carico, che l'app non conosce.
     private func prefillPrice() {
-        guard kind != .opening, let price = selectedHolding?.asset.currentPrice, price > 0 else { return }
+        guard kind != .opening else { return }
+        let price: Int64? = switch assetChoice {
+        case .existing: selectedHolding?.asset.currentPrice
+        case .instrument(let id): instrumentSummaries.first { $0.id == id }?.currentPrice?.price
+        case .new, nil: nil
+        }
+        guard let price, price > 0 else { return }
         priceText = AssetUnitsInput.text(units: price)
     }
 

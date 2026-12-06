@@ -23,7 +23,8 @@ struct AssetTradeEditorModelTests {
 
     func makeModel(_ kind: AssetTradeKind, asset: AssetID? = nil) async -> AssetTradeEditorModel {
         let model = AssetTradeEditorModel(
-            kind: kind, account: broker.id, asset: asset, assets: database.assets, movements: database.movements,
+            kind: kind, account: broker.id, asset: asset, assets: database.assets, instruments: database.instruments,
+            movements: database.movements,
             now: today, calendar: calendar
         )
         await model.load()
@@ -32,7 +33,8 @@ struct AssetTradeEditorModelTests {
 
     func editModel(_ id: AssetTradeID) async -> AssetTradeEditorModel {
         let model = AssetTradeEditorModel(
-            tradeID: id, assets: database.assets, movements: database.movements, now: today, calendar: calendar
+            tradeID: id, assets: database.assets, instruments: database.instruments, movements: database.movements,
+            now: today, calendar: calendar
         )
         await model.load()
         return model
@@ -58,7 +60,7 @@ struct AssetTradeEditorModelTests {
     @Test func assetRequests() {
         let requests: [EditorRequest] = [
             .newTrade(kind: .buy, account: AccountID(), asset: nil), .editTrade(AssetTradeID()),
-            .editAsset(AssetID()), .updatePrice(AssetID()),
+            .newAssetTransfer(from: AssetID()),
         ]
         for request in requests {
             #expect(request.isAsset)
@@ -96,6 +98,7 @@ struct AssetTradeEditorModelTests {
     @Test func totalWrittenByHandIsKept() async throws {
         let model = await makeModel(.buy)
         model.newAssetName = "ETF"
+        model.newAssetSymbol = "ETF"
         model.quantityText = "3"
         model.priceText = "33,33"
         #expect(model.total == 9_999)
@@ -113,6 +116,7 @@ struct AssetTradeEditorModelTests {
     @Test func buyBeyondLiquidityCannotBeSaved() async throws {
         let model = await makeModel(.buy)
         model.newAssetName = "ETF"
+        model.newAssetSymbol = "ETF"
         model.quantityText = "1"
         model.priceText = "1000,01"
         #expect(model.exceedsLiquidity)
@@ -139,7 +143,7 @@ struct AssetTradeEditorModelTests {
 
     @Test func sellingOffersOnlyOwnedAssetsAndLimitsQuantity() async throws {
         let asset = try await addAsset()
-        try await database.assets.createAsset(AssetDraft(name: "Vuoto", kind: .stock), in: broker.id, firstTrade: nil)
+        try await database.assets.createAsset(AssetDraft(name: "Vuoto", symbol: "VUOTO", kind: .stock), in: broker.id, firstTrade: nil)
 
         let model = await makeModel(.sell)
         #expect(!model.canCreateAsset)
@@ -181,6 +185,7 @@ struct AssetTradeEditorModelTests {
         let model = await makeModel(.opening)
         #expect(model.assetChoice == .new)
         model.newAssetName = "Oro fisico"
+        model.newAssetSymbol = "XAU"
         model.newAssetKind = .commodity
         model.quantityText = "2"
         model.priceText = "2000"
@@ -218,38 +223,5 @@ struct AssetTradeEditorModelTests {
     @Test func missingTradeFailsToLoad() async {
         let model = await editModel(AssetTradeID())
         #expect(model.loadState == .failed)
-    }
-}
-
-@MainActor
-struct AssetEditorModelTests {
-    @Test func editsNameAndUpdatesPrice() async throws {
-        let database = try AppDatabase.inMemory()
-        try await database.seedIfNeeded(currency: "EUR")
-        let account = try #require(try await database.accounts.observeAccounts(includingArchived: false).currentValue().first)
-        let asset = try await database.assets.createAsset(
-            AssetDraft(name: "Oro", kind: .commodity), in: account.id,
-            firstTrade: AssetTradeDraft(kind: .opening, quantity: 2 * AssetUnits.perUnit, amount: 400_000, date: try #require(Day(string: "2026-12-01")))
-        )
-
-        let editor = AssetEditorModel(assetID: asset.id, assets: database.assets)
-        await editor.load()
-        #expect(editor.name == "Oro")
-        #expect(!editor.hasChanges)
-        editor.symbol = "xau"
-        #expect(editor.hasChanges)
-        #expect(await editor.save())
-
-        let price = AssetPriceModel(assetID: asset.id, assets: database.assets)
-        await price.load()
-        #expect(price.priceText.isEmpty, "Mai inserito")
-        price.priceText = "2100,5"
-        #expect(price.previewValue == 420_100)
-        #expect(await price.save())
-
-        let holding = try #require(try await database.assets.observeHolding(asset.id).currentValue())
-        #expect(holding.asset.symbol == "XAU")
-        #expect(holding.asset.currentPrice == 210_050_000_000)
-        #expect(holding.value == 420_100)
     }
 }

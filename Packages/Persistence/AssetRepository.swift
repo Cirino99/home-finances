@@ -33,6 +33,25 @@ struct GRDBAssetRepository: AssetRepository {
         }
     }
 
+    func createAsset(instrument: InstrumentID, in account: AccountID, firstTrade: AssetTradeDraft?) async throws -> Asset {
+        try firstTrade?.validate()
+        let now = database.now()
+        let timestamp = Timestamp.string(now)
+        return try await database.writer.write { [database] db in
+            guard let currency = try Self.currency(of: account, in: db),
+                  let found = try GRDBInstrumentRepository.fetchInstrument(instrument, in: db)
+            else { throw RepositoryError.notFound }
+            guard found.currency == currency else { throw InstrumentError.currencyMismatch }
+            guard !found.isArchived else { throw InstrumentError.archived }
+            let asset = try Self.position(of: instrument, in: account, now: now, in: db)
+            if let firstTrade {
+                _ = try Self.insertTrade(firstTrade, for: asset, now: now, in: db)
+            }
+            try database.touchMetadata(db, timestamp: timestamp)
+            return try Self.fetchAsset(asset.id, in: db) ?? asset
+        }
+    }
+
     /// Nome, simbolo e tipo sono dello strumento: cambiano per tutti i conti che lo hanno.
     func updateAsset(_ id: AssetID, with draft: AssetDraft) async throws {
         try draft.validate()
@@ -361,28 +380,20 @@ struct GRDBAssetRepository: AssetRepository {
 
     // MARK: Strumenti e posizioni
 
-    /// Lo strumento con lo stesso simbolo, senza distinguere maiuscole e minuscole, o, senza simbolo, con lo
-    /// stesso nome (PIANO-ANAGRAFICA-ASSET § 2.3); se non c'è, uno nuovo. Nella transazione di chi chiama.
+    /// Lo strumento con lo stesso nome e lo stesso simbolo, senza distinguere maiuscole e minuscole
+    /// (PIANO-ANAGRAFICA-ASSET, decisione 8); se non c'è, uno nuovo. Nella transazione di chi chiama.
     static func findOrCreateInstrument(
         _ draft: InstrumentDraft,
         currency: String,
         now: Date,
         in db: Database
     ) throws -> InstrumentID {
-        let row: Row?
-        if let symbol = draft.normalizedSymbol {
-            row = try Row.fetchOne(
-                db,
-                sql: "SELECT id, currency, is_archived FROM instrument WHERE symbol = ? COLLATE NOCASE",
-                arguments: [symbol]
-            )
-        } else {
-            row = try Row.fetchOne(
-                db,
-                sql: "SELECT id, currency, is_archived FROM instrument WHERE symbol IS NULL AND name = ? COLLATE NOCASE",
-                arguments: [draft.normalizedName]
-            )
-        }
+        guard let symbol = draft.normalizedSymbol else { throw AssetDraftError.symbolEmpty }
+        let row = try Row.fetchOne(
+            db,
+            sql: "SELECT id, currency, is_archived FROM instrument WHERE symbol = ? COLLATE NOCASE AND name = ? COLLATE NOCASE",
+            arguments: [symbol, draft.normalizedName]
+        )
         if let row {
             guard row["currency"] as String == currency else { throw InstrumentError.currencyMismatch }
             guard !(row["is_archived"] as Bool) else { throw InstrumentError.archived }
@@ -391,9 +402,9 @@ struct GRDBAssetRepository: AssetRepository {
         return try insertInstrument(draft, currency: currency, now: now, in: db)
     }
 
-    /// Nuovo strumento. Lancia `InstrumentError.symbolInUse` se il simbolo è già di un altro.
+    /// Nuovo strumento. Lancia `InstrumentError.alreadyExists` se ce n'è già uno con lo stesso nome e simbolo.
     static func insertInstrument(_ draft: InstrumentDraft, currency: String, now: Date, in db: Database) throws -> InstrumentID {
-        try checkSymbol(draft.normalizedSymbol, excluding: nil, in: db)
+        try checkIdentity(of: draft, excluding: nil, in: db)
         let id = InstrumentID()
         let timestamp = Timestamp.string(now)
         try db.execute(
@@ -410,23 +421,24 @@ struct GRDBAssetRepository: AssetRepository {
     }
 
     static func updateInstrument(_ id: InstrumentID, with draft: InstrumentDraft, timestamp: String, in db: Database) throws {
-        try checkSymbol(draft.normalizedSymbol, excluding: id, in: db)
+        try checkIdentity(of: draft, excluding: id, in: db)
         try db.execute(
             sql: "UPDATE instrument SET name = ?, symbol = ?, kind = ?, updated_at = ? WHERE id = ?",
             arguments: [draft.normalizedName, draft.normalizedSymbol, draft.kind.rawValue, timestamp, id.databaseValue]
         )
     }
 
-    /// Il simbolo è unico nell'anagrafica: lo garantisce anche un indice, ma così l'errore dice chi lo usa.
-    private static func checkSymbol(_ symbol: String?, excluding id: InstrumentID?, in db: Database) throws {
-        guard let symbol else { return }
+    /// Nome e simbolo insieme sono unici nell'anagrafica: lo garantisce anche un indice, ma così l'errore dice
+    /// quale strumento li ha già.
+    private static func checkIdentity(of draft: InstrumentDraft, excluding id: InstrumentID?, in db: Database) throws {
+        guard let symbol = draft.normalizedSymbol else { throw AssetDraftError.symbolEmpty }
         let owner = try Row.fetchOne(
             db,
-            sql: "SELECT id FROM instrument WHERE symbol = ? COLLATE NOCASE AND id <> ?",
-            arguments: [symbol, id?.databaseValue ?? ""]
+            sql: "SELECT id FROM instrument WHERE symbol = ? COLLATE NOCASE AND name = ? COLLATE NOCASE AND id <> ?",
+            arguments: [symbol, draft.normalizedName, id?.databaseValue ?? ""]
         )
         if let owner {
-            throw InstrumentError.symbolInUse(try owner.entityID("id"))
+            throw InstrumentError.alreadyExists(try owner.entityID("id"))
         }
     }
 

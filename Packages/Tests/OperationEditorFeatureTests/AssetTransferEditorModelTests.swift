@@ -70,8 +70,8 @@ struct AssetTransferEditorModelTests {
 
     @Test func suggestsTheSameSymbolInTheTargetAccount() async throws {
         let wallet = try await database.accounts.create(name: "Wallet", currency: "EUR", initialBalance: 0)
-        try await database.assets.createAsset(AssetDraft(name: "Altro", kind: .stock), in: wallet.id, firstTrade: nil)
-        let same = try await database.assets.createAsset(AssetDraft(name: "VWCE su wallet", symbol: "vwce", kind: .etf), in: wallet.id, firstTrade: nil)
+        try await database.assets.createAsset(AssetDraft(name: "Altro", symbol: "ALTRO", kind: .stock), in: wallet.id, firstTrade: nil)
+        let same = try await database.assets.createAsset(AssetDraft(name: "vanguard ftse all-world", symbol: "vwce", kind: .etf), in: wallet.id, firstTrade: nil)
 
         let model = await makeModel()
         model.targetAccountID = wallet.id

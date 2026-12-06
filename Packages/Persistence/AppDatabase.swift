@@ -387,6 +387,15 @@ public final class AppDatabase: Sendable {
         migrator.registerMigration("v5") { db in
             try InstrumentMigration.migrate(db)
         }
+
+        // Nome e simbolo obbligatori, e unici insieme invece del solo simbolo (PIANO-ANAGRAFICA-ASSET, decisione 8).
+        // L'indice di prima era più stretto: nessun dato esistente lo viola.
+        migrator.registerMigration("v6") { db in
+            try db.execute(sql: """
+                DROP INDEX idx_instrument_symbol;
+                CREATE UNIQUE INDEX idx_instrument_identity ON instrument(symbol COLLATE NOCASE, name COLLATE NOCASE);
+                """)
+        }
         return migrator
     }
 }

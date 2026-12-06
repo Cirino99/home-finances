@@ -234,7 +234,7 @@ struct AssetRepositoryTests {
         try await fixture.addOperation(.expense, amount: 1_000, on: "2026-12-02")
         let asset = try await fixture.addAsset(in: broker, first: try fixture.tradeDraft(.buy, 10, amount: 30_000, on: "2026-12-03"))
         try await fixture.database.assets.createTrade(try fixture.tradeDraft(.sell, 5, amount: 20_000, on: "2026-12-04"), for: asset.id)
-        try await fixture.addAsset("Oro", symbol: nil, in: broker, first: try fixture.tradeDraft(.opening, 1, amount: 50_000, on: "2026-12-05"))
+        try await fixture.addAsset("Oro", symbol: "XAU", in: broker, first: try fixture.tradeDraft(.opening, 1, amount: 50_000, on: "2026-12-05"))
 
         let month = try #require(YearMonth(year: 2026, month: 12))
         let totals = try #require(try await fixture.database.operations.observeTotals(for: month).firstValue())
@@ -268,7 +268,7 @@ struct AssetRepositoryTests {
         let fixture = try await Fixture()
         let broker = try await fixture.addAccount("Broker", initialBalance: 100_000)
         let traded = try await fixture.addAsset(in: broker, first: try fixture.tradeDraft(.buy, 1, amount: 1_000))
-        let empty = try await fixture.addAsset("Vuoto", symbol: nil, in: broker)
+        let empty = try await fixture.addAsset("Vuoto", symbol: "VUOTO", in: broker)
 
         #expect(try await fixture.database.assets.remove(traded.id) == .archived)
         #expect(try await fixture.database.assets.remove(empty.id) == .deleted)
@@ -298,8 +298,8 @@ struct AssetRepositoryTests {
     @Test func holdingsKeepCreationOrderAndTradesAreNewestFirst() async throws {
         let fixture = try await Fixture()
         let broker = try await fixture.addAccount("Broker", initialBalance: 100_000)
-        let first = try await fixture.addAsset("Primo", symbol: nil, in: broker)
-        let second = try await fixture.addAsset("Secondo", symbol: nil, in: broker)
+        let first = try await fixture.addAsset("Primo", symbol: "PRIMO", in: broker)
+        let second = try await fixture.addAsset("Secondo", symbol: "SECONDO", in: broker)
         #expect(try await fixture.holdings(of: broker).map(\.asset.id) == [first.id, second.id])
 
         try await fixture.database.assets.createTrade(try fixture.tradeDraft(.buy, 1, amount: 100, on: "2026-12-01"), for: first.id)
@@ -317,9 +317,12 @@ struct AssetRepositoryTests {
         #expect(asset.name == "Bitcoin")
         #expect(asset.symbol == "BTC")
 
-        try await fixture.database.assets.updateAsset(asset.id, with: AssetDraft(name: "Bitcoin", symbol: "", kind: .crypto))
+        await #expect(throws: AssetDraftError.symbolEmpty, "Il simbolo non si può togliere") {
+            try await fixture.database.assets.updateAsset(asset.id, with: AssetDraft(name: "Bitcoin", symbol: "", kind: .crypto))
+        }
+        try await fixture.database.assets.updateAsset(asset.id, with: AssetDraft(name: "Bitcoin", symbol: "btc", kind: .crypto))
         let updated = try await fixture.holding(asset).asset
-        #expect(updated.symbol == nil)
+        #expect(updated.symbol == "BTC")
         #expect(updated.kind == .crypto)
     }
 }

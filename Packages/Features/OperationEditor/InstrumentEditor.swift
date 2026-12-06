@@ -18,8 +18,8 @@ public final class InstrumentEditorModel {
     }
 
     public enum SaveError: Equatable {
-        /// Il simbolo è già di un altro strumento, di cui si dice il nome.
-        case symbolInUse(String)
+        /// C'è già uno strumento con lo stesso nome e lo stesso simbolo.
+        case alreadyExists
         case other
     }
 
@@ -92,9 +92,8 @@ public final class InstrumentEditorModel {
                 created = try await instruments.createInstrument(draft)
             }
             return true
-        } catch InstrumentError.symbolInUse(let owner) {
-            let ownerName = try? await instruments.observeInstrument(owner).currentValue()?.instrument.name
-            saveError = .symbolInUse(ownerName ?? "")
+        } catch InstrumentError.alreadyExists {
+            saveError = .alreadyExists
         } catch {
             saveError = .other
         }
@@ -212,7 +211,7 @@ public struct InstrumentEditorView: View {
                     Form {
                         Section {
                             TextField("Nome", text: $model.name, prompt: Text("Vanguard FTSE All-World"))
-                            TextField("Simbolo (facoltativo)", text: $model.symbol, prompt: Text(verbatim: "VWCE"))
+                            TextField("Simbolo", text: $model.symbol, prompt: Text(verbatim: "VWCE"))
                                 #if os(iOS)
                                 .textInputAutocapitalization(.characters)
                                 #endif
@@ -224,11 +223,15 @@ public struct InstrumentEditorView: View {
                                 }
                             }
                         } footer: {
-                            if model.isNameTooLong {
-                                Text("Massimo \(InstrumentDraft.maxNameLength) caratteri.")
-                                    .foregroundStyle(.red)
-                            } else if model.isEditing {
-                                Text("Vale per tutti i conti che hanno questo strumento.")
+                            VStack(alignment: .leading, spacing: 4) {
+                                if model.isNameTooLong {
+                                    Text("Massimo \(InstrumentDraft.maxNameLength) caratteri.")
+                                        .foregroundStyle(.red)
+                                }
+                                Text("Nome e simbolo sono obbligatori, e insieme identificano lo strumento.")
+                                if model.isEditing {
+                                    Text("Vale per tutti i conti che hanno questo strumento.")
+                                }
                             }
                         }
                         if let error = model.saveError {
@@ -270,10 +273,8 @@ public struct InstrumentEditorView: View {
 
     private func message(for error: InstrumentEditorModel.SaveError) -> String {
         switch error {
-        case .symbolInUse(let owner) where !owner.isEmpty:
-            String(localized: "Il simbolo è già di \(owner).")
-        case .symbolInUse:
-            String(localized: "Il simbolo è già di un altro strumento.")
+        case .alreadyExists:
+            String(localized: "Esiste già uno strumento con questo nome e questo simbolo.")
         case .other:
             String(localized: "Salvataggio non riuscito. Riprova.")
         }

@@ -193,7 +193,8 @@ struct AssetDetailView: View {
     private func toolbar(_ holding: AssetHolding) -> some ToolbarContent {
         ToolbarItem(placement: .primaryAction) {
             Menu("Altro", systemImage: "ellipsis") {
-                Button("Modifica", systemImage: "pencil") { router.editor = .editAsset(model.assetID) }
+                // Nome, simbolo e tipo sono dello strumento: valgono per tutti i conti (PIANO-ANAGRAFICA-ASSET § 2.6).
+                Button("Modifica strumento", systemImage: "pencil") { router.editor = .editInstrument(holding.asset.instrumentID) }
                 if holding.asset.isArchived {
                     Button("Ripristina", systemImage: "tray.and.arrow.up") { setArchived(false) }
                 } else {
@@ -304,7 +305,7 @@ struct AssetDetailView: View {
                     }
                 }
                 Button("Aggiorna prezzo", systemImage: "arrow.clockwise") {
-                    router.editor = .updatePrice(model.assetID)
+                    router.editor = .updateInstrumentPrice(asset.instrumentID)
                 }
                 if model.hasSales {
                     LabeledContent("Realizzato") {
@@ -316,6 +317,11 @@ struct AssetDetailView: View {
                 }
                 LabeledContent("Tipo") { Text(asset.kind.title) }
                 LabeledContent("Conto", value: holding.accountName)
+                AccountsRouteRow(route: .instrument(asset.instrumentID), isSelectable: false) {
+                    Text("Lo strumento in tutti i conti")
+                }
+            } footer: {
+                Text("Il prezzo vale per tutti i conti con \(asset.shortName).")
             }
 
             Section("Movimenti") {

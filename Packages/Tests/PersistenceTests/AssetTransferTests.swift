@@ -79,7 +79,7 @@ struct AssetTransferTests {
 
     @Test func sameAccountIsRejected() async throws {
         let (fixture, broker, _, asset) = try await makeFixture()
-        let other = try await fixture.addAsset("Altro", symbol: nil, in: broker)
+        let other = try await fixture.addAsset("Altro", symbol: "ALTRO", in: broker)
         await #expect(throws: AssetTransferError.sameAccount) {
             try await fixture.database.assets.createTransfer(try draft(1), from: asset.id, to: .newAsset(in: broker.id))
         }

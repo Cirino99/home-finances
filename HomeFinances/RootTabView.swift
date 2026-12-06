@@ -122,19 +122,18 @@ struct RootTabView: View {
         case .newTrade(let kind, let account, let asset):
             AssetTradeEditorView(
                 model: AssetTradeEditorModel(
-                    kind: kind, account: account, asset: asset, assets: database.assets, movements: database.movements
+                    kind: kind, account: account, asset: asset, assets: database.assets, instruments: database.instruments,
+                    movements: database.movements
                 ),
                 onSaved: { savedCount += 1 }
             )
         case .editTrade(let id):
             AssetTradeEditorView(
-                model: AssetTradeEditorModel(tradeID: id, assets: database.assets, movements: database.movements),
+                model: AssetTradeEditorModel(
+                    tradeID: id, assets: database.assets, instruments: database.instruments, movements: database.movements
+                ),
                 onSaved: { savedCount += 1 }
             )
-        case .editAsset(let id):
-            AssetEditorView(model: AssetEditorModel(assetID: id, assets: database.assets), onSaved: { savedCount += 1 })
-        case .updatePrice(let id):
-            AssetPriceView(model: AssetPriceModel(assetID: id, assets: database.assets), onSaved: { savedCount += 1 })
         case .newAssetTransfer(let asset):
             AssetTransferEditorView(
                 model: AssetTransferEditorModel(from: asset, assets: database.assets, movements: database.movements),

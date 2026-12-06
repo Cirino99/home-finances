@@ -53,6 +53,8 @@ CREATE TABLE instrument (
 );
 -- Uno strumento per simbolo, senza distinguere maiuscole e minuscole (decisione 1).
 CREATE UNIQUE INDEX idx_instrument_symbol ON instrument(symbol COLLATE NOCASE) WHERE symbol IS NOT NULL;
+-- Dalla `v6` (decisione 8) l'indice è sulla coppia:
+-- CREATE UNIQUE INDEX idx_instrument_identity ON instrument(symbol COLLATE NOCASE, name COLLATE NOCASE);
 
 CREATE TABLE instrument_price (
     instrument_id  TEXT NOT NULL REFERENCES instrument(id) ON DELETE CASCADE,
@@ -221,7 +223,9 @@ Migrazione e persistenza stanno nello stesso step: dopo la `v5` la tabella `asse
 | 2 | Fatto. Comprende anche la validazione dell'import (anticipata dallo step 6, perché le letture degli asset cambiano), e nell'editor del trasferimento la destinazione limitata allo stesso strumento. I trasferimenti di prima della `v5` tra asset diversi restano validi |
 | 3 | Fatto. La valuta di uno strumento creato dall'anagrafica è quella del primo conto, come nelle Impostazioni. Un prezzo che viene da un movimento non si toglie a mano: si toglie solo un prezzo manuale |
 | 4 | Fatto. "Nuovo strumento" è un pulsante in cima all'elenco e non un secondo "+" nella toolbar, che su iPad e Mac avrebbe affiancato quello dell'elenco dei conti. Le posizioni nel dettaglio dello strumento aprono il dettaglio dell'asset |
-| 5–6 | Da fare |
+| 5 | Fatto. "Nuovo strumento" con un simbolo o un nome già nell'anagrafica non viene rifiutato: l'editor avvisa che si userà quello esistente. Tolti `AssetEditorView`, `AssetPriceView` e le richieste `editAsset` e `updatePrice`: nel dettaglio dell'asset "Modifica strumento" e "Aggiorna prezzo" aprono gli editor dello strumento |
+| 5bis | Fatto. Decisione 8: nome e simbolo obbligatori e unici insieme, con la migrazione `v6`. Un nuovo strumento con nome e simbolo già presenti riusa quello esistente; nell'anagrafica è rifiutato. Nei moduli tornano i segnaposto di esempio |
+| 6 | Da fare |
 
 ---
 
@@ -236,5 +240,6 @@ Migrazione e persistenza stanno nello stesso step: dopo la `v5` la tabella `asse
 | 5 | Dove sta l'anagrafica (§ 2.5) | Nel tab Conti, riga "Strumenti" nell'elenco dei conti | Confermata il 6 dicembre 2026 |
 | 6 | Trasferimento (§ 2.6) | Destinazione sempre lo stesso strumento, posizione creata se manca | Confermata il 6 dicembre 2026 |
 | 7 | Controllo dei trasferimenti (§ 2.2) | Nel repository, come gli altri controlli | Confermata il 6 dicembre 2026 |
+| 8 | Identità di uno strumento (§ 2.2, § 2.6) | Nome e simbolo entrambi obbligatori; la coppia è unica, senza distinguere maiuscole e minuscole. Sostituisce il simbolo facoltativo e unico da solo. Indice nuovo con la migrazione `v6`; gli strumenti di prima senza simbolo restano finché non si modificano | Confermata il 6 dicembre 2026 |
 
 La decisione 6 sostituisce, per i trasferimenti, la scelta dell'asset di destinazione di [PIANO-ASSET.md § 5](PIANO-ASSET.md#5-estensione-trasferimento-di-asset-tra-conti). Le decisioni 2 e 3 sostituiscono la decisione 11 di PIANO-ASSET: il prezzo di un movimento non sovrascrive più il prezzo attuale, ma si aggiunge allo storico.

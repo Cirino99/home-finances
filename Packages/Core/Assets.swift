@@ -125,6 +125,8 @@ public struct Asset: Identifiable, Equatable, Sendable {
 public enum AssetDraftError: Error, Equatable {
     case nameEmpty
     case nameTooLong
+    /// Il simbolo è obbligatorio come il nome (PIANO-ANAGRAFICA-ASSET, decisione 8).
+    case symbolEmpty
     case symbolTooLong
     /// Il prezzo attuale non può essere negativo.
     case priceNegative
@@ -158,7 +160,8 @@ public struct AssetDraft: Equatable, Sendable {
     public func validate() throws {
         guard !normalizedName.isEmpty else { throw AssetDraftError.nameEmpty }
         guard normalizedName.count <= Self.maxNameLength else { throw AssetDraftError.nameTooLong }
-        guard (normalizedSymbol?.count ?? 0) <= Self.maxSymbolLength else { throw AssetDraftError.symbolTooLong }
+        guard let normalizedSymbol else { throw AssetDraftError.symbolEmpty }
+        guard normalizedSymbol.count <= Self.maxSymbolLength else { throw AssetDraftError.symbolTooLong }
     }
 }
 

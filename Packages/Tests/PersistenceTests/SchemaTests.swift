@@ -91,7 +91,7 @@ struct SchemaTests {
                 #expect(indexes.contains(index), "Manca l'indice \(index)")
             }
         }
-        #expect(AppDatabase.migrator.migrations == ["v1", "v2", "v3", "v4", "v5"])
+        #expect(AppDatabase.migrator.migrations == ["v1", "v2", "v3", "v4", "v5", "v6"])
     }
 
     @Test func migrationCreatesAssetTables() throws {
@@ -109,7 +109,7 @@ struct SchemaTests {
     @Test func databaseEnforcesAssetChecks() async throws {
         let fixture = try await Fixture()
         let asset = try await fixture.database.assets.createAsset(
-            AssetDraft(name: "Oro", kind: .commodity), in: fixture.account.id, firstTrade: nil
+            AssetDraft(name: "Oro", symbol: "XAU", kind: .commodity), in: fixture.account.id, firstTrade: nil
         )
         let insertTrade = """
             INSERT INTO asset_trade (id, asset_id, kind, quantity, amount, date, created_at, updated_at)
@@ -134,6 +134,18 @@ struct SchemaTests {
                 "INSERT INTO asset (id, account_id, instrument_id, created_at, updated_at) VALUES (?, ?, ?, 'x', 'x')",
                 arguments: [UUID().uuidString, fixture.account.id.databaseValue, asset.instrumentID.databaseValue]
             )
+        }
+        // Il vincolo sulla coppia nome + simbolo sta nel database, non solo nel repository (decisione 8).
+        let insertInstrument = """
+            INSERT INTO instrument (id, name, symbol, kind, currency, created_at, updated_at)
+            VALUES (?, ?, ?, 'commodity', 'EUR', 'x', 'x')
+            """
+        #expect(throws: DatabaseError.self, "Stessi nome e simbolo, in maiuscolo") {
+            try fixture.execute(insertInstrument, arguments: [UUID().uuidString, "ORO", "xau"])
+        }
+        try fixture.execute(insertInstrument, arguments: [UUID().uuidString, "Oro fisico", "XAU"])
+        #expect(throws: DatabaseError.self, "La stessa coppia di nuovo") {
+            try fixture.execute(insertInstrument, arguments: [UUID().uuidString, "oro FISICO", "Xau"])
         }
         #expect(throws: DatabaseError.self, "RESTRICT: un conto con asset non si cancella") {
             try fixture.execute("DELETE FROM account WHERE id = ?", arguments: [fixture.account.id.databaseValue])
@@ -192,7 +204,7 @@ struct SchemaTests {
         let applied = try await database.writer.read { db in
             try String.fetchAll(db, sql: "SELECT identifier FROM grdb_migrations ORDER BY identifier")
         }
-        #expect(applied == ["v1", "v2", "v3", "v4", "v5"])
+        #expect(applied == ["v1", "v2", "v3", "v4", "v5", "v6"])
         #expect(try await database.operations.allItems().count == 2)
         #expect(try await database.movements.allMovements().count == 2)
 
