@@ -124,7 +124,7 @@ struct AccountsListView: View {
                     if model.hasAssets {
                         BalanceHeader(title: "Patrimonio totale", amount: model.netWorth, currency: currency)
                         AmountRow(title: "Liquidità", amount: model.total, currency: currency)
-                        AmountRow(title: "Investimenti", amount: model.totalAssets, currency: currency)
+                        AmountRow(title: "Investimenti", amount: model.totalAssets, currency: currency, signed: false)
                     } else {
                         BalanceHeader(title: "Saldo totale", amount: model.total, currency: currency)
                     }
@@ -284,10 +284,13 @@ struct AccountDetailView: View {
     private func details(_ balance: AccountBalance) -> some View {
         List {
             Section {
+                // Lo stesso schema dell'elenco dei conti (PIANO-GRAFICA § 2.4): patrimonio, poi liquidità e investimenti.
                 if balance.hasAssets {
-                    BalanceHeader(title: "Liquidità", amount: balance.balance, currency: balance.account.currency)
-                    AmountRow(title: "Asset", amount: balance.assetsValue, currency: balance.account.currency)
-                    AmountRow(title: "Patrimonio", amount: balance.netWorth, currency: balance.account.currency)
+                    BalanceHeader(title: "Patrimonio", amount: balance.netWorth, currency: balance.account.currency)
+                    AmountRow(title: "Liquidità", amount: balance.balance, currency: balance.account.currency)
+                    AmountRow(
+                        title: "Investimenti", amount: balance.assetsValue, currency: balance.account.currency, signed: false
+                    )
                 } else {
                     BalanceHeader(title: "Saldo", amount: balance.balance, currency: balance.account.currency)
                 }
@@ -299,7 +302,7 @@ struct AccountDetailView: View {
             if !model.holdings.isEmpty {
                 assetsSection
             }
-            Section("Ultime movimentazioni") {
+            Section("Ultimi movimenti") {
                 if model.hasLoadedRecent, model.recent.isEmpty {
                     Text("Nessun movimento su questo conto.")
                         .foregroundStyle(.secondary)
@@ -317,7 +320,7 @@ struct AccountDetailView: View {
                 Button {
                     router.showHistory(account: model.accountID)
                 } label: {
-                    Text("Vedi tutte nello Storico")
+                    Text("Vedi tutti nello Storico")
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 4)
                         .contentShape(Rectangle())
@@ -357,15 +360,17 @@ struct AccountDetailView: View {
     }
 }
 
-/// Riga di riepilogo sotto un saldo in evidenza: liquidità, asset, patrimonio (§ 8.7).
+/// Riga di riepilogo sotto un saldo in evidenza: liquidità e investimenti (§ 8.7).
+/// Gli investimenti senza segno: il loro valore non è mai negativo (PIANO-GRAFICA § 2.4).
 struct AmountRow: View {
     let title: LocalizedStringKey
     let amount: Int64
     let currency: String
+    var signed = true
 
     var body: some View {
         LabeledContent(title) {
-            Text(MoneyFormat.string(minorUnits: amount, currency: currency, signed: true))
+            Text(MoneyFormat.string(minorUnits: amount, currency: currency, signed: signed))
                 .monospacedDigit()
                 .foregroundStyle(amount < 0 ? Color.expense : Color.primary)
         }
@@ -421,7 +426,7 @@ struct AccountBalanceRow: View {
                     .foregroundStyle(balance.balance < 0 ? Color.expense : Color.primary)
                 // La liquidità resta il numero principale; sotto, se ci sono, gli asset (§ 8.7).
                 if let assetsText {
-                    Text("Asset \(assetsText)")
+                    Text("Investimenti \(assetsText)")
                         .font(.footnote)
                         .monospacedDigit()
                         .foregroundStyle(.secondary)
@@ -440,7 +445,7 @@ struct AccountBalanceRow: View {
 
     private var accessibilityText: String {
         if let assetsText {
-            String(localized: "\(balance.account.name), liquidità \(amountText), asset \(assetsText)")
+            String(localized: "\(balance.account.name), liquidità \(amountText), investimenti \(assetsText)")
         } else {
             String(localized: "\(balance.account.name), saldo \(amountText)")
         }
@@ -463,9 +468,11 @@ private struct TooFewAccountsAlert: ViewModifier {
     @Environment(AppRouter.self) private var router
 
     func body(content: Content) -> some View {
-        content.alert("Per trasferire servono almeno due conti", isPresented: $isPresented) {
+        content.alert("Serve un altro conto", isPresented: $isPresented) {
             Button("Aggiungi un conto") { router.isAccountManagementPresented = true }
             Button("Annulla", role: .cancel) {}
+        } message: {
+            Text("Per trasferire servono almeno due conti attivi.")
         }
     }
 }

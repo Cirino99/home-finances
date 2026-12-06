@@ -140,14 +140,14 @@ public final class AppRouter {
         editor = .newTrade(kind: kind, account: account, asset: asset)
     }
 
-    /// "Vedi tutte" in Home (§ 7.3).
+    /// "Vedi tutti" in Home (§ 7.3).
     public func showAllOperations() {
         selectedTab = .history
         historySegment = .operations
         historyPath = []
     }
 
-    /// "Vedi tutte nello Storico" dal dettaglio di un conto (§ 8.7).
+    /// "Vedi tutti nello Storico" dal dettaglio di un conto (§ 8.7).
     public func showHistory(account: AccountID) {
         showAllOperations()
         pendingHistoryAccountFilter = account

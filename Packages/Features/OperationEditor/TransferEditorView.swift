@@ -64,9 +64,9 @@ public struct TransferEditorView: View {
             )
         case .ready where model.hasTooFewAccounts:
             ContentUnavailableView(
-                "Per trasferire servono almeno due conti",
+                "Serve un altro conto",
                 systemImage: "building.columns",
-                description: Text("Aggiungi un conto in Impostazioni › Gestisci conti.")
+                description: Text("Per trasferire servono almeno due conti attivi. Aggiungine uno in Impostazioni › Gestisci conti.")
             )
         case .ready:
             form

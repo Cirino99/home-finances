@@ -87,7 +87,7 @@
   - in Home e nel conto il titolo è "Ultimi movimenti", nell'asset "Movimenti";
   - lo stato vuoto è "Nessun movimento".
 - **Testi uniformati:**
-  - "Nuovo asset…" in entrambi gli editor;
+  - "Nuovo asset" in entrambi gli editor;
   - per l'assenza di altri conti, un solo titolo: "Serve un altro conto".
 
 ### 2.5 Azioni sulle righe (T4)
@@ -160,7 +160,8 @@ Ogni step compila da solo e finisce con un commit, dopo la tua conferma.
 | 3 | Fatto. La barra disegnata sopra il dettaglio non c'è più: il titolo è quello del dettaglio, nella toolbar della finestra, come già per il dettaglio del conto; "Indietro" è un elemento `.navigation` della toolbar |
 | 4 | Fatto. Su Mac le colonne di Storico e Conti tornano in stile sidebar (decisione 1). Menu "+" condiviso `NewItemMenu` nel DesignSystem; "Modifica" resta com'era (testo nei dettagli dei movimenti, menu "Altro" nel dettaglio asset) |
 | 5 | Fatto. `MovementDeleter` in Core elimina un movimento di qualunque tipo e dà il testo dell'avviso; `movementActions` e `movementDeletionAlert` nel DesignSystem. ⌫ su Mac resta solo nello Storico, l'unico elenco con selezione |
-| 6–8 | Da fare |
+| 6 | Fatto. Anche "Vedi tutti" e "Vedi tutti nello Storico", al maschile come i movimenti. Al posto di "Nuovo asset…" in entrambi gli editor, "Nuovo asset" senza puntini: le HIG li riservano alle azioni che chiedono altro in una finestra, e nel trasferimento non c'è altro da inserire; lì una nota sotto spiega che è una copia dell'asset di origine. Il segmento "Operazioni" dello Storico resta com'è |
+| 7–8 | Da fare |
 
 ---
 

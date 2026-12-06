@@ -89,7 +89,7 @@ public struct AssetTransferEditorView: View {
                 quantityFooter
             }
 
-            Section("A") {
+            Section {
                 if model.isEditing {
                     if let target = model.fixedTarget {
                         LabeledContent("Asset", value: label(target))
@@ -108,8 +108,15 @@ public struct AssetTransferEditorView: View {
                             Text(verbatim: label(holding.asset))
                                 .tag(Optional(AssetTransferEditorModel.DestinationChoice.existing(holding.asset.id)))
                         }
-                        Text("Nuovo asset (copia)").tag(Optional(AssetTransferEditorModel.DestinationChoice.new))
+                        Text("Nuovo asset").tag(Optional(AssetTransferEditorModel.DestinationChoice.new))
                     }
+                }
+            } header: {
+                Text("A")
+            } footer: {
+                // "Nuovo asset" come nell'acquisto (PIANO-GRAFICA § 2.4): qui spiega che è una copia dell'origine.
+                if !model.isEditing, model.destination == .new, let source = model.source {
+                    Text("Una copia di \(label(source.asset)) su questo conto, con lo stesso nome, simbolo e tipo.")
                 }
             }
 

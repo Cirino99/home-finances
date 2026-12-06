@@ -141,7 +141,7 @@ final class OperationListModel {
         accountID = nil
     }
 
-    /// "Vedi tutte nello Storico" da un conto (§ 8.7): solo i movimenti di quel conto,
+    /// "Vedi tutti nello Storico" da un conto (§ 8.7): solo i movimenti di quel conto,
     /// senza altri filtri o ricerche rimasti da prima.
     func show(account: AccountID) {
         searchText = ""

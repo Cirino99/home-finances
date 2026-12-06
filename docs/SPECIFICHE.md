@@ -434,7 +434,7 @@ App
      ├── Tab "Home"            (SF Symbol: house)
      │    ├── Card del mese: Entrate · Uscite · Saldo
      │    ├── Ultime 3 operazioni → Dettaglio operazione
-     │    │                       → "Vedi tutte": tab Storico
+     │    │                       → "Vedi tutti": tab Storico
      │    ├── Aggiunta rapida: [+ Entrata] [+ Uscita] → sheet Editor
      │    └── Toolbar: Impostazioni (solo iOS/iPadOS)
      │
@@ -449,7 +449,7 @@ App
      │    ├── Conti attivi con liquidità e asset → Dettaglio conto
      │    │      ├── Asset → Dettaglio asset → Movimenti dell'asset
      │    │      ├── Ultime 5 movimentazioni → Dettaglio
-     │    │      ├── "Vedi tutte nello Storico" → Storico filtrato sul conto
+     │    │      ├── "Vedi tutti nello Storico" → Storico filtrato sul conto
      │    │      └── "+": Nuova operazione · Nuovo trasferimento · Compra asset · Aggiungi asset posseduto
      │    ├── Conti archiviati con saldo diverso da zero
      │    └── Toolbar: Gestisci conti · "+"
@@ -485,9 +485,9 @@ Il trasferimento sta nello stesso menu "+": dal dettaglio di un conto parte già
 - `HistoryRoute`: `.operation(OperationID)`, `.transfer(TransferID)`, `.month(YearMonth)`, `.year(Int)`.
 - `AccountsRoute`: `.account(AccountID)`, `.operation(OperationID)`, `.transfer(TransferID)`.
 - `DataTransferRequest` indica export e import del database (§ 10), per non confonderlo con i trasferimenti tra conti.
-- **"Vedi tutte nello Storico"** dal dettaglio di un conto: `selectedTab = .history`, segmento Operazioni, `historyPath = []` e filtro sul conto, passato dal router al modello dell'elenco.
+- **"Vedi tutti nello Storico"** dal dettaglio di un conto: `selectedTab = .history`, segmento Operazioni, `historyPath = []` e filtro sul conto, passato dal router al modello dell'elenco.
 - **Lo sheet dell'editor è presentato dalla radice**, una sola volta, così ogni punto dell'app lo apre impostando `router.editor`.
-- **"Vedi tutte"** in Home: `selectedTab = .history`, segmento Operazioni, `historyPath = []`.
+- **"Vedi tutti"** in Home: `selectedTab = .history`, segmento Operazioni, `historyPath = []`.
 - **Storico:**
   - compatto (iPhone): `NavigationStack(path:)`;
   - regolare: su iPad `NavigationSplitView`, con l'elenco in una colonna e il dettaglio nella colonna `detail`; su Mac due colonne affiancate a mano, ridimensionabili, perché la split view annidata nella sidebar dell'app sposta il dettaglio. In entrambi i casi il primo elemento di `historyPath` è la riga selezionata. Su iPad il resto è lo stack del dettaglio; su Mac il dettaglio mostra direttamente l'ultimo elemento: il suo titolo e il tasto indietro (⌘[) stanno nella toolbar della finestra, senza una barra propria.
@@ -540,12 +540,12 @@ Il database viene aperto e migrato all'avvio. Il passo della valuta compare finc
    - Uscite (rosso, `arrow.up.circle`);
    - Saldo del mese (evidenziato).
 3. **Aggiunta rapida:** due pulsanti affiancati **[+ Entrata]** e **[+ Uscita]**, che aprono l'editor con il tipo già impostato.
-4. **Ultime operazioni:**
+4. **Ultimi movimenti:**
    - le **3 più recenti in assoluto**, non filtrate per il mese selezionato, trasferimenti e acquisti e vendite di asset compresi;
    - riga: icona categoria, nome categoria, nota troncata, data relativa ("Oggi", "Ieri", "12 ott"), importo con segno;
    - tap sulla riga → dettaglio operazione (push nel tab Home);
-   - link "Vedi tutte" → tab Storico.
-5. **Stato vuoto:** senza operazioni compare `ContentUnavailableView` con il messaggio "Nessuna operazione" e il pulsante "Aggiungi la prima".
+   - link "Vedi tutti" → tab Storico.
+5. **Stato vuoto:** senza movimenti compare `ContentUnavailableView` con il messaggio "Nessun movimento" e il pulsante "Nuova operazione". Lo stesso messaggio vale per gli elenchi vuoti dello Storico.
 
 **Toolbar:** "+" (Opzione A) · ingranaggio Impostazioni (iOS/iPadOS).
 
@@ -633,17 +633,17 @@ Il database viene aperto e migrato all'avvio. Il passo della valuta compare finc
 
 **Titolo:** "Conti", grande ma fisso nella barra su iOS (§ 9).
 
-- **Card del patrimonio totale**, con il segno esplicito, e sotto liquidità e investimenti. Senza asset resta il saldo totale di prima.
-- **Elenco dei conti attivi**, nell'ordine scelto in Gestisci conti: nome e liquidità; sotto, se il conto ha asset, il loro valore. Tap → dettaglio del conto.
+- **Card del patrimonio totale**, con il segno esplicito, e sotto liquidità e investimenti (senza segno). Senza asset resta il saldo totale di prima.
+- **Elenco dei conti attivi**, nell'ordine scelto in Gestisci conti: nome e liquidità; sotto, se il conto ha asset, "Investimenti" con il loro valore. Tap → dettaglio del conto.
 - **Conti archiviati** con saldo diverso da zero, in una sezione a parte comprimibile.
 - **Toolbar:** **Gestisci conti** (la stessa schermata delle Impostazioni) · menu **"+"** (§ 7.2). Con meno di due conti attivi, "Nuovo trasferimento" propone di aggiungerne uno.
-- Con un solo conto attivo, "Trasferisci" apre l'avviso "Per trasferire servono almeno due conti", con il pulsante "Aggiungi un conto".
+- Con un solo conto attivo, "Nuovo trasferimento" apre l'avviso "Serve un altro conto", con il pulsante "Aggiungi un conto". Lo stesso titolo hanno gli editor dei trasferimenti senza un altro conto.
 
 **Dettaglio conto:**
-- liquidità del conto, grande; sotto, se ci sono asset, il loro valore e il patrimonio;
+- come nell'elenco dei conti: con asset, il patrimonio grande e sotto liquidità e investimenti; senza, il saldo;
 - **sezione Asset** (§ 8.9), con "Mostra chiusi" per gli asset a quantità zero;
-- **ultime 5 movimentazioni** del conto, con il segno relativo al conto anche per i trasferimenti → dettaglio;
-- **"Vedi tutte nello Storico"** → Storico › Operazioni filtrato sul conto;
+- **ultimi 5 movimenti** del conto, nella sezione "Ultimi movimenti", con il segno relativo al conto anche per i trasferimenti → dettaglio;
+- **"Vedi tutti nello Storico"** → Storico › Operazioni filtrato sul conto;
 - toolbar: menu **"+"** (§ 7.2) con **Nuova operazione**, **Nuovo trasferimento** (dal conto) e **Compra asset** · **Aggiungi asset posseduto**. Non c'è nel dettaglio di un conto archiviato, perché gli editor propongono solo conti attivi.
 
 ### 8.8 Trasferimento
@@ -689,7 +689,7 @@ Calcoli nel § 6.4, motivazioni in [PIANO-ASSET.md](PIANO-ASSET.md). Tipi: Azion
 
 | Campo | Controllo | Default | Validazione |
 |---|---|---|---|
-| Asset | `Picker` degli asset del conto, più "Nuovo asset…" in acquisto | L'asset da cui si è partiti | Obbligatorio |
+| Asset | `Picker` degli asset del conto, più "Nuovo asset" in acquisto | L'asset da cui si è partiti | Obbligatorio |
 | Quantità | Campo numerico, fino a 8 decimali | Vuoto | > 0; in vendita non oltre il posseduto alla data |
 | Prezzo unitario | Campo numerico, fino a 8 decimali | Il prezzo attuale, se c'è | > 0 |
 | Totale | Quantità × prezzo, arrotondato al centesimo; correggibile con l'importo esatto del broker | — | > 0; in acquisto non oltre la liquidità del conto |
@@ -881,7 +881,7 @@ Con la cifratura (§ 5.7) il file controllato viene cifrato con la chiave del di
 - blocco al ritorno dal background, anche con aperti l'editor di trasferimento o Gestisci conti;
 - trasferimento dal tab Conti → saldi aggiornati nei due conti → presente nello Storico e tra le ultime operazioni della Home;
 - filtro per conto nello Storico: segno giusto sui trasferimenti in entrata e in uscita, etichetta "Conto: …" che si chiude con la ×;
-- "Vedi tutte nello Storico" dal dettaglio di un conto → Storico già filtrato → togliendo il filtro compare tutto;
+- "Vedi tutti nello Storico" dal dettaglio di un conto → Storico già filtrato → togliendo il filtro compare tutto;
 - "Trasferisci" con un solo conto attivo → avviso e "Aggiungi un conto";
 - rimozione di un conto con saldo → avviso, "Trasferisci" e "Rimuovi comunque", anche dalla finestra delle Impostazioni su Mac;
 - su Mac e iPad un solo "Trasferisci" con un conto selezionato, e ⇧⌘N / ⌘3 da tastiera;
@@ -889,7 +889,7 @@ Con la cifratura (§ 5.7) il file controllato viene cifrato con la chiave del di
 - asset già posseduto su un conto → liquidità invariata → "Aggiorna prezzo" → profitto/perdita;
 - acquisto oltre la liquidità rifiutato; acquisto valido → liquidità ridotta, uscita nel mese, riga nello Storico e filtro "Investimenti";
 - vendita parziale → prezzo medio invariato, realizzato corretto, entrata nel mese;
-- trasferimento di parte delle quote su un altro conto, con "Nuovo asset (copia)" → stesso prezzo medio nei due conti, liquidità e totali del mese invariati → presente nello Storico per entrambi i conti, senza importo;
+- trasferimento di parte delle quote su un altro conto, con "Nuovo asset", copia di quello di origine, → stesso prezzo medio nei due conti, liquidità e totali del mese invariati → presente nello Storico per entrambi i conti, senza importo;
 - eliminazione di un trasferimento le cui quote sono già state vendute → rifiutata con la spiegazione;
 - VoiceOver e dimensioni di accessibilità sulle righe degli asset e nel loro dettaglio.
 

@@ -172,7 +172,7 @@ struct OperationListView: View {
         isSearchFocused = true
     }
 
-    /// "Vedi tutte nello Storico" da un conto (§ 8.7). Come la ricerca, vale per l'elenco completo.
+    /// "Vedi tutti nello Storico" da un conto (§ 8.7). Come la ricerca, vale per l'elenco completo.
     private func applyPendingAccountFilter() {
         guard model.month == nil, let account = router.pendingHistoryAccountFilter else { return }
         router.pendingHistoryAccountFilter = nil
@@ -214,9 +214,9 @@ struct OperationListView: View {
                 }
             } else {
                 ContentUnavailableView {
-                    Label("Nessuna operazione", systemImage: "tray")
+                    Label("Nessun movimento", systemImage: "tray")
                 } actions: {
-                    Button("Aggiungi la prima") { router.newOperation() }
+                    Button("Nuova operazione") { router.newOperation() }
                 }
             }
         }

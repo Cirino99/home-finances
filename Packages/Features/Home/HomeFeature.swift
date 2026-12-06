@@ -137,13 +137,13 @@ public struct HomeView: View {
             if model.recent.isEmpty {
                 Section {
                     ContentUnavailableView {
-                        Label("Nessuna operazione", systemImage: "tray")
+                        Label("Nessun movimento", systemImage: "tray")
                     } actions: {
-                        Button("Aggiungi la prima") { router.newOperation() }
+                        Button("Nuova operazione") { router.newOperation() }
                     }
                 }
             } else {
-                Section("Ultime operazioni") {
+                Section("Ultimi movimenti") {
                     ForEach(model.recent) { item in
                         NavigationLink(value: HomeRoute(item.id)) {
                             MovementRow(item: item, today: model.today)
@@ -153,7 +153,7 @@ public struct HomeView: View {
                     Button {
                         router.showAllOperations()
                     } label: {
-                        Text("Vedi tutte")
+                        Text("Vedi tutti")
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 4)
                             .contentShape(Rectangle())

@@ -142,7 +142,7 @@ public struct AssetTradeEditorView: View {
                         Text(verbatim: assetLabel(holding.asset)).tag(Optional(AssetTradeEditorModel.AssetChoice.existing(holding.asset.id)))
                     }
                     if model.canCreateAsset {
-                        Text("Nuovo asset…").tag(Optional(AssetTradeEditorModel.AssetChoice.new))
+                        Text("Nuovo asset").tag(Optional(AssetTradeEditorModel.AssetChoice.new))
                     }
                 }
             }
