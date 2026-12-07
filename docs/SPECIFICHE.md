@@ -581,7 +581,7 @@ Il database viene aperto e migrato all'avvio. Il passo della valuta compare finc
 
 **Segmento Operazioni:**
 - elenco di tutte le operazioni e dei trasferimenti, raggruppati per giorno con intestazioni ("Oggi", "Ieri", "Lunedì 26 ottobre");
-- `.searchable`: ricerca su nota, nome della categoria e nome del conto (per un trasferimento, dei due conti), nome e simbolo dell'asset;
+- `.searchable`: ricerca su nota, nome della categoria e nome del conto (per un trasferimento, dei due conti), nome e simbolo dell'asset. Parte 300 ms dopo l'ultima lettera, non a ogni lettera: scorre tutti i movimenti (ANALISI-DB § 4.1);
 - menu filtri in toolbar: tipo (Tutte/Entrate/Uscite/Trasferimenti/Investimenti), categoria, conto;
   - una categoria scelta esclude trasferimenti e investimenti, che non ne hanno;
   - "Investimenti" mostra acquisti, vendite e trasferimenti di asset; un trasferimento non ha importo né effetto sui totali, e con il filtro per conto compare per entrambi i conti; i carichi di asset già posseduti non sono movimenti di liquidità e compaiono solo nel dettaglio dell'asset;
@@ -880,9 +880,10 @@ Con la cifratura (§ 5.7) il file controllato viene cifrato con la chiave del di
   - vincoli (importo > 0, coerenza tipo/categoria, `RESTRICT` sulle FK);
   - aggregati mensili e annuali, compresi i casi limite: fine mese, anni bisestili, mesi senza operazioni;
   - trasferimenti: vincoli (conti diversi, stessa valuta, `RESTRICT`), elenco dei movimenti con ordine, pagine, filtri e ricerca, saldi dei conti, totali del mese invariati;
-  - migrazione di un database `v1` con dati;
+  - copia di sicurezza prima di una migrazione da applicare;
   - asset: costo medio (acquisti a prezzi diversi, vendita parziale, vendita totale e nuovo acquisto, carico pregresso), realizzato e non realizzato, quantità e prezzi a 8 decimali, liquidità con acquisti e vendite ma senza carichi, aggregati del mese con gli investimenti, acquisto oltre la liquidità e vendita oltre il posseduto rifiutati anche modificando o eliminando un movimento passato;
-  - migrazione di un database `v2` con dati.
+  - strumenti condivisi tra conti, storico dei prezzi, nomi unici;
+  - **prestazioni** (`PerformanceTests`): dieci anni di dati in un database cifrato su file (50.000 operazioni, 5.000 trasferimenti, 50 strumenti con 5.000 movimenti), con i tempi di Storico, saldi, posizioni, anagrafica, totali e scritture. Partono solo con la variabile d'ambiente `HF_PERFORMANCE=1` (in Xcode: Product › Scheme › Edit Scheme › Test › Arguments); stampano i tempi e falliscono oltre 1 s per una lettura e 2 s per una scrittura.
 - Feature (modelli `@Observable`): editor di operazione, di trasferimento, di acquisto e vendita e di asset posseduto, Home, Storico con i movimenti e i filtri, tab Conti con gli asset.
 - `Security`:
   - verifica del PIN corretto e di uno errato;

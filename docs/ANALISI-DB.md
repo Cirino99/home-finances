@@ -85,6 +85,33 @@ Per un archivio personale (migliaia di movimenti) oggi nulla è lento. Questi so
 
 ---
 
+### 4.1 Misure
+
+`PerformanceTests` (in `Packages/Tests/PersistenceTests`) misura questi punti con dieci anni di dati; si attiva con `HF_PERFORMANCE=1`. I tempi vanno riportati qui quando si eseguono, con la macchina su cui sono stati presi.
+
+**7 dicembre 2026, Mac mini M6**, database cifrato su file con 50.000 operazioni, 5.000 trasferimenti e 5.000 movimenti di asset:
+
+| Misura | Tempo |
+|---|---|
+| Storico, prima pagina | 6,0 ms |
+| Storico, 20 pagine caricate | 57,4 ms |
+| Storico, filtro per conto | 19,9 ms |
+| Storico, filtro Investimenti | 4,4 ms |
+| Storico, ricerca nella nota | **146,5 ms** |
+| Storico, un mese | 3,7 ms |
+| Saldi e patrimonio dei conti | 51,9 ms |
+| Posizioni di tutti gli asset (P2) | 43,9 ms |
+| Anagrafica degli strumenti | 45,1 ms |
+| Totali di un mese / mesi di un anno / per anno | 1,9 / 14,2 / 20,5 ms |
+| Nuova operazione | 1,2 ms |
+| Nuovo movimento di asset, con il ripercorso di tutti i movimenti | 44,7 ms |
+
+**Lettura:**
+- Tutto resta molto sotto i limiti. Il Mac mini M6 è tra le macchine più veloci su cui girerà l'app: un iPhone recente dovrebbe avvicinarsi a questi tempi, uno di qualche anno fa può arrivare a 3–4 volte.
+- **Ricerca (P5) è il punto più lento:** circa 150 ms qui, fino a 400–600 ms stimati su un iPhone meno recente. Lo Storico la rilancia a ogni lettera, senza attesa, quindi scrivere una parola richiede una ricerca per ogni carattere. Rimedio adottato il 7 dicembre 2026: la ricerca parte 300 ms dopo l'ultima lettera. Un indice testuale FTS5 servirebbe solo con molti più dati.
+- **Posizioni degli asset (P2):** circa 45 ms, ripetuti da ogni schermata aperta a ogni scrittura. Con 5.000 movimenti di asset non è un problema; cresce in modo lineare.
+- La paginazione dello Storico (P1) funziona: 20 pagine costano meno di 60 ms.
+
 ## 5. Proposta
 
 In ordine di importanza:

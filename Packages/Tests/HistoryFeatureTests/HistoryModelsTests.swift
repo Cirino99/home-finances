@@ -154,6 +154,21 @@ struct HistoryModelsTests {
         #expect(!filtering.isFiltering)
     }
 
+    /// Scrivendo, la ricerca aspetta che ci si fermi (ANALISI-DB § 4.1); senza testo si legge subito.
+    @Test func searchWaitsForTypingToStop() async throws {
+        try await add(.expense, amount: 1, on: "2026-10-10", note: "Caffè")
+
+        let typing = OperationListModel(month: nil, repositories: repositories, searchDelay: .seconds(10))
+        typing.searchText = "caff"
+        let task = Task { await typing.observeItems() }
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(!typing.hasLoaded, "Ancora in attesa dell'ultima lettera")
+        task.cancel()
+
+        let notSearching = OperationListModel(month: nil, repositories: repositories, searchDelay: .seconds(10))
+        try await load(notSearching, expecting: 1)
+    }
+
     @Test func changingKindDropsIncompatibleCategoryFilter() async throws {
         let model = OperationListModel(month: nil, repositories: repositories)
         let task = Task { await model.observeCategories() }

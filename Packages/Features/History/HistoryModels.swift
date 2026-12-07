@@ -61,11 +61,22 @@ final class OperationListModel {
 
     private let repositories: HistoryRepositories
     private let pageSize: Int
+    /// Quanto aspettare dall'ultima lettera prima di cercare (ANALISI-DB § 4.1): la ricerca scorre tutti
+    /// i movimenti, e ripeterla a ogni lettera si sentirebbe su un iPhone meno recente.
+    private let searchDelay: Duration
+    /// Il testo dell'ultima ricerca eseguita: cambiare filtri o pagine con lo stesso testo non fa aspettare.
+    private var searchedText = ""
 
-    init(month: YearMonth?, repositories: HistoryRepositories, pageSize: Int = MovementQuery.defaultPageSize) {
+    init(
+        month: YearMonth?,
+        repositories: HistoryRepositories,
+        pageSize: Int = MovementQuery.defaultPageSize,
+        searchDelay: Duration = .milliseconds(300)
+    ) {
         self.month = month
         self.repositories = repositories
         self.pageSize = pageSize
+        self.searchDelay = searchDelay
     }
 
     /// La vista riavvia la lettura quando cambia: ricerca, filtri o numero di pagine.
@@ -168,6 +179,16 @@ final class OperationListModel {
     // MARK: Letture
 
     func observeItems() async {
+        let text = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !text.isEmpty, text != searchedText {
+            // Una lettera nuova cambia `query`: la vista riavvia questo task, e l'attesa si interrompe.
+            do {
+                try await Task.sleep(for: searchDelay)
+            } catch {
+                return
+            }
+        }
+        searchedText = text
         do {
             for try await value in repositories.movements.observeMovements(query) {
                 items = value
