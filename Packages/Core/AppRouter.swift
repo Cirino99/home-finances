@@ -66,6 +66,8 @@ public enum HistoryRoute: Hashable, Sendable {
     case assetTransfer(AssetTransferID)
     case month(YearMonth)
     case year(Int)
+    /// Entrate e uscite per categoria (§ 8.10); il periodo è quello di partenza, poi si cambia nella vista.
+    case statistics(StatisticsPeriod)
 }
 
 /// Dettagli aperti dalla Home (§ 8.2): le ultime operazioni comprendono trasferimenti, acquisti e vendite.

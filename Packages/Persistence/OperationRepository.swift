@@ -156,6 +156,36 @@ struct GRDBOperationRepository: OperationRepository {
         }
     }
 
+    func observeCategoryTotals(for period: StatisticsPeriod) -> AsyncThrowingStream<[CategoryTotal], any Error> {
+        database.observe { db in
+            // Gli asset non hanno categoria: `category_id` è NULL e acquisti e vendite fanno ciascuno un gruppo.
+            let sql = """
+                SELECT f.kind AS kind, SUM(f.amount) AS amount, COUNT(*) AS count,
+                       c.id AS c_id, c.name AS c_name, c.kind AS c_kind, c.symbol AS c_symbol, c.color AS c_color,
+                       c.is_archived AS c_is_archived, c.sort_order AS c_sort_order,
+                       c.created_at AS c_created_at, c.updated_at AS c_updated_at
+                FROM (SELECT kind, amount, category_id FROM operation WHERE date BETWEEN ? AND ?
+                      UNION ALL
+                      SELECT CASE kind WHEN 'buy' THEN 'expense' ELSE 'income' END, amount, NULL
+                      FROM asset_trade WHERE kind IN ('buy', 'sell') AND date BETWEEN ? AND ?) f
+                LEFT JOIN category c ON c.id = f.category_id
+                GROUP BY f.kind, f.category_id
+                ORDER BY amount DESC, c.sort_order, c.name
+                """
+            let first = period.firstDay.string
+            let last = period.lastDay.string
+            return try Row.fetchAll(db, sql: sql, arguments: [first, last, first, last]).map { row in
+                let categoryID: String? = row["c_id"]
+                return CategoryTotal(
+                    category: try categoryID.map { _ in try OperationCategory(row: row, prefix: "c_") },
+                    kind: try row.kind("kind"),
+                    amount: row["amount"],
+                    count: row["count"]
+                )
+            }
+        }
+    }
+
     // MARK: Supporto
 
     /// Entrate e uscite del mese (§ 6.4): le operazioni, più gli acquisti di asset come uscite e le vendite

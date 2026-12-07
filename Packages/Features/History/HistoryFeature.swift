@@ -65,9 +65,33 @@ public struct HistoryView: View {
         case .month(let month):
             OperationListView(month: month, repositories: repositories)
                 .navigationTitle(DayFormat.monthTitle(month))
+                .toolbar { StatisticsButton(period: .month(month)) }
         case .year(let year):
             MonthsListView(year: year, repositories: repositories)
                 .navigationTitle(String(year))
+                .toolbar { StatisticsButton(period: .year(year)) }
+        case .statistics(let period):
+            StatisticsView(period: period, repositories: repositories)
+        }
+    }
+}
+
+/// Apre le Statistiche sul periodo indicato (§ 8.10). Dalla radice dello Storico sostituisce la selezione;
+/// da un mese o da un anno si aggiunge al percorso, e "indietro" riporta lì.
+private struct StatisticsButton: ToolbarContent {
+    let period: StatisticsPeriod
+    var replacesPath = false
+    @Environment(AppRouter.self) private var router
+
+    var body: some ToolbarContent {
+        ToolbarItem(placement: .primaryAction) {
+            Button("Statistiche", systemImage: "chart.pie") {
+                if replacesPath {
+                    router.historyPath = [.statistics(period)]
+                } else {
+                    router.historyPath.append(.statistics(period))
+                }
+            }
         }
     }
 }
@@ -129,6 +153,7 @@ private struct HistoryRoot: View {
         .toolbarTitleDisplayMode(.inlineLarge)
         #endif
         .toolbar {
+            StatisticsButton(period: .month(YearMonth(containing: Date())), replacesPath: true)
             // Azione, non sezione: sta nella toolbar e non nella tab bar (§ 7.2, Opzione A).
             ToolbarItem(placement: .primaryAction) {
                 NewItemMenu()

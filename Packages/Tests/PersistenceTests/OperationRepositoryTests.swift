@@ -187,6 +187,63 @@ struct OperationRepositoryTests {
         ])
     }
 
+    // MARK: Statistiche
+
+    @Test func categoryTotalsGroupByCategoryInsideThePeriod() async throws {
+        let fixture = try await Fixture()
+        let groceries = try await fixture.database.categories.create(
+            name: "Spesa di prova", kind: .expense, symbol: "cart", color: .green
+        )
+        try await fixture.addOperation(.expense, amount: 1, on: "2026-09-30")
+        try await fixture.addOperation(.expense, amount: 10, on: "2026-10-01")
+        try await fixture.addOperation(.expense, amount: 100, on: "2026-10-31")
+        try await fixture.addOperation(.income, amount: 50, on: "2026-10-15")
+        try await fixture.database.operations.create(OperationDraft(
+            kind: .expense,
+            amount: 500,
+            date: try #require(Day(string: "2026-10-20")),
+            accountID: fixture.account.id,
+            categoryID: groceries.id
+        ))
+
+        let month = try #require(YearMonth(year: 2026, month: 10))
+        let october = try #require(try await fixture.database.operations.observeCategoryTotals(for: .month(month)).firstValue())
+        #expect(october == [
+            CategoryTotal(category: groceries, kind: .expense, amount: 500, count: 1),
+            CategoryTotal(category: fixture.expenseCategory, kind: .expense, amount: 110, count: 2),
+            CategoryTotal(category: fixture.incomeCategory, kind: .income, amount: 50, count: 1),
+        ])
+
+        let year = try #require(try await fixture.database.operations.observeCategoryTotals(for: .year(2026)).firstValue())
+        #expect(year.first { $0.category == fixture.expenseCategory }?.amount == 111)
+
+        let empty = try await fixture.database.operations.observeCategoryTotals(for: .year(2025)).firstValue()
+        #expect(empty == [])
+    }
+
+    @Test func categoryTotalsAddAssetTradesWithoutCategoryAndMatchPeriodTotals() async throws {
+        let fixture = try await Fixture()
+        let broker = try await fixture.addAccount("Broker", initialBalance: 100_000)
+        // Il carico di un asset già posseduto non è un movimento di liquidità (§ 6.4): non conta.
+        let asset = try await fixture.addAsset(in: broker, first: try fixture.tradeDraft(.opening, 1, amount: 9_999, on: "2026-12-01"))
+        try await fixture.database.assets.createTrade(try fixture.tradeDraft(.buy, 2, amount: 2_000, on: "2026-12-02"), for: asset.id)
+        try await fixture.database.assets.createTrade(try fixture.tradeDraft(.buy, 1, amount: 1_000, on: "2026-12-03"), for: asset.id)
+        try await fixture.database.assets.createTrade(try fixture.tradeDraft(.sell, 1, amount: 1_500, on: "2026-12-04"), for: asset.id)
+        try await fixture.addOperation(.expense, amount: 700, on: "2026-12-05")
+
+        let month = try #require(YearMonth(year: 2026, month: 12))
+        let totals = try #require(try await fixture.database.operations.observeCategoryTotals(for: .month(month)).firstValue())
+        #expect(totals == [
+            CategoryTotal(category: nil, kind: .expense, amount: 3_000, count: 2),
+            CategoryTotal(category: nil, kind: .income, amount: 1_500, count: 1),
+            CategoryTotal(category: fixture.expenseCategory, kind: .expense, amount: 700, count: 1),
+        ])
+
+        let period = try #require(try await fixture.database.operations.observeTotals(for: month).firstValue())
+        #expect(totals.filter { $0.kind == .expense }.reduce(0) { $0 + $1.amount } == period.expense)
+        #expect(totals.filter { $0.kind == .income }.reduce(0) { $0 + $1.amount } == period.income)
+    }
+
     // MARK: Elenchi
 
     @Test func recentAreOrderedByDateThenCreation() async throws {

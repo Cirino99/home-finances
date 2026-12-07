@@ -33,6 +33,9 @@ public protocol OperationRepository: Sendable {
     func observeMonthlyTotals(year: Int?) -> AsyncThrowingStream<[MonthTotals], any Error>
     /// Anni con almeno un'operazione, dal più recente.
     func observeYearlyTotals() -> AsyncThrowingStream<[YearTotals], any Error>
+    /// Entrate e uscite del periodo per categoria, dalla più alta (§ 8.10). Solo le categorie con almeno
+    /// un'operazione nel periodo; acquisti e vendite di asset in due righe senza categoria.
+    func observeCategoryTotals(for period: StatisticsPeriod) -> AsyncThrowingStream<[CategoryTotal], any Error>
 }
 
 public protocol CategoryRepository: Sendable {

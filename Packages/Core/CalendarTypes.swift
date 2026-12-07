@@ -128,3 +128,43 @@ public struct Day: Hashable, Comparable, Sendable, Codable {
         (lhs.year, lhs.month, lhs.day) < (rhs.year, rhs.month, rhs.day)
     }
 }
+
+/// Periodo delle Statistiche (§ 8.10): un mese o un anno solare.
+public enum StatisticsPeriod: Hashable, Sendable {
+    case month(YearMonth)
+    /// Tra 1 e 9999, come `YearMonth`.
+    case year(Int)
+
+    public var firstDay: Day {
+        switch self {
+        case .month(let month): month.firstDay
+        case .year(let year): Day(uncheckedYear: year, month: 1, day: 1)
+        }
+    }
+
+    public var lastDay: Day {
+        switch self {
+        case .month(let month): month.lastDay
+        case .year(let year): Day(uncheckedYear: year, month: 12, day: 31)
+        }
+    }
+
+    public var previous: StatisticsPeriod? {
+        switch self {
+        case .month(let month): month.previous.map(StatisticsPeriod.month)
+        case .year(let year): year > 1 ? .year(year - 1) : nil
+        }
+    }
+
+    public var next: StatisticsPeriod? {
+        switch self {
+        case .month(let month): month.next.map(StatisticsPeriod.month)
+        case .year(let year): year < 9999 ? .year(year + 1) : nil
+        }
+    }
+
+    /// `true` se il periodo contiene `day`.
+    public func contains(_ day: Day) -> Bool {
+        firstDay <= day && day <= lastDay
+    }
+}

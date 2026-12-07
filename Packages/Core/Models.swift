@@ -206,6 +206,25 @@ public struct YearTotals: Equatable, Sendable {
     }
 }
 
+/// Totale di una categoria in un periodo, per le Statistiche (§ 8.10). Acquisti e vendite di asset contano nei
+/// totali del periodo (§ 6.4) ma non hanno categoria: per loro `category` è `nil`, una riga per gli acquisti
+/// e una per le vendite. Così la somma delle righe di un tipo è il totale del periodo.
+public struct CategoryTotal: Equatable, Sendable {
+    public let category: OperationCategory?
+    public let kind: OperationKind
+    /// Sempre positivo, in unità minori.
+    public let amount: Int64
+    /// Operazioni, o acquisti e vendite, che compongono il totale.
+    public let count: Int
+
+    public init(category: OperationCategory?, kind: OperationKind, amount: Int64, count: Int) {
+        self.category = category
+        self.kind = kind
+        self.amount = amount
+        self.count = count
+    }
+}
+
 /// Riga di un elenco: l'operazione con ciò che serve a mostrarla.
 public struct OperationListItem: Identifiable, Equatable, Sendable {
     public let operation: FinanceOperation

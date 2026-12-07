@@ -4,8 +4,9 @@
 
 > Documento base per lo sviluppo. Raccoglie le decisioni prese su piattaforme, stack, sicurezza, modello dati, navigazione e schermate.
 > Le voci marcate **[DA CONFERMARE]** sono proposte non ancora approvate.
-> Versione 1.23 — 7 dicembre 2026
+> Versione 1.24 — 7 dicembre 2026
 > **Modifiche:**
+> - 1.24 — Statistiche: entrate e uscite di un mese o di un anno per categoria, con grafico a ciambella e quote, aperte dalla toolbar dello Storico, di un mese o di un anno (§ 8.3, § 8.10).
 > - 1.23 — database consolidato prima del rilascio: una sola migrazione `v1` con lo schema finale, nomi unici per conti e categorie, simbolo obbligatorio, date controllate e indice per i saldi (§ 6.2). Copia di sicurezza prima di ogni migrazione futura (§ 6.2). Tolti la migrazione dei database di prima della cifratura e lo sblocco con il vecchio token di Face ID (§ 5.7), e l'import dei file delle versioni di sviluppo (§ 10.4). Analisi in [ANALISI-DB.md](ANALISI-DB.md), piano in [PIANO-CONSOLIDAMENTO-DB.md](PIANO-CONSOLIDAMENTO-DB.md).
 > - 1.22 — anagrafica degli asset: ogni strumento (VWCE, BTC…) esiste una volta sola, con nome e simbolo obbligatori e unici insieme, e uno storico dei prezzi che vale per tutti i conti. L'asset diventa la posizione di uno strumento in un conto. Migrazioni `v5` (con l'unione dei dati esistenti) e `v6` (§ 6.2), prezzo attuale (§ 6.4), schermata Strumenti nel tab Conti (§ 7.1, § 8.7, § 8.9), editor (§ 8.9), import (§ 10.4) e prove (§ 11). Piano e decisioni in [PIANO-ANAGRAFICA-ASSET.md](PIANO-ANAGRAFICA-ASSET.md).
 > - 1.21 — coerenza grafica su iPhone, iPad e Mac: componenti comuni per icone, righe e testate; titoli specifici nei dettagli; menu "+" unico; azioni uguali su tutte le righe dei movimenti; riepiloghi dei saldi e testi uniformi; elenchi `.inset` e navigazione nella toolbar della finestra su Mac; regole su colori, misure e icone (§ 7, § 8, § 9). Analisi in [ANALISI-GRAFICA.md](ANALISI-GRAFICA.md), piano e decisioni in [PIANO-GRAFICA.md](PIANO-GRAFICA.md).
@@ -577,7 +578,7 @@ Il database viene aperto e migrato all'avvio. Il passo della valuta compare finc
 
 ### 8.3 Storico
 
-**Toolbar:** titolo "Storico" + `Picker` a segmenti **Operazioni | Mesi | Anni** (default: Operazioni). Su iOS il titolo è grande ma fisso nella barra (`.inlineLarge`): con il selettore e la ricerca fissati sotto, un titolo che si comprime si alternava con quello piccolo nel rimbalzo in cima.
+**Toolbar:** titolo "Storico" + `Picker` a segmenti **Operazioni | Mesi | Anni** (default: Operazioni) + **Statistiche** (§ 8.10), che parte dal mese corrente. Anche le viste di un mese e di un anno hanno **Statistiche**, che parte da quel periodo. Su iOS il titolo è grande ma fisso nella barra (`.inlineLarge`): con il selettore e la ricerca fissati sotto, un titolo che si comprime si alternava con quello piccolo nel rimbalzo in cima.
 
 **Segmento Operazioni:**
 - elenco di tutte le operazioni e dei trasferimenti, raggruppati per giorno con intestazioni ("Oggi", "Ieri", "Lunedì 26 ottobre");
@@ -738,6 +739,16 @@ Calcoli nel § 6.4, motivazioni in [PIANO-ASSET.md](PIANO-ASSET.md) e [PIANO-ANA
 **Aggiungi asset posseduto:** nuovo asset o asset del conto, quantità, prezzo medio di carico oppure costo totale, data (default oggi). "Non cambia la liquidità del conto."
 
 **Archiviazione:** un asset senza movimenti si elimina; con movimenti si archivia e non si può più comprare. Con quantità diversa da zero, archiviarlo chiede conferma: il suo valore resta nel patrimonio.
+
+### 8.10 Statistiche
+
+Quanto è entrato o uscito in un periodo, categoria per categoria.
+
+- In testa: `Picker` a segmenti **Mese | Anno**, il periodo con le frecce come in Home (§ 8.2) e **Uscite | Entrate** (default: Uscite). Niente periodi futuri; il titolo del periodo riporta a quello corrente. Passando da anno a mese si ritrova il mese di prima, nell'anno scelto.
+- Grafico a ciambella delle quote, con il colore di ogni categoria e il totale al centro.
+- Elenco delle categorie con almeno un movimento nel periodo, dalla più alta: icona, nome, numero di movimenti, importo e quota sul totale. Le categorie archiviate compaiono come le altre.
+- Acquisti e vendite di asset contano nei totali (§ 6.4) ma non hanno categoria: compaiono come "Acquisti di asset" tra le uscite e "Vendite di asset" tra le entrate. Così la somma delle righe è il totale del periodo, uguale a quello dei segmenti Mesi e Anni. I trasferimenti non contano.
+- Lettura reattiva come le altre (§ 6.3): una modifica si vede subito.
 
 ---
 
