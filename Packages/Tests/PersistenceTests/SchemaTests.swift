@@ -12,7 +12,7 @@ struct SchemaTests {
                 #expect(try db.tableExists(table), "Manca la tabella \(table)")
             }
             let indexes = try db.indexes(on: "operation").map(\.name)
-            for index in ["idx_operation_date", "idx_operation_category", "idx_operation_account"] {
+            for index in ["idx_operation_date", "idx_operation_category", "idx_operation_balance"] {
                 #expect(indexes.contains(index), "Manca l'indice \(index)")
             }
         }
@@ -91,7 +91,65 @@ struct SchemaTests {
                 #expect(indexes.contains(index), "Manca l'indice \(index)")
             }
         }
-        #expect(AppDatabase.migrator.migrations == ["v1", "v2"])
+        #expect(AppDatabase.migrator.migrations == ["v1"], "Lo schema consolidato prima del rilascio")
+    }
+
+    @Test func migrationCreatesAssetTables() throws {
+        let database = try AppDatabase.inMemory()
+        try database.writer.read { db in
+            #expect(try db.tableExists("asset"))
+            #expect(try db.tableExists("asset_trade"))
+            let indexes = try db.indexes(on: "asset").map(\.name) + db.indexes(on: "asset_trade").map(\.name)
+            for index in ["idx_asset_instrument", "idx_asset_trade_asset", "idx_asset_trade_date"] {
+                #expect(indexes.contains(index), "Manca l'indice \(index)")
+            }
+        }
+    }
+
+    @Test func databaseEnforcesAssetChecks() async throws {
+        let fixture = try await Fixture()
+        let asset = try await fixture.database.assets.createAsset(
+            AssetDraft(name: "Oro", symbol: "XAU", kind: .commodity), in: fixture.account.id, firstTrade: nil
+        )
+        let insertTrade = """
+            INSERT INTO asset_trade (id, asset_id, kind, quantity, amount, date, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, '2026-12-01', '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z')
+            """
+        for (kind, quantity, amount) in [("buy", 0, 100), ("buy", 1, 0), ("gift", 1, 100)] as [(String, Int, Int)] {
+            #expect(throws: DatabaseError.self) {
+                try fixture.execute(insertTrade, arguments: [UUID().uuidString, asset.id.databaseValue, kind, quantity, amount])
+            }
+        }
+        #expect(throws: DatabaseError.self) {
+            try fixture.execute("UPDATE instrument SET kind = 'house' WHERE id = ?", arguments: [asset.instrumentID.databaseValue])
+        }
+        #expect(throws: DatabaseError.self) {
+            try fixture.execute(
+                "INSERT INTO instrument_price (instrument_id, date, price, source, updated_at) VALUES (?, '2026-12-01', -1, 'manual', 'x')",
+                arguments: [asset.instrumentID.databaseValue]
+            )
+        }
+        #expect(throws: DatabaseError.self, "Una posizione per strumento in ogni conto") {
+            try fixture.execute(
+                "INSERT INTO asset (id, account_id, instrument_id, created_at, updated_at) VALUES (?, ?, ?, 'x', 'x')",
+                arguments: [UUID().uuidString, fixture.account.id.databaseValue, asset.instrumentID.databaseValue]
+            )
+        }
+        // Il vincolo sulla coppia nome + simbolo sta nel database, non solo nel repository (decisione 8).
+        let insertInstrument = """
+            INSERT INTO instrument (id, name, symbol, kind, currency, created_at, updated_at)
+            VALUES (?, ?, ?, 'commodity', 'EUR', 'x', 'x')
+            """
+        #expect(throws: DatabaseError.self, "Stessi nome e simbolo, in maiuscolo") {
+            try fixture.execute(insertInstrument, arguments: [UUID().uuidString, "ORO", "xau"])
+        }
+        try fixture.execute(insertInstrument, arguments: [UUID().uuidString, "Oro fisico", "XAU"])
+        #expect(throws: DatabaseError.self, "La stessa coppia di nuovo") {
+            try fixture.execute(insertInstrument, arguments: [UUID().uuidString, "oro FISICO", "Xau"])
+        }
+        #expect(throws: DatabaseError.self, "RESTRICT: un conto con asset non si cancella") {
+            try fixture.execute("DELETE FROM account WHERE id = ?", arguments: [fixture.account.id.databaseValue])
+        }
     }
 
     @Test func databaseEnforcesTransferChecks() async throws {
@@ -127,31 +185,40 @@ struct SchemaTests {
         }
     }
 
-    /// Un database creato dalla versione precedente si aggiorna all'apertura senza perdere dati.
-    @Test func migratesVersion1DatabaseKeepingData() async throws {
-        let folder = FileManager.default.temporaryDirectory
-            .appending(path: "SchemaTests-\(UUID().uuidString)", directoryHint: .isDirectory)
-        defer { try? FileManager.default.removeItem(at: folder) }
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let url = folder.appending(path: AppDatabase.fileName)
-
-        let queue = try DatabaseQueue(path: url.path)
-        try AppDatabase.migrator.migrate(queue, upTo: "v1")
-        try queue.inDatabase { db in
-            try Version1Data.insert(operations: 2, in: db)
+    /// Vincoli dello schema consolidato (PIANO-CONSOLIDAMENTO-DB, decisioni 3 e 8).
+    @Test func databaseEnforcesNamesAndDates() async throws {
+        let fixture = try await Fixture()
+        #expect(throws: DatabaseError.self, "Due conti con lo stesso nome, in maiuscolo") {
+            try fixture.execute(
+                "INSERT INTO account (id, name, currency, created_at, updated_at) VALUES (?, ?, 'EUR', 'x', 'x')",
+                arguments: [UUID().uuidString, fixture.account.name.uppercased()]
+            )
         }
-        try queue.close()
-
-        let database = try AppDatabase.open(at: url)
-        let applied = try await database.writer.read { db in
-            try String.fetchAll(db, sql: "SELECT identifier FROM grdb_migrations ORDER BY identifier")
+        let insertCategory = """
+            INSERT INTO category (id, name, kind, symbol, color, created_at, updated_at)
+            VALUES (?, ?, ?, 'tag', 'blue', 'x', 'x')
+            """
+        #expect(throws: DatabaseError.self, "Stesso nome nello stesso tipo") {
+            try fixture.execute(insertCategory, arguments: [UUID().uuidString, fixture.expenseCategory.name.lowercased(), "expense"])
         }
-        #expect(applied == ["v1", "v2"])
-        #expect(try await database.operations.allItems().count == 2)
-        #expect(try await database.movements.allMovements().count == 2)
+        // Lo stesso nome in un altro tipo è un'altra categoria.
+        try fixture.execute(insertCategory, arguments: [UUID().uuidString, fixture.expenseCategory.name, "income"])
 
-        let balances = try #require(try await database.movements.observeBalances().firstValue())
-        #expect(balances.map(\.balance) == [-200])
+        #expect(throws: DatabaseError.self, "Una data fuori formato") {
+            try fixture.execute(
+                """
+                INSERT INTO operation (id, kind, amount, currency, date, account_id, category_id, created_at, updated_at)
+                VALUES (?, 'expense', 100, 'EUR', '5/12/2026', ?, ?, 'x', 'x')
+                """,
+                arguments: [UUID().uuidString, fixture.account.id.databaseValue, fixture.expenseCategory.id.databaseValue]
+            )
+        }
+        #expect(throws: DatabaseError.self, "Il simbolo è obbligatorio") {
+            try fixture.execute(
+                "INSERT INTO instrument (id, name, kind, currency, created_at, updated_at) VALUES (?, 'Oro', 'commodity', 'EUR', 'x', 'x')",
+                arguments: [UUID().uuidString]
+            )
+        }
     }
 
     @Test func idsAreStoredAsText() async throws {
@@ -168,5 +235,42 @@ struct SchemaTests {
         #expect(id == operation.id.rawValue.uuidString)
         #expect(date == "2026-10-30")
         #expect(createdAt.hasSuffix("Z"), "Timestamp in UTC")
+    }
+}
+
+/// Copia di sicurezza prima delle migrazioni (PIANO-CONSOLIDAMENTO-DB § 2.3). Oggi c'è una sola migrazione:
+/// il test ne aggiunge una finta, per avere un database con una migrazione da applicare.
+struct MigrationBackupTests {
+    static let key = "x'" + String(repeating: "5a", count: 32) + "'"
+
+    @Test func pendingMigrationsAreBackedUpWithTheSameKey() async throws {
+        let folder = FileManager.default.temporaryDirectory
+            .appending(path: "MigrationBackupTests-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let url = folder.appending(path: AppDatabase.fileName)
+
+        let database = try AppDatabase.open(at: url, encryptionKey: Self.key)
+        try await database.seedIfNeeded(currency: "EUR")
+        try database.close()
+
+        var migrator = AppDatabase.migrator
+        migrator.registerMigration("prova") { db in
+            try db.execute(sql: "CREATE TABLE prova (id INTEGER PRIMARY KEY)")
+        }
+        let backup = folder.appending(path: "prima-migrazione.homefinances")
+        #expect(try AppDatabase.backupBeforeMigrations(at: url, encryptionKey: Self.key, to: backup, migrator: migrator))
+        #expect(AppDatabase.fileFormat(at: backup) == .encrypted, "Cifrata come il database")
+
+        let copy = try AppDatabase.open(at: backup, encryptionKey: Self.key)
+        #expect(try copy.isSeeded(), "Con i dati")
+        try copy.close()
+
+        // Già aggiornato, o ancora da creare: nessuna copia.
+        let unneeded = folder.appending(path: "inutile.homefinances")
+        #expect(!(try AppDatabase.backupBeforeMigrations(at: url, encryptionKey: Self.key, to: unneeded)))
+        #expect(!FileManager.default.fileExists(atPath: unneeded.path))
+        let missing = folder.appending(path: "mancante.sqlite")
+        #expect(!(try AppDatabase.backupBeforeMigrations(at: missing, encryptionKey: Self.key, to: unneeded)))
     }
 }

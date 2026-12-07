@@ -8,21 +8,13 @@ import Observation
 @Observable
 public final class DatabaseStore: DataTransferring {
     public enum State {
+        /// Non ancora aperto, o chiuso al blocco: la chiave c'è solo ad app sbloccata (§ 5.7).
+        case closed
         case ready(AppDatabase)
         case failed(any Error)
-
-        /// Database con dati ma senza PIN significa ripristino da backup (§ 5.5). Se il database non si può
-        /// leggere si assume che i dati ci siano: è il caso più prudente, chiede il codice del dispositivo
-        /// e non permette di reimpostare il PIN.
-        public var hasExistingData: Bool {
-            switch self {
-            case .ready(let database): (try? database.isSeeded()) ?? true
-            case .failed: true
-            }
-        }
     }
 
-    public private(set) var state: State
+    public private(set) var state: State = .closed
     /// Cambia a ogni sostituzione del database: l'interfaccia si ricostruisce da zero.
     public private(set) var generation = 0
     public private(set) var hasBackup = false
@@ -35,8 +27,10 @@ public final class DatabaseStore: DataTransferring {
     private let deviceName: String
     private let temporaryDirectory: URL
     private let now: () -> Date
-    private let opener: (URL) throws -> AppDatabase
+    private let opener: (URL, String?) throws -> AppDatabase
     private let passwordIterations: UInt32
+    /// Chiave con cui il database è aperto, o si è provato ad aprirlo; si cancella alla chiusura.
+    private var encryptionKey: String?
 
     /// `opener` e `passwordIterations` si possono sostituire nei test: per simulare un errore
     /// durante la sostituzione, e per non calcolare ogni volta una chiave lenta.
@@ -46,18 +40,17 @@ public final class DatabaseStore: DataTransferring {
         temporaryDirectory: URL = FileManager.default.temporaryDirectory.appending(path: "HomeFinancesTransfer"),
         now: @escaping () -> Date = { Date() },
         passwordIterations: UInt32 = EncryptedDatabaseFile.defaultIterations,
-        opener: ((URL) throws -> AppDatabase)? = nil
+        opener: ((URL, String?) throws -> AppDatabase)? = nil
     ) {
         self.url = url
         self.deviceName = deviceName
         self.temporaryDirectory = temporaryDirectory
         self.now = now
         self.passwordIterations = passwordIterations
-        let opener = opener ?? { try AppDatabase.open(at: $0, deviceName: deviceName) }
-        self.opener = opener
-        state = Self.open(url: url, opener: opener)
+        self.opener = opener ?? { try AppDatabase.open(at: $0, deviceName: deviceName, encryptionKey: $1) }
         // I file di dati non cifrati non devono sopravvivere a una chiusura inattesa dell'app.
         try? FileManager.default.removeItem(at: temporaryDirectory)
+        removeLeftoverStagedFiles()
         hasBackup = !existingBackups().isEmpty
         if let excluded = try? databaseDirectory?.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup {
             isIncludedInSystemBackup = !excluded
@@ -83,21 +76,120 @@ public final class DatabaseStore: DataTransferring {
         self.init(url: try? AppDatabase.defaultURL(bundleIdentifier: bundleIdentifier), deviceName: deviceName)
     }
 
+    // MARK: Apertura e chiusura
+
+    /// Apre il database dopo lo sblocco (§ 5.7). Un database nuovo nasce cifrato con `encryptionKey`.
+    /// Senza chiave il database è in chiaro: succede solo nei test.
+    public func open(encryptionKey: String?) async {
+        if case .ready = state { return }
+        self.encryptionKey = encryptionKey
+        state = openState()
+    }
+
+    /// Al blocco (§ 5.7): chiude le connessioni e dimentica la chiave. Riaprire richiede di nuovo lo sblocco.
+    public func close() {
+        if case .ready(let database) = state {
+            try? database.close()
+        }
+        state = .closed
+        encryptionKey = nil
+    }
+
     /// Riprova se l'apertura era fallita: subito dopo un riavvio iOS può avviare l'app
-    /// quando il file non è ancora accessibile.
-    public func retryIfNeeded() {
-        if case .failed = state {
-            state = Self.open(url: url, opener: opener)
+    /// quando il file non è ancora accessibile. Usa la chiave dell'ultimo tentativo.
+    public func retryIfNeeded() async {
+        guard case .failed = state else { return }
+        state = openState()
+    }
+
+    /// Ci sono dati da proteggere? Serve ad app bloccata, senza la chiave (§ 5.7): decide se il PIN
+    /// dimenticato si può reimpostare e se si tratta di un ripristino (§ 5.2, § 5.5).
+    ///
+    /// - nessun file: no;
+    /// - file in chiaro: lo si legge, e se non si riesce si assume di sì;
+    /// - file cifrato: sì se i dati iniziali sono stati inseriti, cosa che lascia un segno accanto al file.
+    ///   Senza il segno è un database creato all'onboarding e mai usato.
+    public var hasExistingData: Bool {
+        guard let url else { return true }
+        switch AppDatabase.fileFormat(at: url) {
+        case .missing: return false
+        case .plaintext: return AppDatabase.plaintextFileIsSeeded(at: url)
+        case .encrypted: return FileManager.default.fileExists(atPath: seededMarkerURL(for: url).path)
         }
     }
 
-    private static func open(url: URL?, opener: (URL) throws -> AppDatabase) -> State {
+    /// Da chiamare dopo l'inserimento dei dati iniziali: lascia il segno letto da `hasExistingData`.
+    public func markSeeded() {
+        guard let url else { return }
+        FileManager.default.createFile(atPath: seededMarkerURL(for: url).path, contents: Data())
+    }
+
+    private func seededMarkerURL(for url: URL) -> URL {
+        URL(filePath: url.path + ".seeded")
+    }
+
+    private func openState() -> State {
         guard let url else { return .failed(DataTransferError.databaseUnavailable) }
+        let key: String?
+        let format = AppDatabase.fileFormat(at: url)
+        switch format {
+        case .plaintext:
+            // Il database dell'app è sempre cifrato quando c'è la chiave: un file in chiaro qui non è suo.
+            // Si tratta come dati illeggibili, che si possono solo cancellare (§ 5.7). Senza chiave, nei test,
+            // si apre in chiaro.
+            guard encryptionKey == nil else { return .failed(PersistenceError.keyMismatch) }
+            key = nil
+        case .encrypted:
+            guard let encryptionKey else { return .failed(PersistenceError.keyRequired) }
+            key = encryptionKey
+        case .missing:
+            key = encryptionKey
+        }
         do {
-            return .ready(try opener(url))
+            // Mai una migrazione senza copia: se la copia non riesce, il database non si apre e si riprova.
+            try backUpBeforeMigrations(of: url, key: key)
+        } catch let error as DatabaseError where format == .encrypted && error.resultCode == .SQLITE_NOTADB {
+            // Chiave sbagliata: lo dice l'apertura qui sotto.
         } catch {
             return .failed(error)
         }
+        do {
+            let database = try opener(url, key)
+            // Dopo una migrazione, o per un database cifrato di cui si era perso il segno.
+            if key != nil, (try? database.isSeeded()) == true {
+                markSeeded()
+            }
+            return .ready(database)
+        } catch let error as DatabaseError where format == .encrypted && error.resultCode == .SQLITE_NOTADB {
+            // SQLCipher non riconosce le pagine: la chiave non è quella giusta.
+            return .failed(PersistenceError.keyMismatch)
+        } catch {
+            return .failed(error)
+        }
+    }
+
+    // MARK: Cancellazione
+
+    /// Cancella il database, le copie di sicurezza e i file accanto (§ 5.7): per il PIN dimenticato e per
+    /// i dati cifrati con una chiave che questo dispositivo non ha. Lo store resta chiuso: una nuova
+    /// apertura crea un database vuoto. Non si annulla.
+    public func eraseAllData() throws {
+        guard let url else { throw DataTransferError.databaseUnavailable }
+        if case .ready(let database) = state {
+            try database.close()
+        }
+        state = .closed
+        let fileManager = FileManager.default
+        // Il database per primo: senza, anche il segno dei dati iniziali non conta più.
+        let files = ["", "-wal", "-shm", "-journal"].map { URL(filePath: url.path + $0) }
+            + [seededMarkerURL(for: url)]
+            + [backupsDirectory, migrationBackupsDirectory].compactMap(\.self)
+        for file in files where fileManager.fileExists(atPath: file.path) {
+            try fileManager.removeItem(at: file)
+        }
+        removeLeftoverStagedFiles()
+        hasBackup = false
+        generation += 1
     }
 
     private func currentDatabase() throws -> AppDatabase {
@@ -110,6 +202,8 @@ public final class DatabaseStore: DataTransferring {
     public func exportDatabase(password: String? = nil) async throws -> URL {
         let database = try currentDatabase()
         let destination = try newTemporaryFolder().appending(path: exportFileName(extension: "homefinances", device: deviceName))
+        // In chiaro anche dal database cifrato (§ 10.2): il file deve aprirsi su un altro dispositivo, con
+        // un'altra chiave. A proteggerlo, se l'utente la sceglie, è la password.
         try await database.exportCopy(to: destination)
         if let password {
             do {
@@ -208,10 +302,13 @@ public final class DatabaseStore: DataTransferring {
 
         // Si ricontrolla: il file temporaneo potrebbe essere cambiato dopo l'anteprima.
         _ = try await Self.validate(fileAt: preview.fileURL)
+        // Cifrato prima di toccare il database in uso: se non riesce, non è cambiato nulla.
+        let staged = try await stage(preview.fileURL)
+        defer { try? FileManager.default.removeItem(at: staged) }
         let backup = try await makeBackup(of: database)
 
         do {
-            return try await replaceDatabase(closing: database, with: preview.fileURL)
+            return try await replaceDatabase(closing: database, with: staged)
         } catch {
             restoreAfterFailure(from: backup)
             throw error
@@ -221,7 +318,9 @@ public final class DatabaseStore: DataTransferring {
     public func undoLastImport() async throws -> Int {
         let database = try currentDatabase()
         guard let backup = existingBackups().last else { throw DataTransferError.noBackup }
-        let count = try await replaceDatabase(closing: database, with: backup)
+        let staged = try await stage(backup)
+        defer { try? FileManager.default.removeItem(at: staged) }
+        let count = try await replaceDatabase(closing: database, with: staged)
         // Usata: il prossimo annullamento risalirà alla copia precedente.
         try? FileManager.default.removeItem(at: backup)
         hasBackup = !existingBackups().isEmpty
@@ -234,38 +333,84 @@ public final class DatabaseStore: DataTransferring {
         try DatabaseInspector.validate(fileAt: url)
     }
 
-    private func replaceDatabase(closing database: AppDatabase, with file: URL) async throws -> Int {
+    /// `staged` viene da `stage(_:)`: è già nella cartella del database, nel formato giusto.
+    private func replaceDatabase(closing database: AppDatabase, with staged: URL) async throws -> Int {
         guard let url else { throw DataTransferError.databaseUnavailable }
         try database.close()
-        try swapDatabaseFile(at: url, with: file)
-        let reopened = try opener(url)
+        try swapDatabaseFile(at: url, with: staged)
+        let reopened = try opener(url, openingKey(for: url))
         state = .ready(reopened)
+        if (try? reopened.isSeeded()) == true {
+            markSeeded()
+        }
         generation += 1
         return try await reopened.summary().movementCount
     }
 
-    /// La copia si fa nella stessa cartella del database: solo così la sostituzione è atomica.
-    private func swapDatabaseFile(at url: URL, with file: URL) throws {
+    /// La chiave per il file messo al posto del database: nessuna se è in chiaro.
+    private func openingKey(for url: URL) -> String? {
+        AppDatabase.fileFormat(at: url) == .plaintext ? nil : encryptionKey
+    }
+
+    /// Copia di `file` pronta a prendere il posto del database, nella sua stessa cartella: solo così
+    /// la sostituzione è atomica. Con la chiave, un file in chiaro (un import) diventa cifrato e viene
+    /// controllato prima di usarlo (§ 5.7): sul disco dell'app i dati restano solo cifrati.
+    private func stage(_ file: URL) async throws -> URL {
+        let staged = try stagingURL()
+        if let encryptionKey, AppDatabase.fileFormat(at: file) == .plaintext {
+            try await Self.encryptedCopy(of: file, to: staged, key: encryptionKey)
+        } else {
+            try FileManager.default.copyItem(at: file, to: staged)
+        }
+        return staged
+    }
+
+    /// Copie preparate da un import o da un annullamento interrotti a metà: non servono più.
+    private func removeLeftoverStagedFiles() {
+        guard let databaseDirectory,
+              let files = try? FileManager.default.contentsOfDirectory(at: databaseDirectory, includingPropertiesForKeys: nil)
+        else { return }
+        for file in files where file.lastPathComponent.hasPrefix(Self.stagingPrefix) {
+            try? FileManager.default.removeItem(at: file)
+        }
+    }
+
+    private static let stagingPrefix = "incoming-"
+
+    private func stagingURL() throws -> URL {
+        guard let databaseDirectory else { throw DataTransferError.databaseUnavailable }
+        return databaseDirectory.appending(path: "\(Self.stagingPrefix)\(UUID().uuidString).sqlite")
+    }
+
+    /// Lontano dal main actor: su un file grande copia e controllo richiedono tempo.
+    @concurrent
+    private nonisolated static func encryptedCopy(of file: URL, to destination: URL, key: String) async throws {
+        try DatabaseEncryption.encryptedCopy(of: file, to: destination, key: key)
+    }
+
+    /// Mette `staged` al posto del database, chiuso. Se non riesce, `staged` si cancella.
+    private func swapDatabaseFile(at url: URL, with staged: URL) throws {
         let fileManager = FileManager.default
-        let incoming = url.deletingLastPathComponent().appending(path: "incoming-\(UUID().uuidString).sqlite")
-        try fileManager.copyItem(at: file, to: incoming)
         do {
             for suffix in ["-wal", "-shm"] {
                 try? fileManager.removeItem(at: URL(filePath: url.path + suffix))
             }
-            _ = try fileManager.replaceItemAt(url, withItemAt: incoming)
+            _ = try fileManager.replaceItemAt(url, withItemAt: staged)
         } catch {
-            try? fileManager.removeItem(at: incoming)
+            try? fileManager.removeItem(at: staged)
             throw error
         }
     }
 
     /// Qualcosa è andato storto dopo la chiusura del database: si torna alla copia di sicurezza (§ 10.4).
+    /// La copia è già nel formato del database, cifrata se lo era: basta copiarla.
     private func restoreAfterFailure(from backup: URL) {
         guard let url else { return }
         do {
-            try swapDatabaseFile(at: url, with: backup)
-            state = .ready(try opener(url))
+            let staged = try stagingURL()
+            try FileManager.default.copyItem(at: backup, to: staged)
+            try swapDatabaseFile(at: url, with: staged)
+            state = .ready(try opener(url, openingKey(for: url)))
         } catch {
             state = .failed(error)
         }
@@ -273,6 +418,35 @@ public final class DatabaseStore: DataTransferring {
     }
 
     // MARK: Copie di sicurezza
+
+    /// Copie fatte prima delle migrazioni di schema, a parte da quelle dell'import: "Annulla ultimo import"
+    /// non deve riportare a una versione precedente dello schema.
+    private var migrationBackupsDirectory: URL? {
+        url?.deletingLastPathComponent().appending(path: "MigrationBackups", directoryHint: .isDirectory)
+    }
+
+    private static let maxMigrationBackups = 2
+
+    private func backUpBeforeMigrations(of url: URL, key: String?) throws {
+        guard let directory = migrationBackupsDirectory else { return }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let backup = directory.appending(path: "prima-migrazione-\(timestamp(spaced: false))-\(UUID().uuidString.prefix(4)).homefinances")
+        do {
+            guard try AppDatabase.backupBeforeMigrations(at: url, encryptionKey: key, to: backup) else {
+                try? FileManager.default.removeItem(at: backup)
+                return
+            }
+        } catch {
+            try? FileManager.default.removeItem(at: backup)
+            throw error
+        }
+        let backups = ((try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? [])
+            .filter { $0.pathExtension == "homefinances" }
+            .sorted { $0.lastPathComponent < $1.lastPathComponent }
+        for old in backups.dropLast(Self.maxMigrationBackups) {
+            try? FileManager.default.removeItem(at: old)
+        }
+    }
 
     private var backupsDirectory: URL? {
         url?.deletingLastPathComponent().appending(path: "Backups", directoryHint: .isDirectory)
@@ -293,7 +467,8 @@ public final class DatabaseStore: DataTransferring {
         try FileManager.default.createDirectory(at: backupsDirectory, withIntermediateDirectories: true)
         let name = "prima-import-\(timestamp(spaced: false))-\(UUID().uuidString.prefix(4)).homefinances"
         let backup = backupsDirectory.appending(path: name)
-        try await database.exportCopy(to: backup)
+        // Cifrata come il database (§ 5.7); senza chiave, solo nei test, in chiaro.
+        try await database.exportCopy(to: backup, encryptionKey: encryptionKey)
         for old in existingBackups().dropLast(Self.maxBackups) {
             try? FileManager.default.removeItem(at: old)
         }
@@ -308,23 +483,30 @@ public final class DatabaseStore: DataTransferring {
 }
 
 extension AppDatabase {
-    /// Copia consistente, sicura anche con l'app in uso, compatta e senza WAL separato (§ 10.3).
+    /// Copia consistente in un file nuovo, sicura anche con l'app in uso, compatta e senza WAL separato (§ 10.3).
+    ///
+    /// Con `encryptionKey` la copia è cifrata con quella chiave, senza è in chiaro, qualunque sia il database
+    /// di partenza (§ 5.7): `sqlcipher_export` riscrive tutto con la cifratura della destinazione. L'API di
+    /// backup di SQLite, usata prima della cifratura, non copia tra file con cifrature diverse.
     @concurrent
-    func exportCopy(to destination: URL) async throws {
-        let queue = try DatabaseQueue(path: destination.path)
+    func exportCopy(to destination: URL, encryptionKey: String? = nil) async throws {
         do {
-            try writer.backup(to: queue)
-            try await queue.writeWithoutTransaction { db in
-                // La copia eredita il WAL dall'originale: tutti i dati devono finire nel file principale.
-                guard try String.fetchOne(db, sql: "PRAGMA journal_mode = DELETE") == "delete" else {
+            // Sulla connessione di scrittura: nessuna scrittura può inserirsi a metà copia.
+            try await writer.writeWithoutTransaction { db in
+                // Con la chiave vuota il file collegato è in chiaro.
+                try db.execute(
+                    sql: "ATTACH DATABASE ? AS destination KEY ?",
+                    arguments: [destination.path, encryptionKey ?? ""]
+                )
+                defer { try? db.execute(sql: "DETACH DATABASE destination") }
+                // Un file a sé, senza il WAL dell'originale: tutti i dati nel file principale.
+                guard try String.fetchOne(db, sql: "PRAGMA destination.journal_mode = DELETE") == "delete" else {
                     throw DataTransferError.databaseUnavailable
                 }
-                try db.execute(sql: "VACUUM")
+                try db.execute(sql: "SELECT sqlcipher_export('destination')")
             }
-            try queue.close()
             Self.removeSidecarFiles(of: destination)
         } catch {
-            try? queue.close()
             Self.removeSidecarFiles(of: destination)
             try? FileManager.default.removeItem(at: destination)
             throw error
@@ -338,8 +520,47 @@ extension AppDatabase {
         }
     }
 
+    /// `PRAGMA optimize` prima di chiudere, come raccomanda SQLite: aggiorna le statistiche che servono a
+    /// scegliere gli indici, ed è rapido (ANALISI-DB P4). Se non riesce, si chiude lo stesso.
     func close() throws {
+        try? writer.writeWithoutTransaction { db in
+            try db.execute(sql: "PRAGMA optimize")
+        }
         try writer.close()
+    }
+
+    /// Copia di sicurezza prima delle migrazioni (ANALISI-DB C2): se il file in `url` ha migrazioni da
+    /// applicare, ne scrive in `destination` una copia cifrata con la stessa chiave, con `sqlcipher_export`.
+    /// Un database nuovo, o già aggiornato, non si copia. Restituisce `true` se la copia è stata fatta.
+    static func backupBeforeMigrations(
+        at url: URL,
+        encryptionKey: String?,
+        to destination: URL,
+        migrator: DatabaseMigrator = AppDatabase.migrator
+    ) throws -> Bool {
+        guard FileManager.default.fileExists(atPath: url.path) else { return false }
+        var configuration = Configuration()
+        if let encryptionKey {
+            configuration.prepareDatabase { db in
+                try db.usePassphrase(encryptionKey)
+            }
+        }
+        let queue = try DatabaseQueue(path: url.path, configuration: configuration)
+        defer { try? queue.close() }
+        return try queue.writeWithoutTransaction { db in
+            let applied = try migrator.appliedMigrations(db)
+            guard !applied.isEmpty, applied.count < migrator.migrations.count else { return false }
+            try db.execute(
+                sql: "ATTACH DATABASE ? AS destination KEY ?",
+                arguments: [destination.path, encryptionKey ?? ""]
+            )
+            defer { try? db.execute(sql: "DETACH DATABASE destination") }
+            guard try String.fetchOne(db, sql: "PRAGMA destination.journal_mode = DELETE") == "delete" else {
+                throw DataTransferError.databaseUnavailable
+            }
+            try db.execute(sql: "SELECT sqlcipher_export('destination')")
+            return true
+        }
     }
 
     /// File di appoggio di SQLite accanto a una copia già chiusa: non contengono più nulla di utile.

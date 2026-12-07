@@ -7,7 +7,10 @@ import SwiftUI
 public struct HomeView: View {
     private let operations: any OperationRepository
     private let transfers: any TransferRepository
+    private let assets: any AssetRepository
     @State private var model: HomeModel
+    @State private var pendingDeletion: MovementID?
+    @State private var deleteError: String?
     @Environment(AppRouter.self) private var router
     @Environment(\.scenePhase) private var scenePhase
 
@@ -15,10 +18,12 @@ public struct HomeView: View {
         operations: any OperationRepository,
         transfers: any TransferRepository,
         movements: any MovementRepository,
-        accounts: any AccountRepository
+        accounts: any AccountRepository,
+        assets: any AssetRepository
     ) {
         self.operations = operations
         self.transfers = transfers
+        self.assets = assets
         _model = State(initialValue: HomeModel(operations: operations, movements: movements, accounts: accounts))
     }
 
@@ -36,24 +41,48 @@ public struct HomeView: View {
             }
             recentSection
         }
+        .appListStyle()
         #if os(iOS)
         .listSectionSpacing(.compact)
         #endif
         .navigationTitle("Home")
+        #if os(iOS)
+        // Come lo Storico: titolo grande ma fisso nella barra, uguale in tutte le sezioni (§ 9).
+        .toolbarTitleDisplayMode(.inlineLarge)
+        #endif
         .navigationDestination(for: HomeRoute.self) { route in
             switch route {
             case .operation(let id):
                 OperationDetailView(id: id, operations: operations)
             case .transfer(let id):
                 TransferDetailView(id: id, transfers: transfers)
+            case .assetTrade(let id):
+                AssetTradeDetailView(id: id, assets: assets)
+            case .assetTransfer(let id):
+                AssetTransferDetailView(id: id, assets: assets)
             }
         }
+        .movementDeletionAlert($deleteError)
         .task(id: model.month) { await model.observeTotals() }
         .task { await model.observeRecent() }
         .task { await model.observeCurrency() }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
                 model.refreshToday()
+            }
+        }
+    }
+
+    /// Come nello Storico (PIANO-GRAFICA § 2.5). Un dettaglio aperto su questo movimento non avrebbe più nulla da mostrare.
+    private func delete(_ id: MovementID) {
+        let route = HomeRoute(id)
+        router.homePath.removeAll { $0 == route }
+        let deleter = MovementDeleter(operations: operations, transfers: transfers, assets: assets)
+        Task {
+            do {
+                try await deleter.delete(id)
+            } catch {
+                deleteError = MovementDeleter.failureMessage(for: error, of: id)
             }
         }
     }
@@ -92,38 +121,13 @@ public struct HomeView: View {
     }
 
     private var quickAdd: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 12) {
-                quickAddButton("Entrata", kind: .income)
-                quickAddButton("Uscita", kind: .expense)
+        ActionButtonRow {
+            ActionButton("Entrata", systemImage: "plus", iconColor: OperationKind.income.color) {
+                router.newOperation(kind: .income)
             }
-            VStack(spacing: 8) {
-                quickAddButton("Entrata", kind: .income)
-                quickAddButton("Uscita", kind: .expense)
+            ActionButton("Uscita", systemImage: "plus", iconColor: OperationKind.expense.color) {
+                router.newOperation(kind: .expense)
             }
-        }
-        .buttonStyle(.glass)
-        #if os(iOS)
-        // Sfondo trasparente: i tasti si allineano ai bordi delle sezioni, senza margini propri.
-        .listRowInsets(EdgeInsets(top: 2, leading: 0, bottom: 2, trailing: 0))
-        #endif
-        .listRowBackground(Color.clear)
-        .listRowSeparator(.hidden)
-    }
-
-    private func quickAddButton(_ title: LocalizedStringKey, kind: OperationKind) -> some View {
-        Button {
-            router.newOperation(kind: kind)
-        } label: {
-            Label {
-                Text(title)
-                    .foregroundStyle(Color.primary)
-            } icon: {
-                Image(systemName: "plus")
-                    .foregroundStyle(kind.color)
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 6)
         }
     }
 
@@ -133,22 +137,23 @@ public struct HomeView: View {
             if model.recent.isEmpty {
                 Section {
                     ContentUnavailableView {
-                        Label("Nessuna operazione", systemImage: "tray")
+                        Label("Nessun movimento", systemImage: "tray")
                     } actions: {
-                        Button("Aggiungi la prima") { router.newOperation() }
+                        Button("Nuova operazione") { router.newOperation() }
                     }
                 }
             } else {
-                Section("Ultime operazioni") {
+                Section("Ultimi movimenti") {
                     ForEach(model.recent) { item in
                         NavigationLink(value: HomeRoute(item.id)) {
                             MovementRow(item: item, today: model.today)
                         }
+                        .movementActions(item.id, pendingDeletion: $pendingDeletion) { delete(item.id) }
                     }
                     Button {
                         router.showAllOperations()
                     } label: {
-                        Text("Vedi tutte")
+                        Text("Vedi tutti")
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 4)
                             .contentShape(Rectangle())

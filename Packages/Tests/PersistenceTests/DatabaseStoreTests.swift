@@ -22,7 +22,8 @@ final class DatabaseStoreTests {
     func makeStore(
         _ name: String,
         operations: Int = 0,
-        opener: ((URL) throws -> AppDatabase)? = nil
+        encryptionKey: String? = nil,
+        opener: ((URL, String?) throws -> AppDatabase)? = nil
     ) async throws -> DatabaseStore {
         let store = DatabaseStore(
             url: databaseURL(name),
@@ -31,6 +32,8 @@ final class DatabaseStoreTests {
             passwordIterations: 1000,
             opener: opener
         )
+        // In chiaro di default: i casi del database cifrato sono nella loro sezione.
+        await store.open(encryptionKey: encryptionKey)
         let database = try currentDatabase(of: store)
         try await database.seedIfNeeded(currency: "EUR")
         for index in 0..<operations {
@@ -77,9 +80,13 @@ final class DatabaseStoreTests {
         return url
     }
 
-    /// Esporta un database valido e permette di manometterlo.
-    func tamperedExport(_ change: (Database) throws -> Void) async throws -> URL {
+    /// Esporta un database valido e permette di manometterlo. `prepare` aggiunge dati prima dell'export.
+    func tamperedExport(
+        _ change: (Database) throws -> Void,
+        prepare: (DatabaseStore) async throws -> Void = { _ in }
+    ) async throws -> URL {
         let store = try await makeStore("source", operations: 1)
+        try await prepare(store)
         let exported = try await store.exportDatabase()
         try tamper(fileAt: exported, change)
         return exported
@@ -183,14 +190,14 @@ final class DatabaseStoreTests {
         }.count
     }
 
-    /// File come quelli esportati dalla versione con la sola migrazione `v1`.
-    func makeVersion1File(operations: Int) throws -> URL {
+    /// File con lo schema dell'app e dati scritti direttamente in SQL, come un file esportato.
+    func makeRawFile(operations: Int) throws -> URL {
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        let url = root.appending(path: "v1-\(UUID().uuidString).homefinances")
+        let url = root.appending(path: "raw-\(UUID().uuidString).homefinances")
         let queue = try DatabaseQueue(path: url.path)
         try AppDatabase.migrator.migrate(queue, upTo: "v1")
         try queue.inDatabase { db in
-            try Version1Data.insert(operations: operations, in: db)
+            try RawData.insert(operations: operations, in: db)
         }
         try queue.close()
         return url
@@ -212,25 +219,17 @@ final class DatabaseStoreTests {
         #expect(sourceBalances == targetBalances, "Stessi conti e stessi saldi")
     }
 
-    @Test func importsVersion1FileAndMigratesIt() async throws {
+    @Test func importsFileWrittenWithSQL() async throws {
         let target = try await makeStore("target", operations: 1)
-        let preview = try await target.prepareImport(from: try makeVersion1File(operations: 2))
+        let preview = try await target.prepareImport(from: try makeRawFile(operations: 2))
         #expect(preview.incoming.movementCount == 2)
 
         #expect(try await target.performImport(preview) == 2)
         #expect(try await count(in: target) == 2)
 
-        // Dopo l'import la `v2` è applicata: i trasferimenti si possono registrare.
+        // Dopo l'import il database si usa come gli altri: anche i trasferimenti.
         try await addTransfer(to: try currentDatabase(of: target))
         #expect(try await transferCount(in: target) == 1)
-    }
-
-    @Test func rejectsVersion1FileWithTransferTable() async throws {
-        let file = try makeVersion1File(operations: 1)
-        try tamper(fileAt: file) { db in
-            try db.execute(sql: "CREATE TABLE transfer (id TEXT PRIMARY KEY NOT NULL)")
-        }
-        try await expectRejected(file, .unexpectedContent)
     }
 
     @Test func rejectsMigrationsOutOfOrder() async throws {
@@ -238,6 +237,106 @@ final class DatabaseStoreTests {
             try db.execute(sql: "DELETE FROM grdb_migrations WHERE identifier = 'v1'")
         }
         try await expectRejected(file, .unexpectedContent)
+    }
+
+    // MARK: Asset (§ 10.4)
+
+    /// Asset con un carico, un acquisto, una vendita e un prezzo inserito a mano.
+    func addAssets(to store: DatabaseStore) async throws -> AssetID {
+        let database = try currentDatabase(of: store)
+        let broker = try await database.accounts.create(name: "Broker", currency: "EUR", initialBalance: 100_000)
+        // Giorni diversi: nello stesso giorno l'ordine dipenderebbe dall'istante di creazione.
+        let day = try #require(Day(string: "2026-02-01"))
+        let nextDay = try #require(Day(string: "2026-02-02"))
+        let lastDay = try #require(Day(string: "2026-02-03"))
+        let asset = try await database.assets.createAsset(
+            AssetDraft(name: "Vanguard FTSE All-World", symbol: "VWCE", kind: .etf),
+            in: broker.id,
+            firstTrade: AssetTradeDraft(kind: .opening, quantity: 5 * AssetUnits.perUnit, amount: 50_000, date: day)
+        )
+        try await database.assets.createTrade(
+            AssetTradeDraft(kind: .buy, quantity: 5 * AssetUnits.perUnit, amount: 60_000, date: nextDay), for: asset.id
+        )
+        try await database.assets.createTrade(
+            AssetTradeDraft(kind: .sell, quantity: 2 * AssetUnits.perUnit, amount: 26_000, date: lastDay), for: asset.id
+        )
+        try await database.assets.updatePrice(asset.id, price: 125 * AssetUnits.perUnit, date: lastDay)
+        return asset.id
+    }
+
+    @Test func importKeepsAssets() async throws {
+        let source = try await makeStore("source", operations: 1)
+        let assetID = try await addAssets(to: source)
+        let target = try await makeStore("target")
+
+        let preview = try await target.prepareImport(from: try await source.exportDatabase())
+        #expect(preview.incoming.movementCount == 3, "1 operazione, 1 acquisto, 1 vendita; il carico no")
+        _ = try await target.performImport(preview)
+
+        let sourceBalances = try await first(try currentDatabase(of: source).movements.observeBalances())
+        let targetBalances = try await first(try currentDatabase(of: target).movements.observeBalances())
+        #expect(sourceBalances == targetBalances, "Stessa liquidità e stesso valore degli asset")
+        let holding = try #require(try await first(try currentDatabase(of: target).assets.observeHolding(assetID)))
+        #expect(holding.position.quantity == 8 * AssetUnits.perUnit)
+        #expect(holding.asset.currentPrice == 125 * AssetUnits.perUnit)
+    }
+
+    @Test func importKeepsAssetTransfers() async throws {
+        let source = try await makeStore("source")
+        let assetID = try await addAssets(to: source)
+        let database = try currentDatabase(of: source)
+        let wallet = try await database.accounts.create(name: "Wallet", currency: "EUR", initialBalance: 0)
+        let transfer = try await database.assets.createTransfer(
+            AssetTransferDraft(quantity: 3 * AssetUnits.perUnit, date: try #require(Day(string: "2026-02-04"))),
+            from: assetID,
+            to: .newAsset(in: wallet.id)
+        )
+        let target = try await makeStore("target")
+
+        let preview = try await target.prepareImport(from: try await source.exportDatabase())
+        #expect(preview.incoming.movementCount == 3, "Acquisto, vendita e trasferimento")
+        _ = try await target.performImport(preview)
+
+        let imported = try #require(try await first(try currentDatabase(of: target).assets.observeHolding(transfer.toAssetID)))
+        #expect(imported.position.quantity == 3 * AssetUnits.perUnit)
+        #expect(imported.position.averageCost == 110, "Prezzo medio di carico conservato")
+    }
+
+    @Test func rejectsAssetTransferBeyondHoldings() async throws {
+        let file = try await tamperedExport { db in
+            try db.execute(sql: "UPDATE asset_transfer SET quantity = quantity * 100")
+        } prepare: { store in
+            let assetID = try await self.addAssets(to: store)
+            let database = try self.currentDatabase(of: store)
+            let wallet = try await database.accounts.create(name: "Wallet", currency: "EUR", initialBalance: 0)
+            try await database.assets.createTransfer(
+                AssetTransferDraft(quantity: AssetUnits.perUnit, date: try #require(Day(string: "2026-02-04"))),
+                from: assetID,
+                to: .newAsset(in: wallet.id)
+            )
+        }
+        try await expectRejected(file, .corruptedData)
+    }
+
+    @Test func rejectsSaleBeyondHoldings() async throws {
+        let file = try await tamperedExport { db in
+            try db.execute(sql: "UPDATE asset_trade SET quantity = quantity * 10 WHERE kind = 'sell'")
+        } prepare: { store in
+            _ = try await self.addAssets(to: store)
+        }
+        try await expectRejected(file, .corruptedData)
+    }
+
+    @Test func rejectsTradeOfMissingAsset() async throws {
+        let file = try await tamperedExport { db in
+            try db.execute(sql: "PRAGMA foreign_keys = OFF")
+            try db.execute(sql: "UPDATE asset_trade SET asset_id = ? WHERE kind = 'buy'", arguments: [UUID().uuidString])
+        } prepare: { store in
+            _ = try await self.addAssets(to: store)
+        }
+        await #expect(throws: DataTransferError.self) {
+            _ = try await self.makeStore("target").prepareImport(from: file)
+        }
     }
 
     @Test func rejectsTransferToSameAccount() async throws {
@@ -398,8 +497,9 @@ final class DatabaseStoreTests {
         let store = try await makeStore("source", operations: 1)
         let exported = try await store.exportDatabase()
         var data = try Data(contentsOf: exported)
-        // Si danneggia il contenuto, oltre l'intestazione di SQLite.
-        for index in 200..<min(data.count, 3000) {
+        // Si danneggia tutto il contenuto dopo l'intestazione di SQLite (100 byte). Un intervallo fisso
+        // dentro la prima pagina non basta: con lo schema della `v3` può cadere in spazio libero.
+        for index in 100..<data.count {
             data[index] = 0xFF
         }
         let file = try writeFile(data, name: "corrotto.homefinances")
@@ -437,7 +537,9 @@ final class DatabaseStoreTests {
     }
 
     @Test func rejectsUnreadableRows() async throws {
+        // Il CHECK sul formato della data c'è nello schema, ma un file manomesso può averlo aggirato.
         let file = try await tamperedExport { db in
+            try db.execute(sql: "PRAGMA ignore_check_constraints = ON")
             try db.execute(sql: "UPDATE operation SET date = 'domani'")
         }
         try await expectRejected(file, .corruptedData)
@@ -463,13 +565,13 @@ final class DatabaseStoreTests {
         let source = try await makeStore("source", operations: 3)
         let opens = OpenCounter()
         let url = databaseURL("target")
-        let target = try await makeStore("target", operations: 1) { fileURL in
+        let target = try await makeStore("target", operations: 1) { fileURL, key in
             opens.count += 1
             // La riapertura dopo la sostituzione fallisce; quella dopo il ripristino riesce.
             if opens.count == 2 {
                 throw DataTransferError.databaseUnavailable
             }
-            return try AppDatabase.open(at: fileURL, deviceName: "Test")
+            return try AppDatabase.open(at: fileURL, deviceName: "Test", encryptionKey: key)
         }
         let preview = try await target.prepareImport(from: try await source.exportDatabase())
 
@@ -570,6 +672,124 @@ final class DatabaseStoreTests {
         #expect(!restarted.isIncludedInSystemBackup)
     }
 
+    // MARK: Database cifrato (§ 5.7)
+
+    static let key = "x'" + String(repeating: "a5", count: 32) + "'"
+    static let otherKey = "x'" + String(repeating: "5a", count: 32) + "'"
+
+    /// Nella cartella del database, copie di sicurezza comprese, niente in chiaro e nessuna copia preparata rimasta.
+    func expectOnlyEncryptedFiles(of name: String, sourceLocation: SourceLocation = #_sourceLocation) throws {
+        let folder = databaseURL(name).deletingLastPathComponent()
+        let files = try #require(FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil))
+        for case let file as URL in files {
+            #expect(!file.lastPathComponent.hasPrefix("incoming-"), "\(file.lastPathComponent) rimasto", sourceLocation: sourceLocation)
+            guard ["sqlite", "homefinances"].contains(file.pathExtension) else { continue }
+            #expect(AppDatabase.fileFormat(at: file) == .encrypted, "\(file.lastPathComponent) in chiaro", sourceLocation: sourceLocation)
+        }
+    }
+
+    @Test func encryptedDatabaseExportsAPlaintextFile() async throws {
+        let store = try await makeStore("source", operations: 2, encryptionKey: Self.key)
+        let exported = try await store.exportDatabase()
+
+        #expect(AppDatabase.fileFormat(at: exported) == .plaintext, "Il formato di sempre (§ 10.2)")
+        let folder = try FileManager.default.contentsOfDirectory(atPath: exported.deletingLastPathComponent().path)
+        #expect(folder == [exported.lastPathComponent], "Nessun file di appoggio accanto alla copia")
+        let summary = try DatabaseInspector.validate(fileAt: exported)
+        #expect(summary.movementCount == 2)
+        #expect(summary.lastModifiedBy == "Test")
+    }
+
+    @Test func exportDuringWritesOnEncryptedDatabaseIsConsistent() async throws {
+        let store = try await makeStore("a", operations: 3, encryptionKey: Self.key)
+        let database = try currentDatabase(of: store)
+
+        async let export = store.exportDatabase()
+        for day in 4...20 {
+            try await add(to: database, day: day)
+        }
+        let summary = try DatabaseInspector.validate(fileAt: try await export)
+        #expect((3...20).contains(summary.movementCount))
+    }
+
+    /// Da un dispositivo all'altro: chiavi diverse, stesso file.
+    @Test func exportFromEncryptedDatabaseImportsWithAnotherKey() async throws {
+        let source = try await makeStore("source", operations: 3, encryptionKey: Self.key)
+        try await addTransfer(to: try currentDatabase(of: source))
+        let target = try await makeStore("target", operations: 1, encryptionKey: Self.otherKey)
+
+        #expect(try await target.performImport(try await target.prepareImport(from: try await source.exportDatabase())) == 4)
+        #expect(try await transferCount(in: target) == 1)
+        try expectOnlyEncryptedFiles(of: "target")
+
+        target.close()
+        await target.open(encryptionKey: Self.otherKey)
+        #expect(try await count(in: target) == 3, "Si riapre con la chiave del dispositivo")
+    }
+
+    @Test func protectedExportFromEncryptedDatabaseImports() async throws {
+        let source = try await makeStore("source", operations: 3, encryptionKey: Self.key)
+        let target = try await makeStore("target", operations: 1, encryptionKey: Self.otherKey)
+        let exported = try await source.exportDatabase(password: "una password lunga")
+        #expect(EncryptedDatabaseFile.isEncrypted(try Data(contentsOf: exported)))
+
+        let preview = try await target.prepareImport(from: exported, password: "una password lunga")
+        #expect(try await target.performImport(preview) == 3)
+        try expectOnlyEncryptedFiles(of: "target")
+    }
+
+    /// Un file esportato è in chiaro (§ 10.2): importato, diventa cifrato.
+    @Test func plaintextFileIsEncryptedOnImport() async throws {
+        let target = try await makeStore("target", operations: 1, encryptionKey: Self.key)
+        let preview = try await target.prepareImport(from: try makeRawFile(operations: 2))
+
+        #expect(try await target.performImport(preview) == 2)
+        #expect(try await count(in: target) == 2)
+        try expectOnlyEncryptedFiles(of: "target")
+        let bytes = try Data(contentsOf: databaseURL("target"))
+        #expect(bytes.range(of: Data(DefaultData.accountName.utf8)) == nil, "Nessun dato leggibile nel file")
+    }
+
+    @Test func undoWithEncryptedBackupRestoresPreviousData() async throws {
+        let source = try await makeStore("source", operations: 3)
+        let target = try await makeStore("target", operations: 1, encryptionKey: Self.key)
+        _ = try await target.performImport(try await target.prepareImport(from: try await source.exportDatabase()))
+        try expectOnlyEncryptedFiles(of: "target")
+
+        #expect(try await target.undoLastImport() == 1)
+        #expect(try await count(in: target) == 1)
+        try expectOnlyEncryptedFiles(of: "target")
+    }
+
+    @Test func failureDuringReplacementRestoresEncryptedBackup() async throws {
+        let source = try await makeStore("source", operations: 3)
+        let opens = OpenCounter()
+        let target = try await makeStore("target", operations: 1, encryptionKey: Self.key) { fileURL, key in
+            opens.count += 1
+            // La riapertura dopo la sostituzione fallisce; quella dopo il ripristino riesce.
+            if opens.count == 2 {
+                throw DataTransferError.databaseUnavailable
+            }
+            return try AppDatabase.open(at: fileURL, deviceName: "Test", encryptionKey: key)
+        }
+        let preview = try await target.prepareImport(from: try await source.exportDatabase())
+
+        await #expect(throws: DataTransferError.databaseUnavailable) {
+            _ = try await target.performImport(preview)
+        }
+        #expect(try await count(in: target) == 1, "Nessuna perdita di dati")
+        try expectOnlyEncryptedFiles(of: "target")
+    }
+
+    @Test func leftoverStagedFilesAreRemovedAtLaunch() async throws {
+        _ = try await makeStore("a")
+        let leftover = databaseURL("a").deletingLastPathComponent().appending(path: "incoming-\(UUID().uuidString).sqlite")
+        FileManager.default.createFile(atPath: leftover.path, contents: Data("a metà".utf8))
+
+        _ = DatabaseStore(url: databaseURL("a"), deviceName: "Test", temporaryDirectory: root.appending(path: "tmp-a"))
+        #expect(!FileManager.default.fileExists(atPath: leftover.path))
+    }
+
     // MARK: Apertura
 
     @Test func retriesAfterFailedOpen() async throws {
@@ -578,24 +798,29 @@ final class DatabaseStoreTests {
             url: databaseURL("retry"),
             deviceName: "Test",
             temporaryDirectory: root.appending(path: "tmp-retry"),
-            opener: { url in
+            opener: { url, key in
                 opens.count += 1
                 if opens.count == 1 {
                     throw DataTransferError.databaseUnavailable
                 }
-                return try AppDatabase.open(at: url)
+                return try AppDatabase.open(at: url, encryptionKey: key)
             }
         )
+        guard case .closed = store.state else {
+            Issue.record("Lo store non apre nulla prima dello sblocco")
+            return
+        }
+        await store.open(encryptionKey: nil)
         guard case .failed = store.state else {
             Issue.record("La prima apertura doveva fallire")
             return
         }
-        #expect(store.state.hasExistingData, "Database illeggibile: si assume che i dati ci siano")
+        #expect(!store.hasExistingData, "Nessun file: nessun dato")
 
-        store.retryIfNeeded()
+        await store.retryIfNeeded()
 
         #expect(try currentDatabase(of: store).sqliteVersion().isEmpty == false)
-        #expect(!store.state.hasExistingData)
+        #expect(!store.hasExistingData, "Database nuovo, senza i dati iniziali")
     }
 }
 

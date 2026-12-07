@@ -9,6 +9,11 @@ struct HistoryRepositories {
     let movements: any MovementRepository
     let categories: any CategoryRepository
     let accounts: any AccountRepository
+    let assets: any AssetRepository
+
+    var deleter: MovementDeleter {
+        MovementDeleter(operations: operations, transfers: transfers, assets: assets)
+    }
 }
 
 /// Operazioni e trasferimenti raggruppati per giorno, con ricerca, filtri e pagine (§ 8.3).
@@ -50,16 +55,28 @@ final class OperationListModel {
     private(set) var accounts: [Account] = []
     private(set) var hasLoaded = false
     private(set) var loadFailed = false
-    private(set) var deleteFailed = false
+    /// Il testo dell'avviso dopo un'eliminazione non riuscita (PIANO-GRAFICA § 2.5).
+    private(set) var deleteError: String?
     private var pages = 1
 
     private let repositories: HistoryRepositories
     private let pageSize: Int
+    /// Quanto aspettare dall'ultima lettera prima di cercare (ANALISI-DB § 4.1): la ricerca scorre tutti
+    /// i movimenti, e ripeterla a ogni lettera si sentirebbe su un iPhone meno recente.
+    private let searchDelay: Duration
+    /// Il testo dell'ultima ricerca eseguita: cambiare filtri o pagine con lo stesso testo non fa aspettare.
+    private var searchedText = ""
 
-    init(month: YearMonth?, repositories: HistoryRepositories, pageSize: Int = MovementQuery.defaultPageSize) {
+    init(
+        month: YearMonth?,
+        repositories: HistoryRepositories,
+        pageSize: Int = MovementQuery.defaultPageSize,
+        searchDelay: Duration = .milliseconds(300)
+    ) {
         self.month = month
         self.repositories = repositories
         self.pageSize = pageSize
+        self.searchDelay = searchDelay
     }
 
     /// La vista riavvia la lettura quando cambia: ricerca, filtri o numero di pagine.
@@ -103,9 +120,9 @@ final class OperationListModel {
         !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
-    /// Categorie del tipo scelto. Nessuna con i trasferimenti, che non ne hanno.
+    /// Categorie del tipo scelto. Nessuna con trasferimenti e investimenti, che non ne hanno.
     var visibleCategories: [OperationCategory] {
-        guard kind != .transfer else { return [] }
+        guard kind != .transfer, kind != .investment else { return [] }
         return categories.filter { kind == nil || $0.kind == kind?.operationKind }
     }
 
@@ -135,7 +152,7 @@ final class OperationListModel {
         accountID = nil
     }
 
-    /// "Vedi tutte nello Storico" da un conto (§ 8.7): solo i movimenti di quel conto,
+    /// "Vedi tutti nello Storico" da un conto (§ 8.7): solo i movimenti di quel conto,
     /// senza altri filtri o ricerche rimasti da prima.
     func show(account: AccountID) {
         searchText = ""
@@ -143,24 +160,35 @@ final class OperationListModel {
         accountID = account
     }
 
+    var deleteFailed: Bool {
+        deleteError != nil
+    }
+
     func delete(_ id: MovementID) async {
         do {
-            switch id {
-            case .operation(let id): try await repositories.operations.delete(id)
-            case .transfer(let id): try await repositories.transfers.delete(id)
-            }
+            try await repositories.deleter.delete(id)
         } catch {
-            deleteFailed = true
+            deleteError = MovementDeleter.failureMessage(for: error, of: id)
         }
     }
 
     func clearDeleteFailure() {
-        deleteFailed = false
+        deleteError = nil
     }
 
     // MARK: Letture
 
     func observeItems() async {
+        let text = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !text.isEmpty, text != searchedText {
+            // Una lettera nuova cambia `query`: la vista riavvia questo task, e l'attesa si interrompe.
+            do {
+                try await Task.sleep(for: searchDelay)
+            } catch {
+                return
+            }
+        }
+        searchedText = text
         do {
             for try await value in repositories.movements.observeMovements(query) {
                 items = value

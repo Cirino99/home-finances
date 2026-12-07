@@ -35,7 +35,7 @@ struct MonthsListView: View {
             if model.loadFailed, model.rows.isEmpty {
                 PeriodLoadFailureView()
             } else if model.hasLoaded, model.rows.isEmpty {
-                ContentUnavailableView("Nessuna operazione", systemImage: "tray")
+                ContentUnavailableView("Nessun movimento", systemImage: "tray")
             }
         }
         .task { await model.observeRows() }
@@ -72,7 +72,7 @@ struct YearsListView: View {
             if model.loadFailed, model.rows.isEmpty {
                 PeriodLoadFailureView()
             } else if model.hasLoaded, model.rows.isEmpty {
-                ContentUnavailableView("Nessuna operazione", systemImage: "tray")
+                ContentUnavailableView("Nessun movimento", systemImage: "tray")
             }
         }
         .task { await model.observeRows() }

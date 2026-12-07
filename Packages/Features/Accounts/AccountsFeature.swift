@@ -12,9 +12,13 @@ public struct AccountsView: View {
     public init(
         operations: any OperationRepository,
         transfers: any TransferRepository,
-        movements: any MovementRepository
+        movements: any MovementRepository,
+        assets: any AssetRepository,
+        instruments: any InstrumentRepository
     ) {
-        repositories = AccountsRepositories(operations: operations, transfers: transfers, movements: movements)
+        repositories = AccountsRepositories(
+            operations: operations, transfers: transfers, movements: movements, assets: assets, instruments: instruments
+        )
     }
 
     public var body: some View {
@@ -25,11 +29,7 @@ public struct AccountsView: View {
             defaultListWidth: 340,
             listWidthRange: 260...560,
             placeholder: "Seleziona un conto",
-            placeholderSymbol: "building.columns",
-            // Il dettaglio di un conto ha già il nome come titolo: la barra serve solo per tornare indietro.
-            detailTitle: { route in
-                if case .account = route { nil } else { String(localized: "Dettaglio") }
-            }
+            placeholderSymbol: "building.columns"
         ) { selection in
             AccountsListView(repositories: repositories, selection: selection)
         } destination: { route in
@@ -42,6 +42,12 @@ public struct AccountsView: View {
         switch route {
         case .account(let id):
             AccountDetailView(accountID: id, repositories: repositories)
+        case .instruments:
+            InstrumentsView(instruments: repositories.instruments)
+        case .instrument(let id):
+            InstrumentDetailView(instrumentID: id, instruments: repositories.instruments) {
+                router.accountsPath.removeAll { $0 == route }
+            }
         case .operation(let id):
             OperationDetailView(id: id, operations: repositories.operations) {
                 router.accountsPath.removeAll { $0 == route }
@@ -50,6 +56,38 @@ public struct AccountsView: View {
             TransferDetailView(id: id, transfers: repositories.transfers) {
                 router.accountsPath.removeAll { $0 == route }
             }
+        case .asset(let id):
+            AssetDetailView(assetID: id, repositories: repositories) {
+                router.accountsPath.removeAll { $0 == route }
+            }
+        case .assetTrade(let id):
+            AssetTradeDetailView(id: id, assets: repositories.assets) {
+                router.accountsPath.removeAll { $0 == route }
+            }
+        case .assetTransfer(let id):
+            AssetTransferDetailView(id: id, assets: repositories.assets) {
+                router.accountsPath.removeAll { $0 == route }
+            }
+        }
+    }
+}
+
+/// Elimina un movimento da un elenco del tab Conti (PIANO-GRAFICA § 2.5): come nello Storico, chiude prima
+/// il suo dettaglio, se è aperto, perché non avrebbe più nulla da mostrare.
+@MainActor
+func deleteMovement(
+    _ id: MovementID,
+    deleter: MovementDeleter,
+    router: AppRouter,
+    onFailure: @escaping @MainActor (String) -> Void
+) {
+    let route = AccountsRoute(id)
+    router.accountsPath.removeAll { $0 == route }
+    Task {
+        do {
+            try await deleter.delete(id)
+        } catch {
+            onFailure(MovementDeleter.failureMessage(for: error, of: id))
         }
     }
 }
@@ -73,7 +111,7 @@ typealias AccountsList<Content: View> = SelectableList<AccountsRoute, Content>
 
 // MARK: Elenco dei conti
 
-/// Saldo totale, conti attivi e conti archiviati con un saldo (§ 8.7).
+/// Saldo totale (o patrimonio, con gli asset), conti attivi e conti archiviati con un saldo (§ 8.7).
 struct AccountsListView: View {
     let selection: Binding<AccountsRoute?>?
     @State private var model: AccountsModel
@@ -90,13 +128,27 @@ struct AccountsListView: View {
         AccountsList(selection: selection) {
             if let currency = model.currency {
                 Section {
-                    BalanceHeader(title: "Saldo totale", amount: model.total, currency: currency)
+                    if model.hasAssets {
+                        BalanceHeader(title: "Patrimonio totale", amount: model.netWorth, currency: currency)
+                        AmountRow(title: "Liquidità", amount: model.total, currency: currency)
+                        AmountRow(title: "Investimenti", amount: model.totalAssets, currency: currency, signed: false)
+                    } else {
+                        BalanceHeader(title: "Saldo totale", amount: model.total, currency: currency)
+                    }
                 }
             }
             if !model.activeBalances.isEmpty {
                 Section("Conti") {
                     ForEach(model.activeBalances) { balance in
                         row(balance)
+                    }
+                }
+            }
+            if model.currency != nil {
+                // L'anagrafica degli strumenti, con i prezzi che valgono per tutti i conti (PIANO-ANAGRAFICA-ASSET § 2.5).
+                Section {
+                    AccountsRouteRow(route: .instruments, isSelectable: selection != nil) {
+                        Label("Strumenti", systemImage: "chart.line.uptrend.xyaxis")
                     }
                 }
             }
@@ -138,17 +190,21 @@ struct AccountsListView: View {
             }
         }
         .navigationTitle("Conti")
+        #if os(iOS)
+        // Come lo Storico: titolo grande ma fisso nella barra, uguale in tutte le sezioni (§ 9).
+        .toolbarTitleDisplayMode(.inlineLarge)
+        #endif
         .toolbar {
-            // Accanto a "Trasferisci": con `.secondaryAction` su Mac finirebbe al centro della toolbar.
-            // Prima nel codice, quindi a sinistra, anche quando "Trasferisci" è quello del dettaglio.
+            // Accanto al "+": con `.secondaryAction` su Mac finirebbe al centro della toolbar.
+            // Prima nel codice, quindi a sinistra, anche quando il "+" è quello del dettaglio.
             ToolbarItem(placement: .primaryAction) {
                 Button("Gestisci conti", systemImage: "slider.horizontal.3") {
                     router.isAccountManagementPresented = true
                 }
             }
-            if !detailShowsTransferButton {
+            if !detailShowsNewItemMenu {
                 ToolbarItem(placement: .primaryAction) {
-                    Button("Trasferisci", systemImage: "arrow.left.arrow.right") {
+                    NewItemMenu {
                         if model.canTransfer {
                             router.newTransfer()
                         } else {
@@ -163,8 +219,8 @@ struct AccountsListView: View {
     }
 
     /// Con elenco e dettaglio affiancati (iPad e Mac) le toolbar si vedono insieme, e su Mac sono
-    /// una sola: se il dettaglio mostra un conto attivo, il suo "Trasferisci" basta e parte già da quel conto.
-    private var detailShowsTransferButton: Bool {
+    /// una sola: se il dettaglio mostra un conto attivo, il suo "+" basta, e parte già da quel conto.
+    private var detailShowsNewItemMenu: Bool {
         guard selection != nil, case .account(let id) = router.accountsPath.last else { return false }
         return model.activeBalances.contains { $0.account.id == id }
     }
@@ -182,16 +238,25 @@ struct AccountsListView: View {
 struct AccountDetailView: View {
     @State private var model: AccountDetailModel
     @State private var isShowingTooFewAccounts = false
+    @State private var pendingDeletion: MovementID?
+    @State private var deleteError: String?
     @Environment(AppRouter.self) private var router
+    private let deleter: MovementDeleter
 
     init(accountID: AccountID, repositories: AccountsRepositories) {
-        _model = State(initialValue: AccountDetailModel(accountID: accountID, movements: repositories.movements))
+        deleter = repositories.deleter
+        _model = State(initialValue: AccountDetailModel(
+            accountID: accountID, movements: repositories.movements, assets: repositories.assets
+        ))
     }
+
+    @State private var showsClosedAssets = false
 
     var body: some View {
         Group {
             if let balance = model.balance {
                 details(balance)
+                    .appListStyle()
             } else if model.isMissing {
                 ContentUnavailableView("Conto non disponibile", systemImage: "exclamationmark.triangle")
             } else if model.loadFailed {
@@ -210,9 +275,11 @@ struct AccountDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         #endif
         .toolbar {
+            // Lo stesso "+" delle altre sezioni (PIANO-GRAFICA § 2.2), con in più gli asset di questo conto.
+            // Solo per un conto attivo: gli editor propongono solo conti attivi.
             if model.showsTransferButton {
                 ToolbarItem(placement: .primaryAction) {
-                    Button("Trasferisci", systemImage: "arrow.left.arrow.right") {
+                    NewItemMenu(account: model.accountID, showsAssetActions: model.showsAssetActions) {
                         if model.canTransfer {
                             router.newTransfer(from: model.accountID)
                         } else {
@@ -223,20 +290,34 @@ struct AccountDetailView: View {
             }
         }
         .tooFewAccountsAlert(isPresented: $isShowingTooFewAccounts)
+        .movementDeletionAlert($deleteError)
         .task { await model.observeBalance() }
         .task { await model.observeRecent() }
+        .task { await model.observeHoldings() }
     }
 
     private func details(_ balance: AccountBalance) -> some View {
         List {
             Section {
-                BalanceHeader(title: "Saldo", amount: balance.balance, currency: balance.account.currency)
+                // Lo stesso schema dell'elenco dei conti (PIANO-GRAFICA § 2.4): patrimonio, poi liquidità e investimenti.
+                if balance.hasAssets {
+                    BalanceHeader(title: "Patrimonio", amount: balance.netWorth, currency: balance.account.currency)
+                    AmountRow(title: "Liquidità", amount: balance.balance, currency: balance.account.currency)
+                    AmountRow(
+                        title: "Investimenti", amount: balance.assetsValue, currency: balance.account.currency, signed: false
+                    )
+                } else {
+                    BalanceHeader(title: "Saldo", amount: balance.balance, currency: balance.account.currency)
+                }
                 if balance.account.isArchived {
                     Label("Conto archiviato", systemImage: "archivebox")
                         .foregroundStyle(.secondary)
                 }
             }
-            Section("Ultime movimentazioni") {
+            if !model.holdings.isEmpty {
+                assetsSection
+            }
+            Section("Ultimi movimenti") {
                 if model.hasLoadedRecent, model.recent.isEmpty {
                     Text("Nessun movimento su questo conto.")
                         .foregroundStyle(.secondary)
@@ -245,13 +326,16 @@ struct AccountDetailView: View {
                     AccountsRouteRow(route: AccountsRoute(item.id), isSelectable: false) {
                         MovementRow(item: item, today: today, account: model.accountID)
                     }
+                    .movementActions(item.id, pendingDeletion: $pendingDeletion) {
+                        deleteMovement(item.id, deleter: deleter, router: router) { deleteError = $0 }
+                    }
                 }
             }
             Section {
                 Button {
                     router.showHistory(account: model.accountID)
                 } label: {
-                    Text("Vedi tutte nello Storico")
+                    Text("Vedi tutti nello Storico")
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 4)
                         .contentShape(Rectangle())
@@ -263,6 +347,48 @@ struct AccountDetailView: View {
 
     private var today: Day {
         Day(containing: Date())
+    }
+
+    /// Asset posseduti; quelli chiusi o archiviati dietro "Mostra chiusi" (§ 8.9).
+    private var assetsSection: some View {
+        Section {
+            ForEach(model.openHoldings) { holding in
+                AccountsRouteRow(route: .asset(holding.id), isSelectable: false) {
+                    AssetHoldingRow(holding: holding)
+                }
+            }
+            if showsClosedAssets {
+                ForEach(model.closedHoldings) { holding in
+                    AccountsRouteRow(route: .asset(holding.id), isSelectable: false) {
+                        AssetHoldingRow(holding: holding)
+                    }
+                }
+            }
+            if !model.closedHoldings.isEmpty {
+                Button(showsClosedAssets ? "Nascondi chiusi" : "Mostra chiusi") {
+                    withAnimation { showsClosedAssets.toggle() }
+                }
+            }
+        } header: {
+            Text("Asset")
+        }
+    }
+}
+
+/// Riga di riepilogo sotto un saldo in evidenza: liquidità e investimenti (§ 8.7).
+/// Gli investimenti senza segno: il loro valore non è mai negativo (PIANO-GRAFICA § 2.4).
+struct AmountRow: View {
+    let title: LocalizedStringKey
+    let amount: Int64
+    let currency: String
+    var signed = true
+
+    var body: some View {
+        LabeledContent(title) {
+            Text(MoneyFormat.string(minorUnits: amount, currency: currency, signed: signed))
+                .monospacedDigit()
+                .foregroundStyle(amount < 0 ? Color.expense : Color.primary)
+        }
     }
 }
 
@@ -309,13 +435,35 @@ struct AccountBalanceRow: View {
             if !isLarge {
                 Spacer()
             }
-            Text(amountText)
-                .monospacedDigit()
-                .foregroundStyle(balance.balance < 0 ? Color.expense : Color.primary)
+            VStack(alignment: isLarge ? .leading : .trailing, spacing: 2) {
+                Text(amountText)
+                    .monospacedDigit()
+                    .foregroundStyle(balance.balance < 0 ? Color.expense : Color.primary)
+                // La liquidità resta il numero principale; sotto, se ci sono, gli asset (§ 8.7).
+                if let assetsText {
+                    Text("Investimenti \(assetsText)")
+                        .font(.footnote)
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                }
+            }
         }
         .padding(.vertical, 4)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(balance.account.name), saldo \(amountText)")
+        .accessibilityLabel(accessibilityText)
+    }
+
+    private var assetsText: String? {
+        guard balance.hasAssets else { return nil }
+        return MoneyFormat.string(minorUnits: balance.assetsValue, currency: balance.account.currency)
+    }
+
+    private var accessibilityText: String {
+        if let assetsText {
+            String(localized: "\(balance.account.name), liquidità \(amountText), investimenti \(assetsText)")
+        } else {
+            String(localized: "\(balance.account.name), saldo \(amountText)")
+        }
     }
 
     private var amountText: String {
@@ -335,9 +483,11 @@ private struct TooFewAccountsAlert: ViewModifier {
     @Environment(AppRouter.self) private var router
 
     func body(content: Content) -> some View {
-        content.alert("Per trasferire servono almeno due conti", isPresented: $isPresented) {
+        content.alert("Serve un altro conto", isPresented: $isPresented) {
             Button("Aggiungi un conto") { router.isAccountManagementPresented = true }
             Button("Annulla", role: .cancel) {}
+        } message: {
+            Text("Per trasferire servono almeno due conti attivi.")
         }
     }
 }

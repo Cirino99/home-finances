@@ -4,8 +4,15 @@
 
 > Documento base per lo sviluppo. Raccoglie le decisioni prese su piattaforme, stack, sicurezza, modello dati, navigazione e schermate.
 > Le voci marcate **[DA CONFERMARE]** sono proposte non ancora approvate.
-> Versione 1.16 — 7 novembre 2026
+> Versione 1.23 — 7 dicembre 2026
 > **Modifiche:**
+> - 1.23 — database consolidato prima del rilascio: una sola migrazione `v1` con lo schema finale, nomi unici per conti e categorie, simbolo obbligatorio, date controllate e indice per i saldi (§ 6.2). Copia di sicurezza prima di ogni migrazione futura (§ 6.2). Tolti la migrazione dei database di prima della cifratura e lo sblocco con il vecchio token di Face ID (§ 5.7), e l'import dei file delle versioni di sviluppo (§ 10.4). Analisi in [ANALISI-DB.md](ANALISI-DB.md), piano in [PIANO-CONSOLIDAMENTO-DB.md](PIANO-CONSOLIDAMENTO-DB.md).
+> - 1.22 — anagrafica degli asset: ogni strumento (VWCE, BTC…) esiste una volta sola, con nome e simbolo obbligatori e unici insieme, e uno storico dei prezzi che vale per tutti i conti. L'asset diventa la posizione di uno strumento in un conto. Migrazioni `v5` (con l'unione dei dati esistenti) e `v6` (§ 6.2), prezzo attuale (§ 6.4), schermata Strumenti nel tab Conti (§ 7.1, § 8.7, § 8.9), editor (§ 8.9), import (§ 10.4) e prove (§ 11). Piano e decisioni in [PIANO-ANAGRAFICA-ASSET.md](PIANO-ANAGRAFICA-ASSET.md).
+> - 1.21 — coerenza grafica su iPhone, iPad e Mac: componenti comuni per icone, righe e testate; titoli specifici nei dettagli; menu "+" unico; azioni uguali su tutte le righe dei movimenti; riepiloghi dei saldi e testi uniformi; elenchi `.inset` e navigazione nella toolbar della finestra su Mac; regole su colori, misure e icone (§ 7, § 8, § 9). Analisi in [ANALISI-GRAFICA.md](ANALISI-GRAFICA.md), piano e decisioni in [PIANO-GRAFICA.md](PIANO-GRAFICA.md).
+> - 1.20 — trasferimento di asset tra conti: quote spostate con il loro prezzo medio di carico, senza effetti sulla liquidità e sui totali. Nuova tabella `asset_transfer` con la migrazione `v4` (§ 6.2), calcoli (§ 6.4), dettaglio asset e Storico (§ 8.3, § 8.9), export e CSV (§ 10). Piano in [PIANO-ASSET.md § 5](PIANO-ASSET.md#5-estensione-trasferimento-di-asset-tra-conti).
+> - 1.19 — asset nei conti (azioni, ETF, criptovalute, materie prime): acquisto, vendita, asset già posseduti, prezzo medio di carico e profitto/perdita con il prezzo inserito a mano. Nuove tabelle `asset` e `asset_trade` con la migrazione `v3` (§ 6.2), calcoli (§ 6.4), Conti e dettaglio asset (§ 7, § 8.7, § 8.9), Storico e Home (§ 8.2, § 8.3), export e CSV (§ 10). Piano e decisioni in [PIANO-ASSET.md](PIANO-ASSET.md).
+> - 1.18 — cifratura del database completata (§ 5.7): i § 5.1–5.5 descrivono ora il comportamento con la cifratura, il § 5.6 resta come storico. Licenze di terze parti nelle Impostazioni (§ 3, § 8.6). Con la cifratura, il PIN dimenticato con dati presenti permette di cancellarli e ricominciare (§ 5.2, § 5.7). Dati di un altro dispositivo: si ricomincia da zero e poi si importa un file (§ 5.7).
+> - 1.17 — decisa la cifratura del database con SQLCipher, ora in sviluppo (§ 5.7), tolta dagli sviluppi futuri (§ 13). Seconda dipendenza esterna (§ 3). Piano in [PIANO-CIFRATURA.md](PIANO-CIFRATURA.md).
 > - 1.16 — trasferimenti tra conti e tab Conti, tolti dagli sviluppi futuri (§ 13). Nuova tabella `transfer` con la migrazione `v2` (§ 6.2), saldi dei conti (§ 6.4), tab Conti (§ 7, § 8.7), editor e dettaglio del trasferimento (§ 8.8), Storico con trasferimenti e filtro per conto (§ 8.3), export e CSV (§ 10). Piano e decisioni in [PIANO-CONTI-TRASFERIMENTI.md](PIANO-CONTI-TRASFERIMENTI.md).
 > - 1.15 — le specifiche si spostano da `README.md` a `docs/SPECIFICHE.md`; il README presenta il progetto.
 > - 1.14 — decise: PIN dimenticato con dati presenti non recuperabile; backup di sistema a scelta dell'utente, inclusi di default (§ 5.5).
@@ -27,12 +34,12 @@
 
 ## 1. Obiettivo
 
-App nativa per la gestione delle finanze personali. Registra entrate, uscite e trasferimenti tra conti, mostra un riepilogo mensile, il saldo di ogni conto e uno storico consultabile per operazione, mese e anno.
+App nativa per la gestione delle finanze personali. Registra entrate, uscite, trasferimenti tra conti e investimenti (asset nei conti), mostra un riepilogo mensile, il saldo di ogni conto, il valore degli investimenti e uno storico consultabile per operazione, mese e anno.
 
 Principi guida:
 
 - **Solo locale.** Nessun server, nessun account, nessun dato in rete.
-- **Accesso protetto.** I dati sono visibili solo dopo lo sblocco con PIN o Face ID / Touch ID. La cifratura del file è rimandata (§ 13), ma il codice è predisposto per aggiungerla (§ 5.6).
+- **Accesso protetto.** Il database è cifrato con SQLCipher e si apre solo dopo lo sblocco con PIN o Face ID / Touch ID (§ 5.7).
 - **Un solo codice** per iPhone, iPad e Mac, conforme alle Human Interface Guidelines (HIG) Apple per il multipiattaforma.
 
 ---
@@ -57,7 +64,7 @@ Principi guida:
 |---|---|---|
 | UI | **SwiftUI** + Observation (`@Observable`) | Codice unico per le tre piattaforme |
 | Database | **SQLite** (versione di sistema) | Locale, nessun server, aggregati calcolati in SQL |
-| Accesso dati | **GRDB.swift** 7.11 tramite Swift Package Manager (pacchetto standard) | Migrazioni, record tipizzati, `ValueObservation` per una UI reattiva |
+| Accesso dati | **GRDB.swift** 7.12 tramite Swift Package Manager, dal fork ufficiale collegato a **SQLCipher** (`sqlcipher/GRDB.swift`, § 5.7) | Migrazioni, record tipizzati, `ValueObservation` per una UI reattiva |
 | Hash del PIN | **CommonCrypto** (PBKDF2-HMAC-SHA256) | Il PIN non viene mai salvato in chiaro |
 | Segreti | **Keychain Services** | Conservazione dell'hash del PIN e del contatore dei tentativi |
 | Autenticazione | **LocalAuthentication** | Face ID / Touch ID |
@@ -68,9 +75,9 @@ Principi guida:
 ### Esclusioni motivate
 
 - **SwiftData / Core Data:**
-  - non offrono la cifratura del database, che resta un obiettivo futuro;
+  - non offrono la cifratura del database, che qui serve (§ 5.7);
   - SwiftData non calcola somme e aggregati direttamente in SQL, che sono il cuore di Home e Storico.
-- **Dipendenze di terze parti:** solo GRDB. Tutto il resto viene dai framework Apple.
+- **Dipendenze di terze parti:** GRDB e, con la cifratura (§ 5.7), SQLCipher. Tutto il resto viene dai framework Apple.
 
 ### Alternative valutate e scartate
 
@@ -130,18 +137,18 @@ Pattern:
 ### 5.1 Requisito (v1)
 
 - L'accesso ai dati è protetto da **PIN** o **Face ID / Touch ID**.
-- **La cifratura del database è rimandata** (§ 13). In v1 l'app non cifra il file SQLite. Su disco valgono le protezioni di sistema:
+- **Il database è cifrato** con SQLCipher (§ 5.7), con la chiave protetta da PIN, Secure Enclave e biometria. In più valgono le protezioni di sistema:
   - Data Protection di iOS/iPadOS, con la classe di default;
   - FileVault su macOS, se attivo.
 
 ### 5.2 PIN
 
 - **6 cifre**, impostato obbligatoriamente al primo avvio. È il metodo di riserva sempre disponibile.
-- **Il PIN non viene mai salvato in chiaro.** Nel Keychain (`kSecAttrAccessibleWhenUnlockedThisDeviceOnly`) si salvano:
+- **Il PIN non viene mai salvato**, nemmeno come hash. Nel Keychain (`kSecAttrAccessibleWhenUnlockedThisDeviceOnly`) c'è la chiave del database avvolta da una chiave derivata dal PIN (§ 5.7), con:
   - salt casuale da 16 byte (`SecRandomCopyBytes`);
-  - hash PBKDF2-HMAC-SHA256, con almeno 600.000 iterazioni;
-  - il numero di iterazioni usato, così si potrà aumentarlo in futuro.
-- Verifica: si ricalcola l'hash del PIN inserito e lo si confronta in tempo costante.
+  - PBKDF2-HMAC-SHA256, con almeno 600.000 iterazioni;
+  - il numero di iterazioni usato, così si può aumentarlo in futuro.
+- Verifica: è l'apertura AES-GCM della chiave avvolta, che rifiuta un PIN sbagliato. Prima della cifratura c'era un hash PBKDF2, confrontato in tempo costante: viene sostituito al primo sblocco con il PIN.
 - Tentativi errati:
 
 | Tentativi falliti | Effetto |
@@ -154,21 +161,21 @@ Pattern:
 
 - Il contatore e l'attesa sono salvati nel Keychain, così non si azzerano reinstallando o cancellando le preferenze.
 - L'attesa si misura col tempo dall'avvio del dispositivo, non con l'ora: cambiare data e ora non la accorcia. Dopo un riavvio ricomincia per intero.
-- **PIN dimenticato:** se il database non contiene dati, si può reimpostare il PIN dopo il codice del dispositivo. Serve perché su iPhone il Keychain sopravvive alla disinstallazione. Con dati presenti non c'è modo di reimpostarlo: è una scelta, perché chi conosce il codice del dispositivo non deve poter entrare nell'app.
+- **PIN dimenticato:** si può reimpostare dopo il codice del dispositivo. Serve perché su iPhone il Keychain sopravvive alla disinstallazione. Con dati presenti, reimpostarlo li cancella, con le copie di sicurezza, dopo una conferma esplicita (§ 5.7): i dati non si possono recuperare, per scelta, perché chi conosce il codice del dispositivo non deve poter entrare nell'app. Cancellarli non gli rivela nulla.
 - **Nessuna cancellazione automatica dei dati** dopo N tentativi in v1.
-- Il tentativo viene contato **prima** del calcolo dell'hash: chiudere l'app durante la verifica non lo annulla.
+- Il tentativo viene contato **prima** della derivazione dal PIN: chiudere l'app durante la verifica non lo annulla.
 
 ### 5.3 Biometria
 
 - Opzionale. Si attiva dopo l'impostazione del PIN, con una proposta al primo avvio e un interruttore nelle Impostazioni.
 - Sblocco con `LAContext.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, ...)`.
-- Lo sblocco legge un token dal Keychain protetto con `.biometryCurrentSet`, invece di fidarsi del solo esito di `evaluatePolicy`: decide il Secure Enclave, e lo stesso meccanismo potrà custodire la chiave di cifratura (§ 5.6).
-- **Cambio delle impronte o dei volti registrati:** il sistema cancella il token; la biometria viene disattivata e l'app chiede il PIN, poi propone di riattivarla.
+- Lo sblocco legge dal Keychain una copia della chiave del database protetta con `.biometryCurrentSet`, invece di fidarsi del solo esito di `evaluatePolicy`: decide il Secure Enclave (§ 5.7). Prima della cifratura la voce conteneva un token casuale, sostituito dalla chiave al primo sblocco con il PIN.
+- **Cambio delle impronte o dei volti registrati:** il sistema cancella la voce; la biometria viene disattivata e l'app chiede il PIN, poi propone di riattivarla.
 - In Info.plist: `NSFaceIDUsageDescription` = "Usa Face ID per sbloccare i tuoi dati finanziari."
 
 ### 5.4 Ciclo di vita del blocco
 
-Il database resta aperto per tutta la sessione. Il blocco agisce sulla **UI**: finché l'app non è sbloccata, nessuna schermata con dati viene mostrata.
+Il database si apre solo dopo lo sblocco e si chiude al blocco, che cancella la chiave dalla memoria (§ 5.7). Finché l'app non è sbloccata, nessuna schermata con dati viene mostrata.
 
 | Evento | Azione |
 |---|---|
@@ -184,15 +191,16 @@ Il database resta aperto per tutta la sessione. Il blocco agisce sulla **UI**: f
 
 - **Posizione del file:** `Application Support/<bundle-id>/homefinances.sqlite`, con WAL attivo (`DatabasePool`).
 - **iOS/iPadOS:** classe Data Protection di default (`completeUntilFirstUserAuthentication`).
-- **Backup di sistema** (iCloud/Finder su iOS, Time Machine su Mac): il database è incluso di default, e l'utente può escluderlo nelle Impostazioni. L'esclusione vale per l'intera cartella del database, comprese le copie di sicurezza, e non tocca i backup già fatti. L'app non cifra i dati: la protezione dipende da quella dei backup.
+- **Backup di sistema** (iCloud/Finder su iOS, Time Machine su Mac): il database è incluso di default, e l'utente può escluderlo nelle Impostazioni. L'esclusione vale per l'intera cartella del database, comprese le copie di sicurezza, e non tocca i backup già fatti. Nei backup il database è cifrato, e la chiave non c'è: resta sul dispositivo (§ 5.7).
 - **Ripristino su un nuovo dispositivo:**
-  - l'hash del PIN è `ThisDeviceOnly` e quindi non viene ripristinato;
-  - se l'app trova un database ma nessun PIN, chiede di autenticarsi con il codice del dispositivo (`.deviceOwnerAuthentication`), poi fa impostare un nuovo PIN.
-- **Export compliance App Store:** l'app usa crittografia per l'hash del PIN e per cifrare i file di export con password (AES-GCM di CryptoKit). `ITSAppUsesNonExemptEncryption` è impostato a `NO`, ma con la cifratura dei file **va ricontrollato al momento della pubblicazione**, secondo le regole di Apple sull'esportazione.
+  - le voci del Keychain sono `ThisDeviceOnly` e quindi non vengono ripristinate;
+  - se l'app trova un database ma nessun PIN, chiede di autenticarsi con il codice del dispositivo (`.deviceOwnerAuthentication`), poi fa impostare un nuovo PIN;
+  - un database cifrato non si apre con la chiave del nuovo PIN: l'app lo spiega e permette di ricominciare da zero, poi si importa un file esportato (§ 5.7).
+- **Export compliance App Store:** l'app usa crittografia per avvolgere la chiave del database con il PIN e per cifrare i file di export con password (AES-GCM di CryptoKit), e con la cifratura anche per il database (SQLCipher) e per la sua chiave. `ITSAppUsesNonExemptEncryption` è impostato a `NO`, ma con la cifratura dei file **va ricontrollato al momento della pubblicazione**, secondo le regole di Apple sull'esportazione (piano della cifratura, § 4.5).
 
-### 5.6 Predisposizione per la cifratura futura
+### 5.6 Predisposizione per la cifratura (storico)
 
-Per aggiungere SQLCipher in seguito senza riscrivere nulla:
+Realizzata con il § 5.7; resta per spiegare come era stato preparato il codice. Per aggiungere SQLCipher in seguito senza riscrivere nulla:
 
 - **Apertura del database centralizzata** in un solo punto (`AppDatabase.open(at:configuration:)` nel modulo `Persistence`). Nessun altro modulo crea connessioni o conosce il percorso del file.
 - **Accesso ai dati solo tramite i protocolli dei repository**, mai GRDB direttamente dalle feature.
@@ -206,6 +214,26 @@ Per aggiungere SQLCipher in seguito senza riscrivere nulla:
   Lo schema non cambia.
 - **Il PIN potrà diventare la base della chiave**, con la gerarchia di chiavi della versione 1.0 di questo documento. Al primo sblocco dopo l'aggiornamento si migra dall'hash al wrapping della chiave.
 
+### 5.7 Cifratura del database
+
+Decisa il 14 novembre 2026, completata il 15 novembre 2026. Piano, motivazioni, note di sviluppo e prove manuali in [PIANO-CIFRATURA.md](PIANO-CIFRATURA.md).
+
+- **SQLCipher** cifra l'intero file del database, con GRDB collegato a SQLCipher invece che al SQLite di sistema. Con Swift Package Manager, tramite il fork ufficiale `sqlcipher/GRDB.swift` e il pacchetto `SQLCipher.swift` di Zetetic (piano, § 3.1). La licenza di SQLCipher (BSD) e quella di GRDB (MIT) sono riportate in Impostazioni › Licenze.
+- **Gerarchia delle chiavi:**
+  - una **chiave del database** casuale da 256 bit, generata una volta e mai cambiata in v1;
+  - avvolta con AES-256-GCM da una chiave derivata dal **PIN** (PBKDF2-HMAC-SHA256, ≥ 600.000 iterazioni, salt casuale), e poi da una chiave P-256 del **Secure Enclave**, che non lascia il dispositivo: un PIN di 6 cifre non si può provare fuori dal dispositivo;
+  - una copia per la **biometria**, in una voce del Keychain con `.biometryCurrentSet`;
+  - tutte le voci sono `ThisDeviceOnly`.
+- **SQLCipher riceve la chiave grezza** (`PRAGMA key = "x'…'"`), senza la sua derivazione da password.
+- **PIN:** la verifica è l'apertura AES-GCM della chiave, e l'hash del § 5.2 non serve più. Tentativi e attese restano quelli del § 5.2. Cambiare il PIN riavvolge la stessa chiave, senza ricifrare il database.
+- **Ciclo di vita:** il database si apre solo dopo lo sblocco. Al blocco si chiude e la chiave viene cancellata dalla memoria (cambia il § 5.4).
+- **Dati presenti, da bloccati:** si capiscono senza aprire il database. Conta il segno `homefinances.sqlite.seeded`, lasciato accanto dall'inserimento dei dati iniziali e dall'import.
+- **Il database dell'app è sempre cifrato:** un file in chiaro al suo posto non è dell'app, non si cifra e non si apre. Si tratta come i dati di un altro dispositivo, che si possono solo cancellare.
+- **Ripristino su un altro dispositivo:** non è supportato, perché la chiave non lascia il dispositivo (cambia il § 5.5). Dopo il nuovo PIN il database non si apre: l'app spiega che i dati vengono da un altro dispositivo e offre di ricominciare da zero, dopo il codice del dispositivo e una conferma esplicita. Poi si importa un file `.homefinances` esportato dal dispositivo di origine. L'import non parte direttamente da questa schermata: richiede un database aperto, e i dati illeggibili andrebbero comunque cancellati.
+- **PIN dimenticato** (cambia il § 5.2): si può reimpostare anche con dati presenti, dopo il codice del dispositivo e una conferma esplicita, ma i dati e le copie di sicurezza vengono cancellati. Senza il PIN non si aprono, quindi cancellarli non rivela nulla a chi conosce il codice del dispositivo. Si cancella anche un database vuoto, che con la chiave del nuovo PIN non si aprirebbe.
+- **Nessuna migrazione dei dati di prima della cifratura:** l'app non è mai stata rilasciata senza cifratura, quindi quel codice è stato tolto prima del rilascio (PIANO-CONSOLIDAMENTO-DB § 2.2). Restano descritti nel piano della cifratura come storia.
+- **Export e import** (§ 10): il formato `.homefinances` è un file SQLite in chiaro. L'export passa da `sqlcipher_export` a un file in chiaro temporaneo, poi alla password facoltativa. L'import cifra il file con la chiave del dispositivo prima della sostituzione. Le copie "prima-import" sono cifrate.
+
 ---
 
 ## 6. Modello dati
@@ -214,44 +242,46 @@ Per aggiungere SQLCipher in seguito senza riscrivere nulla:
 
 - **ID:** UUID come `TEXT` su ogni tabella, stabili anche in vista di una futura sincronizzazione.
 - **Importi:** `INTEGER` in **unità minori** (centesimi), sempre positivi. Il segno dipende dal `kind`. Nell'app si usa `Decimal`. **Mai `Double`.** La scala è fissa a 100 per ogni valuta, coerente con il limite di 2 decimali dell'editor: valute con 3 decimali non sono rappresentabili in v1.
+- **Quantità e prezzi degli asset:** `INTEGER` con **8 decimali** (scala 10^8), per le frazioni di criptovalute ed ETF e per i prezzi sotto il centesimo. Il controvalore di un acquisto o di una vendita è invece un importo, in centesimi.
 - **Valuta:** codice ISO 4217 (`EUR`). **In v1 una sola valuta per tutta l'app**, scelta al primo avvio (default dalla `Locale`) **[DA CONFERMARE]**. Lo schema salva comunque la valuta per non precludere il multi-valuta.
 - **Data dell'operazione:** **data di calendario** gregoriana `TEXT` `YYYY-MM-DD`, senza fuso orario, così un'operazione non cambia mese viaggiando. Resta gregoriana anche se il dispositivo usa un altro calendario.
 - **Timestamp tecnici** (`created_at`, `updated_at`): `TEXT` ISO 8601 in UTC.
-- **Cancellazioni:** fisiche in v1. Categorie e conti si **archiviano** invece di essere cancellati, se hanno operazioni collegate. Per i conti contano anche i trasferimenti.
+- **Cancellazioni:** fisiche in v1. Categorie e conti si **archiviano** invece di essere cancellati, se hanno operazioni collegate. Per i conti contano anche i trasferimenti e gli asset. Un asset con movimenti si archivia.
 
-### 6.2 Schema (migrazioni `v1` e `v2`)
+### 6.2 Schema (migrazione `v1`)
 
 ```sql
 CREATE TABLE account (
     id               TEXT PRIMARY KEY NOT NULL,
     name             TEXT NOT NULL,
-    currency         TEXT NOT NULL,              -- ISO 4217
-    initial_balance  INTEGER NOT NULL DEFAULT 0, -- unità minori, può essere negativo
+    currency         TEXT NOT NULL,
+    initial_balance  INTEGER NOT NULL DEFAULT 0,
     is_archived      INTEGER NOT NULL DEFAULT 0,
     sort_order       INTEGER NOT NULL DEFAULT 0,
     created_at       TEXT NOT NULL,
-    updated_at       TEXT NOT NULL
+    updated_at       TEXT NOT NULL,
+    UNIQUE (name COLLATE NOCASE)
 );
 
 CREATE TABLE category (
     id           TEXT PRIMARY KEY NOT NULL,
     name         TEXT NOT NULL,
     kind         TEXT NOT NULL CHECK (kind IN ('income','expense')),
-    symbol       TEXT NOT NULL,                  -- nome SF Symbol
-    color        TEXT NOT NULL,                  -- token colore del DesignSystem
+    symbol       TEXT NOT NULL,
+    color        TEXT NOT NULL,
     is_archived  INTEGER NOT NULL DEFAULT 0,
     sort_order   INTEGER NOT NULL DEFAULT 0,
     created_at   TEXT NOT NULL,
-    updated_at   TEXT NOT NULL
+    updated_at   TEXT NOT NULL,
+    UNIQUE (name COLLATE NOCASE, kind)
 );
 
--- "transaction" è parola riservata SQL: si usa "operation"
 CREATE TABLE operation (
     id           TEXT PRIMARY KEY NOT NULL,
     kind         TEXT NOT NULL CHECK (kind IN ('income','expense')),
     amount       INTEGER NOT NULL CHECK (amount > 0),
     currency     TEXT NOT NULL,
-    date         TEXT NOT NULL,                  -- YYYY-MM-DD
+    date         TEXT NOT NULL CHECK (date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),
     account_id   TEXT NOT NULL REFERENCES account(id) ON DELETE RESTRICT,
     category_id  TEXT NOT NULL REFERENCES category(id) ON DELETE RESTRICT,
     note         TEXT,
@@ -261,25 +291,20 @@ CREATE TABLE operation (
 
 CREATE INDEX idx_operation_date     ON operation(date DESC, created_at DESC);
 CREATE INDEX idx_operation_category ON operation(category_id);
-CREATE INDEX idx_operation_account  ON operation(account_id);
+-- Di copertura: i saldi per conto si sommano leggendo solo l'indice.
+CREATE INDEX idx_operation_balance  ON operation(account_id, kind, amount);
 
--- Metadati del database, usati da export/import (§ 10)
 CREATE TABLE app_metadata (
     key    TEXT PRIMARY KEY NOT NULL,
     value  TEXT NOT NULL
 );
--- Chiavi previste:
---   database_id        UUID generato alla creazione del DB (identifica la "storia" dei dati)
---   last_modified_at   ISO 8601 UTC, aggiornato a ogni scrittura su account/category/operation
---   last_modified_by   nome del dispositivo che ha fatto l'ultima modifica
---   seeded_at          ISO 8601 UTC, quando sono stati inseriti i dati iniziali
 
--- Migrazione v2: trasferimenti tra conti. Non è un'entrata né un'uscita.
+-- Trasferimenti tra conti: non sono entrate né uscite, quindi una tabella propria.
 CREATE TABLE transfer (
     id               TEXT PRIMARY KEY NOT NULL,
     amount           INTEGER NOT NULL CHECK (amount > 0),
     currency         TEXT NOT NULL,
-    date             TEXT NOT NULL,                  -- YYYY-MM-DD
+    date             TEXT NOT NULL CHECK (date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),
     from_account_id  TEXT NOT NULL REFERENCES account(id) ON DELETE RESTRICT,
     to_account_id    TEXT NOT NULL REFERENCES account(id) ON DELETE RESTRICT,
     note             TEXT,
@@ -291,11 +316,86 @@ CREATE TABLE transfer (
 CREATE INDEX idx_transfer_date ON transfer(date DESC, created_at DESC);
 CREATE INDEX idx_transfer_from ON transfer(from_account_id);
 CREATE INDEX idx_transfer_to   ON transfer(to_account_id);
+
+-- Anagrafica degli strumenti (PIANO-ANAGRAFICA-ASSET.md): nome e simbolo obbligatori e unici insieme.
+CREATE TABLE instrument (
+    id           TEXT PRIMARY KEY NOT NULL,
+    name         TEXT NOT NULL,
+    symbol       TEXT NOT NULL,
+    kind         TEXT NOT NULL CHECK (kind IN ('stock','etf','bond','crypto','commodity','other')),
+    currency     TEXT NOT NULL,
+    is_archived  INTEGER NOT NULL DEFAULT 0,
+    created_at   TEXT NOT NULL,
+    updated_at   TEXT NOT NULL,
+    UNIQUE (symbol COLLATE NOCASE, name COLLATE NOCASE)
+);
+
+-- Storico dei prezzi: uno per giorno; quantità e prezzi con 8 decimali, importi in centesimi.
+CREATE TABLE instrument_price (
+    instrument_id  TEXT NOT NULL REFERENCES instrument(id) ON DELETE CASCADE,
+    date           TEXT NOT NULL CHECK (date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),
+    price          INTEGER NOT NULL CHECK (price >= 0),
+    source         TEXT NOT NULL CHECK (source IN ('manual','trade')),
+    updated_at     TEXT NOT NULL,
+    PRIMARY KEY (instrument_id, date)
+);
+
+-- La posizione di uno strumento in un conto: al massimo una per conto.
+CREATE TABLE asset (
+    id             TEXT PRIMARY KEY NOT NULL,
+    account_id     TEXT NOT NULL REFERENCES account(id) ON DELETE RESTRICT,
+    instrument_id  TEXT NOT NULL REFERENCES instrument(id) ON DELETE RESTRICT,
+    is_archived    INTEGER NOT NULL DEFAULT 0,
+    sort_order     INTEGER NOT NULL DEFAULT 0,
+    created_at     TEXT NOT NULL,
+    updated_at     TEXT NOT NULL,
+    UNIQUE (account_id, instrument_id)
+);
+
+CREATE INDEX idx_asset_instrument ON asset(instrument_id);
+
+CREATE TABLE asset_trade (
+    id          TEXT PRIMARY KEY NOT NULL,
+    asset_id    TEXT NOT NULL REFERENCES asset(id) ON DELETE RESTRICT,
+    kind        TEXT NOT NULL CHECK (kind IN ('buy','sell','opening')),
+    quantity    INTEGER NOT NULL CHECK (quantity > 0),
+    amount      INTEGER NOT NULL CHECK (amount > 0),
+    date        TEXT NOT NULL CHECK (date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),
+    note        TEXT,
+    created_at  TEXT NOT NULL,
+    updated_at  TEXT NOT NULL
+);
+
+CREATE INDEX idx_asset_trade_asset ON asset_trade(asset_id, date, created_at);
+CREATE INDEX idx_asset_trade_date  ON asset_trade(date DESC, created_at DESC);
+
+-- Trasferimenti di quote tra conti: il costo che si sposta non si salva, si ricava dai movimenti.
+CREATE TABLE asset_transfer (
+    id             TEXT PRIMARY KEY NOT NULL,
+    from_asset_id  TEXT NOT NULL REFERENCES asset(id) ON DELETE RESTRICT,
+    to_asset_id    TEXT NOT NULL REFERENCES asset(id) ON DELETE RESTRICT,
+    quantity       INTEGER NOT NULL CHECK (quantity > 0),
+    date           TEXT NOT NULL CHECK (date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),
+    note           TEXT,
+    created_at     TEXT NOT NULL,
+    updated_at     TEXT NOT NULL,
+    CHECK (from_asset_id <> to_asset_id)
+);
+
+CREATE INDEX idx_asset_transfer_from ON asset_transfer(from_asset_id);
+CREATE INDEX idx_asset_transfer_to   ON asset_transfer(to_asset_id);
+CREATE INDEX idx_asset_transfer_date ON asset_transfer(date DESC, created_at DESC);
 ```
 
 - `last_modified_at` e `last_modified_by` sono aggiornati dal repository nella **stessa transazione** di ogni scrittura, compresa quella su `transfer`.
-- Una migrazione rilasciata non si modifica mai: i cambiamenti arrivano con una migrazione nuova.
+- **Una migrazione rilasciata non si modifica mai:** i cambiamenti arrivano con una migrazione nuova. L'unica eccezione è stata il consolidamento prima del primo rilascio, quando le migrazioni dello sviluppo (`v1`–`v6`) sono diventate questa sola, perché nessuno aveva ancora dati ([PIANO-CONSOLIDAMENTO-DB.md](PIANO-CONSOLIDAMENTO-DB.md)).
+- **Prima di applicare migrazioni** a un database esistente si fa una copia cifrata con la stessa chiave, nella cartella `MigrationBackups` accanto al database (le ultime due). Se la copia non riesce il database non si apre e si riprova: mai una migrazione senza copia.
+- **Nomi unici:** due conti non possono avere lo stesso nome, né due categorie dello stesso tipo, senza distinguere maiuscole e minuscole. Lo garantisce lo schema; il repository lo controlla prima, per un messaggio chiaro.
+- **Date** sempre `AAAA-MM-GG`, controllate dallo schema.
 - **Trasferimenti:** tabella propria invece di un tipo nuovo in `operation`, così non serve una categoria finta e gli aggregati di entrate e uscite non cambiano. La valuta è quella del conto di origine; il repository verifica che coincida con quella di destinazione.
+- **Strumenti e posizioni:** lo strumento è uno solo per tutta l'app; l'asset è la sua posizione in un conto, al massimo una per conto. Nome e simbolo sono obbligatori e, insieme, unici senza distinguere maiuscole e minuscole: un nuovo asset con nome e simbolo già presenti usa lo strumento esistente, e anche la posizione se il conto ce l'ha. Uno strumento usato si archivia invece di cancellarsi.
+- **Asset:** ogni posizione ha i suoi movimenti e il suo prezzo medio. `asset_trade` registra acquisti (`buy`), vendite (`sell`) e carichi di asset già posseduti (`opening`), che non toccano la liquidità. Il prezzo unitario di un movimento non si salva: è controvalore ÷ quantità. Il repository verifica, nella stessa transazione della scrittura, che un acquisto non superi la liquidità del conto e che nessuna vendita superi la quantità posseduta in quel momento, anche dopo la modifica o l'eliminazione di un movimento passato.
+- **Trasferimenti di asset:** spostano quote verso la posizione dello stesso strumento in un altro conto con la stessa valuta, creata nella stessa transazione se non c'è. Il costo che si sposta non si salva: si ricava ripercorrendo i movimenti. Gli stessi controlli delle vendite valgono per le uscite verso un altro conto, e un asset con trasferimenti si archivia invece di cancellarsi.
 
 - `PRAGMA foreign_keys = ON` all'apertura (GRDB lo attiva di default).
 - **Coerenza tipo/categoria:** `operation.kind` deve coincidere con `category.kind`. Lo verifica il repository, con un test dedicato.
@@ -315,16 +415,31 @@ CREATE INDEX idx_transfer_to   ON transfer(to_account_id);
 | Totali raggruppati per anno (`substr(date,1,4)`) | Storico › Anni |
 | Movimenti (operazioni e trasferimenti, `UNION ALL`) di un periodo, con ricerca e filtri | Storico › Operazioni, Home, dettaglio conto |
 | Saldo di ogni conto e saldo totale | Conti |
+| Liquidità, valore degli asset e patrimonio di ogni conto, e totali | Conti |
+| Posizione di ogni asset: quantità, costo di carico, realizzato | Dettaglio conto, dettaglio asset |
 
 Tutte esposte come `ValueObservation`: la UI si aggiorna da sola dopo ogni inserimento, modifica o eliminazione.
 
 ### 6.4 Regole di calcolo
 
-- **Entrate del mese** = somma `amount` con `kind = 'income'` nel mese.
-- **Uscite del mese** = somma `amount` con `kind = 'expense'` nel mese.
+- **Entrate del mese** = somma `amount` con `kind = 'income'` nel mese, più le **vendite** di asset.
+- **Uscite del mese** = somma `amount` con `kind = 'expense'` nel mese, più gli **acquisti** di asset.
+- Acquisti e vendite contano per l'intero controvalore: vendere un ETF da 10.000 € è un'entrata di 10.000 €, non solo del guadagno. I carichi di asset già posseduti non contano.
 - **Saldo del mese** = Entrate − Uscite. Positivo in colore neutro/verde, negativo in rosso. Il segno è sempre esplicito.
 - **I trasferimenti non contano** in entrate, uscite e saldo del mese, né nei grafici: spostare soldi tra i propri conti non è guadagnare né spendere.
-- **Saldo di un conto** = `initial_balance` + entrate − uscite + trasferimenti ricevuti − trasferimenti inviati. Contano tutti i movimenti, anche quelli con data futura.
+- **Saldo di un conto (liquidità)** = `initial_balance` + entrate − uscite + trasferimenti ricevuti − trasferimenti inviati − acquisti + vendite. Contano tutti i movimenti, anche quelli con data futura. I carichi di asset già posseduti non contano.
+- **Posizione di un asset**, con il **metodo del costo medio**, ripercorrendo i movimenti per data e creazione:
+  - acquisto o carico: quantità + q, costo di carico + controvalore;
+  - vendita: quantità − q, costo di carico − PMC × q, realizzato + controvalore − PMC × q; il prezzo medio di chi resta non cambia;
+  - a quantità zero il costo di carico si azzera;
+  - trasferimento verso un altro conto: quantità − q e costo − costo × q ÷ quantità nell'origine, senza realizzato; quantità + q e costo + quel costo nella destinazione. Il prezzo medio si conserva;
+  - con i trasferimenti gli asset si ripercorrono tutti insieme, in ordine di data, creazione e id.
+- **Prezzo medio di carico (PMC)** = costo di carico ÷ quantità.
+- **Prezzo attuale di uno strumento** = l'ultimo dello storico per data, uguale per tutti i conti. Un acquisto o una vendita registra il proprio prezzo per quel giorno (l'ultimo movimento del giorno, di qualunque conto); un prezzo inserito a mano nello stesso giorno ha la precedenza. Modificando o eliminando il movimento il suo prezzo segue; un prezzo manuale si può togliere. I carichi di asset già posseduti non sono un prezzo.
+- **Valore di uno strumento su tutti i conti** = somma delle quote × prezzo attuale; il costo di carico è la somma di quelli delle posizioni.
+- **Valore di un asset** = quantità × prezzo attuale. Senza prezzo attuale vale il costo di carico, con l'indicazione "prezzo da inserire", e resta fuori dal profitto/perdita.
+- **Profitto o perdita non realizzati** = valore − costo di carico, anche in percentuale sul costo di carico.
+- **Patrimonio di un conto** = liquidità + valore degli asset. **Patrimonio totale** = somma su tutti i conti, archiviati compresi.
 - **Saldo totale** = somma dei saldi di tutti i conti, archiviati compresi.
 - **Mese corrente:** definito dal calendario e dal fuso orario correnti del dispositivo.
 - **Formattazione:** `Decimal.FormatStyle.Currency` con la `Locale` dell'utente.
@@ -344,7 +459,7 @@ App
      ├── Tab "Home"            (SF Symbol: house)
      │    ├── Card del mese: Entrate · Uscite · Saldo
      │    ├── Ultime 3 operazioni → Dettaglio operazione
-     │    │                       → "Vedi tutte": tab Storico
+     │    │                       → "Vedi tutti": tab Storico
      │    ├── Aggiunta rapida: [+ Entrata] [+ Uscita] → sheet Editor
      │    └── Toolbar: Impostazioni (solo iOS/iPadOS)
      │
@@ -355,14 +470,17 @@ App
      │    └── Anni → Mesi dell'anno → Operazioni del mese → Dettaglio
      │
      ├── Tab "Conti"           (SF Symbol: building.columns)
-     │    ├── Card: Saldo totale
-     │    ├── Conti attivi con saldo → Dettaglio conto
+     │    ├── Card: Patrimonio totale (liquidità e investimenti)
+     │    ├── Conti attivi con liquidità e asset → Dettaglio conto
+     │    │      ├── Asset → Dettaglio asset → Movimenti dell'asset
      │    │      ├── Ultime 5 movimentazioni → Dettaglio
-     │    │      └── "Vedi tutte nello Storico" → Storico filtrato sul conto
+     │    │      ├── "Vedi tutti nello Storico" → Storico filtrato sul conto
+     │    │      └── "+": Nuova operazione · Nuovo trasferimento · Compra asset · Aggiungi asset posseduto
+     │    ├── Strumenti → Dettaglio strumento → Posizioni nei conti → Dettaglio asset
      │    ├── Conti archiviati con saldo diverso da zero
-     │    └── Toolbar: Trasferisci · Gestisci conti
+     │    └── Toolbar: Gestisci conti · "+"
      │
-     └── Editor operazione / trasferimento (sheet modale, aperto da più punti)
+     └── Editor operazione / trasferimento / acquisto e vendita (sheet modale, aperto da più punti)
 ```
 
 L'ordine dei tab è Home · Storico · Conti.
@@ -373,7 +491,7 @@ Le HIG riservano la tab bar alla **navigazione tra sezioni**, non alle azioni. D
 
 - **Opzione A — conforme alle HIG (scelta)**
   - Tab bar con le sole sezioni: Home e Storico, poi Conti dalla 1.16.
-  - Pulsante "+" (`plus`) come `ToolbarItem(placement: .primaryAction)` in Home e Storico.
+  - Pulsante "+" (`plus`) come `ToolbarItem(placement: .primaryAction)` in Home, Storico e Conti. È un menu (`NewItemMenu`), uguale ovunque: **Nuova operazione** · **Nuovo trasferimento**; nel dettaglio di un conto attivo anche **Compra asset** · **Aggiungi asset posseduto**, che partono da quel conto.
 - **Opzione B — "+" al centro della tab bar (richiesta originale, scartata)**
   - Tab centrale "finto" con icona `plus.circle.fill`. Alla selezione si apre lo sheet e si torna al tab precedente.
   - **Solo su iPhone** (size class compatta). Su iPad e Mac si applica comunque l'Opzione A, perché una voce-azione in sidebar non è accettabile.
@@ -381,7 +499,7 @@ Le HIG riservano la tab bar alla **navigazione tra sezioni**, non alle azioni. D
 
 In entrambi i casi su Mac c'è la voce di menu **File › Nuova operazione** con **⌘N** (`CommandGroup(replacing: .newItem)`).
 
-Il trasferimento ha un pulsante proprio, **Trasferisci** (`arrow.left.arrow.right`), nella toolbar del tab Conti e del dettaglio di un conto. Il "+" resta per le operazioni. Su Mac c'è anche **File › Nuovo trasferimento** con **⇧⌘N**.
+Il trasferimento sta nello stesso menu "+": dal dettaglio di un conto parte già da quel conto. Su Mac c'è anche **File › Nuovo trasferimento** con **⇧⌘N**. "+" vuol dire sempre "crea" (PIANO-GRAFICA § 2.2).
 
 ### 7.3 Implementazione della navigazione
 
@@ -393,12 +511,12 @@ Il trasferimento ha un pulsante proprio, **Trasferisci** (`arrow.left.arrow.righ
 - `HistoryRoute`: `.operation(OperationID)`, `.transfer(TransferID)`, `.month(YearMonth)`, `.year(Int)`.
 - `AccountsRoute`: `.account(AccountID)`, `.operation(OperationID)`, `.transfer(TransferID)`.
 - `DataTransferRequest` indica export e import del database (§ 10), per non confonderlo con i trasferimenti tra conti.
-- **"Vedi tutte nello Storico"** dal dettaglio di un conto: `selectedTab = .history`, segmento Operazioni, `historyPath = []` e filtro sul conto, passato dal router al modello dell'elenco.
+- **"Vedi tutti nello Storico"** dal dettaglio di un conto: `selectedTab = .history`, segmento Operazioni, `historyPath = []` e filtro sul conto, passato dal router al modello dell'elenco.
 - **Lo sheet dell'editor è presentato dalla radice**, una sola volta, così ogni punto dell'app lo apre impostando `router.editor`.
-- **"Vedi tutte"** in Home: `selectedTab = .history`, segmento Operazioni, `historyPath = []`.
+- **"Vedi tutti"** in Home: `selectedTab = .history`, segmento Operazioni, `historyPath = []`.
 - **Storico:**
   - compatto (iPhone): `NavigationStack(path:)`;
-  - regolare: su iPad `NavigationSplitView`, con l'elenco in una colonna e il dettaglio nella colonna `detail`; su Mac due colonne affiancate a mano, ridimensionabili, perché la split view annidata nella sidebar dell'app sposta il dettaglio. In entrambi i casi il primo elemento di `historyPath` è la riga selezionata. Su iPad il resto è lo stack del dettaglio; su Mac il dettaglio mostra direttamente l'ultimo elemento, con un tasto indietro.
+  - regolare: su iPad `NavigationSplitView`, con l'elenco in una colonna e il dettaglio nella colonna `detail`; su Mac due colonne affiancate a mano, ridimensionabili, perché la split view annidata nella sidebar dell'app sposta il dettaglio. In entrambi i casi il primo elemento di `historyPath` è la riga selezionata. Su iPad il resto è lo stack del dettaglio; su Mac il dettaglio mostra direttamente l'ultimo elemento: il suo titolo e il tasto indietro (⌘[) stanno nella toolbar della finestra, senza una barra propria.
 - **Conti:** stesso schema dello Storico. Stack su iPhone, `NavigationSplitView` su iPad, due colonne affiancate su Mac.
 - **Stato ripristinabile:** tab selezionato e segmento dello Storico salvati con `@SceneStorage`. Al ritorno dal blocco l'utente ritrova la stessa posizione, ma il dettaglio viene ricaricato dal DB.
 
@@ -407,9 +525,9 @@ Il trasferimento ha un pulsante proprio, **Trasferisci** (`arrow.left.arrow.righ
 | | iPhone | iPad | Mac |
 |---|---|---|---|
 | Navigazione principale | Tab bar in basso | Tab bar in alto, comprimibile in sidebar | Sidebar |
-| Storico | Stack: elenco → dettaglio | `NavigationSplitView` | `NavigationSplitView`, colonne ridimensionabili |
+| Storico | Stack: elenco → dettaglio | `NavigationSplitView` | Due colonne ridimensionabili (§ 7.3) |
 | Conti | Stack: elenco → dettaglio conto | `NavigationSplitView` | Due colonne ridimensionabili, come lo Storico |
-| Editor | Sheet `.large` | Sheet `.formSheet` | Sheet sulla finestra |
+| Editor | Sheet `.large` | Sheet `.formSheet` | Sheet sulla finestra, di due sole misure minime: modulo (460 × 560) e modulo breve (420 × 320) |
 | Impostazioni | Ingranaggio in toolbar Home → sheet | Come iPhone | Finestra propria (⌘,), non la scena `Settings`, che centra il tasto indietro |
 | Blocco | Overlay a tutto schermo | Overlay a tutto schermo | Overlay sulla finestra + ⌃⌘L |
 | Scorciatoie | — | Tastiera esterna: ⌘N, ⇧⌘N, ⌘F, ⌘1/⌘2/⌘3 | ⌘N nuova operazione, ⇧⌘N nuovo trasferimento, ⌘F cerca, ⌘1/⌘2/⌘3 cambia sezione, ⌫ elimina selezione, ⇧⌘E esporta DB, ⇧⌘I importa DB |
@@ -438,39 +556,41 @@ Il database viene aperto e migrato all'avvio. Il passo della valuta compare finc
 
 ### 8.2 Home
 
-**Titolo:** "Home" (large title su iOS).
+**Titolo:** "Home", grande ma fisso nella barra su iOS (§ 9).
 
 **Contenuto, dall'alto verso il basso:**
 
 1. **Selettore del mese:** "‹ Ottobre 2026 ›". Le frecce cambiano mese, il tap sul titolo torna al mese corrente. Freccia "›" disabilitata oltre il mese corrente.
-2. **Card riepilogo:**
+2. **Card riepilogo** (con acquisti e vendite di asset, § 6.4):
    - Entrate (verde, `arrow.down.circle`);
    - Uscite (rosso, `arrow.up.circle`);
    - Saldo del mese (evidenziato).
 3. **Aggiunta rapida:** due pulsanti affiancati **[+ Entrata]** e **[+ Uscita]**, che aprono l'editor con il tipo già impostato.
-4. **Ultime operazioni:**
-   - le **3 più recenti in assoluto**, non filtrate per il mese selezionato, trasferimenti compresi;
+4. **Ultimi movimenti:**
+   - le **3 più recenti in assoluto**, non filtrate per il mese selezionato, trasferimenti e acquisti e vendite di asset compresi;
    - riga: icona categoria, nome categoria, nota troncata, data relativa ("Oggi", "Ieri", "12 ott"), importo con segno;
    - tap sulla riga → dettaglio operazione (push nel tab Home);
-   - link "Vedi tutte" → tab Storico.
-5. **Stato vuoto:** senza operazioni compare `ContentUnavailableView` con il messaggio "Nessuna operazione" e il pulsante "Aggiungi la prima".
+   - link "Vedi tutti" → tab Storico.
+5. **Stato vuoto:** senza movimenti compare `ContentUnavailableView` con il messaggio "Nessun movimento" e il pulsante "Nuova operazione". Lo stesso messaggio vale per gli elenchi vuoti dello Storico.
 
 **Toolbar:** "+" (Opzione A) · ingranaggio Impostazioni (iOS/iPadOS).
 
 ### 8.3 Storico
 
-**Toolbar:** titolo "Storico" + `Picker` a segmenti **Operazioni | Mesi | Anni** (default: Operazioni).
+**Toolbar:** titolo "Storico" + `Picker` a segmenti **Operazioni | Mesi | Anni** (default: Operazioni). Su iOS il titolo è grande ma fisso nella barra (`.inlineLarge`): con il selettore e la ricerca fissati sotto, un titolo che si comprime si alternava con quello piccolo nel rimbalzo in cima.
 
 **Segmento Operazioni:**
 - elenco di tutte le operazioni e dei trasferimenti, raggruppati per giorno con intestazioni ("Oggi", "Ieri", "Lunedì 26 ottobre");
-- `.searchable`: ricerca su nota, nome della categoria e nome del conto (per un trasferimento, dei due conti);
-- menu filtri in toolbar: tipo (Tutte/Entrate/Uscite/Trasferimenti), categoria, conto;
-  - una categoria scelta esclude i trasferimenti, che non ne hanno;
+- `.searchable`: ricerca su nota, nome della categoria e nome del conto (per un trasferimento, dei due conti), nome e simbolo dell'asset. Parte 300 ms dopo l'ultima lettera, non a ogni lettera: scorre tutti i movimenti (ANALISI-DB § 4.1);
+- menu filtri in toolbar: tipo (Tutte/Entrate/Uscite/Trasferimenti/Investimenti), categoria, conto;
+  - una categoria scelta esclude trasferimenti e investimenti, che non ne hanno;
+  - "Investimenti" mostra acquisti, vendite e trasferimenti di asset; un trasferimento non ha importo né effetto sui totali, e con il filtro per conto compare per entrambi i conti; i carichi di asset già posseduti non sono movimenti di liquidità e compaiono solo nel dettaglio dell'asset;
   - il filtro per conto mostra i trasferimenti in cui il conto è origine o destinazione, con "−" se escono da quel conto e "+" se ci entrano. Senza filtro un trasferimento non ha segno;
   - il filtro per conto attivo compare anche come etichetta sopra l'elenco, chiudibile con una ×;
 - swipe a sinistra → **Elimina**, con conferma;
 - swipe a destra → **Modifica**;
-- su Mac: menu contestuale con le stesse azioni, selezione con tastiera, ⌫ per eliminare;
+- menu contestuale con le stesse azioni (pressione prolungata su iPhone e iPad, clic secondario su Mac); su Mac anche selezione con tastiera e ⌫ per eliminare;
+- le stesse azioni valgono per i movimenti in Home, nel dettaglio di un conto e nel dettaglio di un asset (`movementActions`, PIANO-GRAFICA § 2.5). Se l'eliminazione non riesce, un avviso dice perché: per esempio che una vendita successiva supererebbe le quote possedute;
 - caricamento a pagine per elenchi lunghi, ad esempio 100 righe per volta.
 
 **Segmento Mesi:**
@@ -487,6 +607,7 @@ Il database viene aperto e migrato all'avvio. Il passo della valuta compare finc
 
 ### 8.4 Dettaglio operazione
 
+- Titolo: "Entrata" o "Uscita".
 - In alto, grande: importo con segno e colore, poi categoria con icona.
 - Campi: data (formato esteso), conto, nota, data di creazione e di ultima modifica (in piccolo).
 - Toolbar:
@@ -528,33 +649,36 @@ Il database viene aperto e migrato all'avvio. Il passo della valuta compare finc
 | Sicurezza | Sblocco con Face ID/Touch ID (switch), Cambia PIN, Blocco automatico (solo Mac: 1/5/15/30 min) |
 | Dati | Gestisci categorie, Gestisci conti, Esporta database, Importa database, Annulla ultimo import, Esporta CSV (§ 10), Includi nei backup di sistema (§ 5.5) |
 | Generale | Valuta (sempre in sola lettura in v1) |
-| Informazioni | Versione, privacy ("I tuoi dati non lasciano mai questo dispositivo") |
+| Informazioni | Versione, licenze delle componenti di terze parti (SQLCipher, GRDB), privacy ("I tuoi dati non lasciano mai questo dispositivo") |
 
 - **Cambia PIN:** chiede il PIN attuale e quello nuovo (con conferma). Poi salva nel Keychain un nuovo salt e il nuovo hash, e azzera il contatore dei tentativi.
 - **Gestisci categorie:** elenco diviso per Entrate/Uscite. Si possono aggiungere, rinominare, scegliere icona e colore, riordinare e archiviare.
+- **Editor di categorie e conti:** titoli "Nuova categoria" / "Modifica categoria" e "Nuovo conto" / "Modifica conto"; come gli editor dei movimenti, con modifiche non salvate chiedono "Scartare le modifiche?" e non si chiudono trascinando.
 - **Gestisci conti:** stesse funzioni. Rimuovere un conto con saldo diverso da zero, che venga cancellato o archiviato, mostra prima un avviso: "Su questo conto restano [saldo]. Prima di rimuoverlo puoi trasferirli su un altro conto.", con i pulsanti "Trasferisci" (solo se c'è un altro conto attivo) e "Rimuovi comunque". L'editor si apre sopra la schermata dei conti, perché su Mac le Impostazioni sono una finestra a parte.
 
 ### 8.7 Conti
 
-**Titolo:** "Conti" (large title su iOS).
+**Titolo:** "Conti", grande ma fisso nella barra su iOS (§ 9).
 
-- **Card del saldo totale**, con il segno esplicito.
-- **Elenco dei conti attivi**, nell'ordine scelto in Gestisci conti: nome e saldo. Tap → dettaglio del conto.
+- **Card del patrimonio totale**, con il segno esplicito, e sotto liquidità e investimenti (senza segno). Senza asset resta il saldo totale di prima.
+- **Elenco dei conti attivi**, nell'ordine scelto in Gestisci conti: nome e liquidità; sotto, se il conto ha asset, "Investimenti" con il loro valore. Tap → dettaglio del conto.
+- **Strumenti:** riga che apre l'anagrafica (§ 8.9).
 - **Conti archiviati** con saldo diverso da zero, in una sezione a parte comprimibile.
-- **Toolbar:** **Trasferisci** · **Gestisci conti** (la stessa schermata delle Impostazioni).
-- Con un solo conto attivo, "Trasferisci" apre l'avviso "Per trasferire servono almeno due conti", con il pulsante "Aggiungi un conto".
+- **Toolbar:** **Gestisci conti** (la stessa schermata delle Impostazioni) · menu **"+"** (§ 7.2). Con meno di due conti attivi, "Nuovo trasferimento" propone di aggiungerne uno.
+- Con un solo conto attivo, "Nuovo trasferimento" apre l'avviso "Serve un altro conto", con il pulsante "Aggiungi un conto". Lo stesso titolo hanno gli editor dei trasferimenti senza un altro conto.
 
 **Dettaglio conto:**
-- saldo del conto, grande;
-- **ultime 5 movimentazioni** del conto, con il segno relativo al conto anche per i trasferimenti → dettaglio;
-- **"Vedi tutte nello Storico"** → Storico › Operazioni filtrato sul conto;
-- toolbar: **Trasferisci**, con il conto già impostato come origine. Non c'è nel dettaglio di un conto archiviato, perché l'editor propone solo conti attivi.
+- come nell'elenco dei conti: con asset, il patrimonio grande e sotto liquidità e investimenti; senza, il saldo;
+- **sezione Asset** (§ 8.9), con "Mostra chiusi" per gli asset a quantità zero;
+- **ultimi 5 movimenti** del conto, nella sezione "Ultimi movimenti", con il segno relativo al conto anche per i trasferimenti → dettaglio;
+- **"Vedi tutti nello Storico"** → Storico › Operazioni filtrato sul conto;
+- toolbar: menu **"+"** (§ 7.2) con **Nuova operazione**, **Nuovo trasferimento** (dal conto) e **Compra asset** · **Aggiungi asset posseduto**. Non c'è nel dettaglio di un conto archiviato, perché gli editor propongono solo conti attivi.
 
 ### 8.8 Trasferimento
 
 **Riga negli elenchi:** simbolo `arrow.left.arrow.right` sul colore `transfer` del DesignSystem, titolo "Conto A → Conto B", nota, data relativa, importo (§ 8.3 per il segno). VoiceOver: "Trasferimento, 200 euro, da Conto principale a Risparmi, oggi".
 
-**Dettaglio:** importo, conti "Da" e "A", data estesa, nota, date di creazione e di ultima modifica. Toolbar: **Modifica** · **Elimina** (con conferma).
+**Dettaglio:** titolo "Trasferimento"; importo, conti "Da" e "A", data estesa, nota, date di creazione e di ultima modifica. Toolbar: **Modifica** · **Elimina** (con conferma).
 
 **Editor** (sheet, come § 8.5). Titolo "Nuovo trasferimento" / "Modifica trasferimento".
 
@@ -571,14 +695,62 @@ Il database viene aperto e migrato all'avvio. Il passo della valuta compare finc
 - In modifica, un conto archiviato già usato dal trasferimento resta selezionato e visibile.
 - Annulla, modifiche non salvate, ⏎ ed ⎋ e feedback aptico come nell'editor di operazione.
 
+### 8.9 Asset
+
+Calcoli nel § 6.4, motivazioni in [PIANO-ASSET.md](PIANO-ASSET.md) e [PIANO-ANAGRAFICA-ASSET.md](PIANO-ANAGRAFICA-ASSET.md). Tipi: Azioni, ETF, Obbligazioni, Criptovalute, Materie prime, Altro, ognuno con il suo simbolo.
+
+**Strumenti** (Conti › Strumenti): l'anagrafica.
+- In cima **Nuovo strumento**: nome, simbolo e tipo, tutti obbligatori. Un altro strumento con lo stesso nome e simbolo è rifiutato.
+- Una riga per strumento: icona del tipo, simbolo, nome e prezzo attuale con la data (o "Prezzo da inserire"), valore e quote su tutti i conti. Gli archiviati sotto "Mostra archiviati".
+- **Dettaglio strumento:** valore e profitto/perdita complessivi; prezzo attuale con **Aggiorna prezzo** (vale per tutti i conti), quote e costo di carico su tutti i conti, simbolo e tipo; **Nei conti**, una riga per posizione con quote, prezzo medio, valore e profitto → dettaglio asset; **Prezzi**, lo storico dal più recente, con l'origine, e i prezzi manuali che si tolgono scorrendo; menu **Altro** con Modifica, Archivia o Ripristina, ed Elimina se nessun conto lo ha mai usato.
+
+**Riga nel dettaglio del conto:** simbolo del tipo, nome e simbolo (`VWCE`), quantità, valore, profitto/perdita in valore e percentuale, verde o rosso con il segno. VoiceOver: "ETF, VWCE, 12 quote, 1.320 euro, in profitto del 6,4 %".
+
+**Dettaglio asset:**
+- in alto, come gli altri dettagli: valore grande, poi icona e nome, poi profitto/perdita non realizzati in valore e percentuale;
+- sotto, i pulsanti **Compra** · **Vendi** · **Trasferisci** (verso un altro conto), solo quelli possibili;
+- profitto/perdita realizzati;
+- quantità, prezzo medio di carico, prezzo attuale con la data dell'ultimo aggiornamento, o "prezzo da inserire";
+- **Aggiorna prezzo**: prezzo per unità (fino a 8 decimali) e data, default oggi;
+- movimenti dell'asset, compresi i carichi di asset già posseduti → dettaglio del movimento con Modifica ed Elimina;
+- **Aggiorna prezzo** e **Modifica strumento** (nel menu) agiscono sullo strumento, per tutti i conti; **Lo strumento in tutti i conti** apre il suo dettaglio;
+- toolbar: menu con **Modifica strumento** e **Archivia** o **Elimina**.
+- **Trasferisci:** quantità (default tutta), conto di destinazione, data e nota. Le quote vanno nella posizione dello stesso strumento, creata se il conto non ce l'ha. Sotto, il prezzo medio che arriva. In modifica restano fissi. Dettagli in [PIANO-ASSET.md § 5](PIANO-ASSET.md#5-estensione-trasferimento-di-asset-tra-conti).
+
+**Riga di acquisto e vendita negli elenchi:** simbolo `arrow.down.to.line` per l'acquisto e `arrow.up.to.line` per la vendita (`tray.and.arrow.down` per un asset già posseduto, nel dettaglio dell'asset), sul colore `investment` del DesignSystem, titolo "Acquisto VWCE" / "Vendita BTC", sotto quantità e conto, importo con "−" per l'acquisto e "+" per la vendita.
+
+**Editor Compra / Vendi** (sheet, come § 8.5):
+
+| Campo | Controllo | Default | Validazione |
+|---|---|---|---|
+| Strumento | `Picker`: "In questo conto", poi "Altri strumenti" dell'anagrafica (acquisto e carico), poi "Nuovo strumento" | L'asset da cui si è partiti | Obbligatorio |
+| Quantità | Campo numerico, fino a 8 decimali | Vuoto | > 0; in vendita non oltre il posseduto alla data |
+| Prezzo unitario | Campo numerico, fino a 8 decimali | Il prezzo attuale, se c'è | > 0 |
+| Totale | Quantità × prezzo, arrotondato al centesimo; correggibile con l'importo esatto del broker | — | > 0; in acquisto non oltre la liquidità del conto |
+| Data | `DatePicker` (solo data) | Oggi | Nessun limite |
+| Nota | `TextField` multilinea | Vuota | Facoltativa, massimo 200 caratteri |
+
+- Sotto il totale: liquidità disponibile (acquisto) o quantità posseduta (vendita). Oltre il limite non si salva.
+- Nessun campo per le commissioni: si includono nel totale.
+- Il prezzo parte da quello attuale dello strumento; dopo il salvataggio il prezzo del movimento entra nello storico (§ 6.4).
+- **Nuovo strumento:** nome, simbolo e tipo, obbligatori. Con nome e simbolo già nell'anagrafica si usa quello esistente, e un avviso lo dice.
+
+**Aggiungi asset posseduto:** nuovo asset o asset del conto, quantità, prezzo medio di carico oppure costo totale, data (default oggi). "Non cambia la liquidità del conto."
+
+**Archiviazione:** un asset senza movimenti si elimina; con movimenti si archivia e non si può più comprare. Con quantità diversa da zero, archiviarlo chiede conferma: il suo valore resta nel patrimonio.
+
 ---
 
 ## 9. Linee guida UI trasversali
 
 - **HIG:**
-  - large title su iOS;
+  - nelle sezioni principali (Home, Storico, Conti) titolo grande ma fisso nella barra (`.inlineLarge`), uguale ovunque: un titolo che si comprime, con selettore e ricerca fissati sotto, scattava nel rimbalzo in cima (§ 8.3);
   - SF Symbols per tutte le icone;
-  - colori semantici di sistema più tre token del DesignSystem: `income` (verde), `expense` (rosso) e `transfer` (blu/indaco), con varianti chiare e scure.
+  - su Mac gli elenchi con lo stile `.inset`; fanno eccezione le colonne di Storico e Conti, in stile sidebar, perché con `.inset` il Mac a volte non misura le righe e taglia quelle più alte;
+  - componenti comuni del DesignSystem invece di layout copiati: `CircleIcon` per le icone su cerchio colorato, `MovementRowLayout` per le righe dei movimenti, `DetailHeader` per le testate dei dettagli, `ActionButtonRow` per i pulsanti d'azione, `HeroSymbol` per il simbolo grande delle schermate a tutto schermo (64 pt, con il Dynamic Type); misure ripetute in `DesignMetrics` e `sheetFrame()`;
+  - pulsanti principali in vetro: `.glassProminent` per l'azione principale di una schermata, `.glass` per i pulsanti d'azione;
+  - colori di stato: rosso per un errore che impedisce di salvare, arancione per un avviso che lo lascia fare (per esempio un trasferimento oltre il saldo). Il colore `transfer` non si usa mai per testi toccabili, perché è vicino al blu dell'accento;
+  - colori semantici di sistema più quattro token del DesignSystem: `income` (verde), `expense` (rosso), `transfer` (blu/indaco) e `investment` (per acquisti e vendite di asset), con varianti chiare e scure.
 - **Accessibilità:**
   - Dynamic Type supportato fino alle dimensioni di accessibilità;
   - etichette VoiceOver sugli importi (es. "Uscita, 45 euro e 20, Spesa, oggi");
@@ -620,13 +792,14 @@ Il database viene aperto e migrato all'avvio. Il passo della valuta compare finc
 
 ### 10.3 Export
 
+Con la cifratura (§ 5.7) la copia esce in chiaro anche dal database cifrato: si apre su un altro dispositivo, con un'altra chiave, e a proteggerla è la password facoltativa.
+
 - **Punti di accesso:**
   - Impostazioni › Dati › **Esporta database**;
   - su Mac anche **File › Esporta database…** (⇧⌘E).
 - **Procedura:**
-  1. copia consistente del DB in un file temporaneo con l'API di backup di GRDB (`try dbPool.backup(to: destinationQueue)`), sicura anche con l'app in uso;
-  2. `VACUUM` sulla copia, per un file compatto e senza WAL separato;
-  3. consegna all'utente:
+  1. copia consistente del DB in un file temporaneo con `sqlcipher_export`, sulla connessione di scrittura, sicura anche con l'app in uso. Il file è compatto e senza WAL separato. L'API di backup di SQLite, usata prima della cifratura, non copia tra un file cifrato e uno in chiaro;
+  2. consegna all'utente:
      - **iOS/iPadOS:** foglio di condivisione di sistema, che include AirDrop, Salva su File, Mail e Messaggi. Non `ShareLink`, che non segnala quando ha finito;
      - **macOS:** `fileMover`, cioè il pannello Salva, che sposta il file temporaneo dove sceglie l'utente.
 - **Opzioni** prima dell'export: "Proteggi con password", attiva di default. Password di almeno 8 caratteri, con conferma. Non è recuperabile: se viene dimenticata, il file non si apre più.
@@ -634,6 +807,8 @@ Il database viene aperto e migrato all'avvio. Il passo della valuta compare finc
 - Dopo l'export, il file temporaneo viene cancellato.
 
 ### 10.4 Import
+
+Con la cifratura (§ 5.7) il file controllato viene cifrato con la chiave del dispositivo prima della sostituzione, e le copie di sicurezza sono cifrate.
 
 - **Punti di accesso:**
   - Impostazioni › Dati › **Importa database** (`fileImporter`, filtrato sul tipo `.homefinances`);
@@ -646,8 +821,9 @@ Il database viene aperto e migrato all'avvio. Il passo della valuta compare finc
 1. Copia del file scelto in una cartella temporanea dell'app (con `startAccessingSecurityScopedResource` se serve). Se il file è protetto si chiede la password e lo si decifra; con una password errata si può riprovare.
 2. **Validazione** del file copiato, aperto in sola lettura:
    - è un database SQLite valido, `PRAGMA integrity_check` restituisce `ok` e `foreign_key_check` non trova errori;
-   - contiene le tabelle attese e `app_metadata`. Un file con la sola migrazione `v1` non ha `transfer` ed è accettato: la `v2` si esegue dopo l'import;
+   - contiene le tabelle attese e `app_metadata`; un file esportato prima del consolidamento dello schema (§ 6.2) è rifiutato;
    - ogni trasferimento ha conti di origine e destinazione diversi;
+   - ogni movimento di asset ha tipo, quantità e importo validi; ogni trasferimento di asset collega asset esistenti di conti diversi con la stessa valuta; strumenti e prezzi sono leggibili e i prezzi non negativi; ripercorrendo tutti gli asset insieme, nessuna vendita o trasferimento supera le quote possedute in quel momento;
    - il file non è attendibile: si rifiuta se contiene trigger o viste, che eseguirebbero codice del file, se le migrazioni applicate non sono una sequenza iniziale di quelle dell'app, se lo schema è diverso da quello che l'app crea con le stesse migrazioni, o se una riga non è leggibile;
    - versione dello schema:
      - **uguale o precedente** → accettato; le migrazioni si eseguono dopo l'import;
@@ -657,7 +833,7 @@ Il database viene aperto e migrato all'avvio. Il passo della valuta compare finc
 | | Dati attuali (questo dispositivo) | File da importare |
 |---|---|---|
 | Ultima modifica | data/ora + dispositivo | data/ora + dispositivo |
-| Movimenti (operazioni + trasferimenti) | numero | numero |
+| Movimenti (operazioni, trasferimenti, acquisti, vendite e trasferimenti di asset) | numero | numero |
 | Movimento più recente | data | data |
 
    - Se i dati attuali sono **più recenti** del file, compare un avviso in evidenza: "I dati su questo dispositivo sono più recenti del file. Importando perderai le modifiche successive al [data]."
@@ -681,6 +857,8 @@ Il database viene aperto e migrato all'avvio. Il passo della valuta compare finc
 - Impostazioni › Dati › **Esporta CSV**, per l'uso in Excel o Numbers.
 - Campi: `data;tipo;importo;valuta;categoria;conto;nota`, separatore `;`, UTF-8 con BOM, importi con la virgola decimale.
 - Un trasferimento è una riga sola: `tipo` = "Trasferimento", `categoria` vuota, `conto` = "Conto A → Conto B".
+- Acquisti e vendite di asset: una riga per movimento, `tipo` = "Acquisto" / "Vendita", `categoria` vuota, nella nota l'asset e la quantità. I carichi di asset già posseduti non sono movimenti di liquidità e non ci sono.
+- Trasferimenti di asset: una riga, `tipo` = "Trasferimento asset", importo vuoto, `conto` = "Conto A → Conto B", nella nota l'asset e la quantità.
 - Non è reimportabile: per spostare i dati tra dispositivi si usa il file `.homefinances`.
 - Un testo che inizia con `=`, `+`, `-` o `@` viene preceduto da `'`, perché Excel lo eseguirebbe come formula.
 
@@ -702,8 +880,11 @@ Il database viene aperto e migrato all'avvio. Il passo della valuta compare finc
   - vincoli (importo > 0, coerenza tipo/categoria, `RESTRICT` sulle FK);
   - aggregati mensili e annuali, compresi i casi limite: fine mese, anni bisestili, mesi senza operazioni;
   - trasferimenti: vincoli (conti diversi, stessa valuta, `RESTRICT`), elenco dei movimenti con ordine, pagine, filtri e ricerca, saldi dei conti, totali del mese invariati;
-  - migrazione di un database `v1` con dati.
-- Feature (modelli `@Observable`): editor di operazione e di trasferimento, Home, Storico con i movimenti e i filtri, tab Conti.
+  - copia di sicurezza prima di una migrazione da applicare;
+  - asset: costo medio (acquisti a prezzi diversi, vendita parziale, vendita totale e nuovo acquisto, carico pregresso), realizzato e non realizzato, quantità e prezzi a 8 decimali, liquidità con acquisti e vendite ma senza carichi, aggregati del mese con gli investimenti, acquisto oltre la liquidità e vendita oltre il posseduto rifiutati anche modificando o eliminando un movimento passato;
+  - strumenti condivisi tra conti, storico dei prezzi, nomi unici;
+  - **prestazioni** (`PerformanceTests`): dieci anni di dati in un database cifrato su file (50.000 operazioni, 5.000 trasferimenti, 50 strumenti con 5.000 movimenti), con i tempi di Storico, saldi, posizioni, anagrafica, totali e scritture. Partono solo con la variabile d'ambiente `HF_PERFORMANCE=1` (in Xcode: Product › Scheme › Edit Scheme › Test › Arguments); stampano i tempi e falliscono oltre 1 s per una lettura e 2 s per una scrittura.
+- Feature (modelli `@Observable`): editor di operazione, di trasferimento, di acquisto e vendita e di asset posseduto, Home, Storico con i movimenti e i filtri, tab Conti con gli asset.
 - `Security`:
   - verifica del PIN corretto e di uno errato;
   - progressione dei tempi di attesa;
@@ -716,6 +897,7 @@ Il database viene aperto e migrato all'avvio. Il passo della valuta compare finc
 - export → import: i dati importati sono identici (conteggi e checksum per tabella), incluso `app_metadata`;
 - import di un file con schema precedente → migrazioni eseguite correttamente, anche di un file `v1` senza trasferimenti;
 - export → import con trasferimenti: stessi conti e stessi saldi;
+- export → import con asset: stesse posizioni, stessi prezzi e stessa liquidità; import di un file `v2`;
 - import rifiutato in questi casi:
   - schema più recente;
   - file non SQLite;
@@ -723,6 +905,7 @@ Il database viene aperto e migrato all'avvio. Il passo della valuta compare finc
   - `integrity_check` fallito;
   - migrazioni non in sequenza, o schema diverso da quello della stessa versione;
   - trasferimento da un conto a sé stesso;
+  - vendita di un asset oltre la quantità posseduta;
 - errore simulato durante la sostituzione → ripristino automatico della copia di sicurezza, senza perdita di dati;
 - rotazione delle copie di sicurezza (ne restano 3) e "Annulla ultimo import";
 - export eseguito mentre è in corso una scrittura → file consistente.
@@ -736,11 +919,23 @@ Il database viene aperto e migrato all'avvio. Il passo della valuta compare finc
 - blocco al ritorno dal background, anche con aperti l'editor di trasferimento o Gestisci conti;
 - trasferimento dal tab Conti → saldi aggiornati nei due conti → presente nello Storico e tra le ultime operazioni della Home;
 - filtro per conto nello Storico: segno giusto sui trasferimenti in entrata e in uscita, etichetta "Conto: …" che si chiude con la ×;
-- "Vedi tutte nello Storico" dal dettaglio di un conto → Storico già filtrato → togliendo il filtro compare tutto;
+- "Vedi tutti nello Storico" dal dettaglio di un conto → Storico già filtrato → togliendo il filtro compare tutto;
 - "Trasferisci" con un solo conto attivo → avviso e "Aggiungi un conto";
 - rimozione di un conto con saldo → avviso, "Trasferisci" e "Rimuovi comunque", anche dalla finestra delle Impostazioni su Mac;
 - su Mac e iPad un solo "Trasferisci" con un conto selezionato, e ⇧⌘N / ⌘3 da tastiera;
-- VoiceOver e dimensioni di accessibilità sulle righe dei trasferimenti e dei conti.
+- VoiceOver e dimensioni di accessibilità sulle righe dei trasferimenti e dei conti;
+- asset già posseduto su un conto → liquidità invariata → "Aggiorna prezzo" → profitto/perdita;
+- acquisto oltre la liquidità rifiutato; acquisto valido → liquidità ridotta, uscita nel mese, riga nello Storico e filtro "Investimenti";
+- vendita parziale → prezzo medio invariato, realizzato corretto, entrata nel mese;
+- trasferimento di parte delle quote su un altro conto, con "Nuovo asset", copia di quello di origine, → stesso prezzo medio nei due conti, liquidità e totali del mese invariati → presente nello Storico per entrambi i conti, senza importo;
+- eliminazione di un trasferimento le cui quote sono già state vendute → rifiutata con la spiegazione;
+- Conti › Strumenti › Aggiorna prezzo → stesso prezzo in tutti i conti che hanno lo strumento; un prezzo manuale tolto → torna quello dell'ultimo acquisto del giorno;
+- Compra in un conto senza lo strumento → "Altri strumenti" con il prezzo attuale → nasce la posizione;
+- nuovo strumento con nome e simbolo già presenti → rifiutato nell'anagrafica, riusato in Compra con l'avviso;
+- installazione da zero su iPhone, iPad e Mac dopo il consolidamento del database: onboarding, conti, operazioni, strumenti e asset;
+- due conti o due categorie dello stesso tipo con lo stesso nome → rifiutati con il messaggio;
+- import di un file esportato prima del consolidamento → rifiutato, dati invariati;
+- VoiceOver e dimensioni di accessibilità sulle righe degli asset e nel loro dettaglio.
 
 **Prove manuali per piattaforma:** iPhone (compatto), iPad (regolare + Split View/Stage Manager), Mac (finestra ridimensionata al minimo).
 
@@ -761,13 +956,15 @@ Il database viene aperto e migrato all'avvio. Il passo della valuta compare finc
 
 Dopo la v1: **conti e trasferimenti**, in 8 step, descritti in [PIANO-CONTI-TRASFERIMENTI.md](PIANO-CONTI-TRASFERIMENTI.md).
 
+**Prima del primo rilascio:**
+- togliere `eraseDatabaseOnSchemaChange` da `AppDatabase.migrator` (PIANO-CONSOLIDAMENTO-DB, decisione 6): dopo il rilascio un cambio di schema non deve mai cancellare dati;
+- da lì in poi, nessuna modifica alla migrazione `v1`: ogni cambiamento con una migrazione nuova (§ 6.2).
+
 ---
 
 ## 13. Fuori scope v1 (possibili evoluzioni)
 
-- **Cifratura del database con SQLCipher**, con la chiave protetta da PIN / biometria. Il codice è già predisposto (§ 5.6).
-  - Il punto critico è l'integrazione GRDB + SQLCipher con Swift Package Manager, che richiede una build personalizzata o un fork.
-  - Su Mac è l'unico modo per avere il file cifrato indipendentemente da FileVault.
+- Rotazione della chiave del database (ricifrare tutto con una chiave nuova), dopo la cifratura del § 5.7.
 - Sincronizzazione **automatica** tra dispositivi e unione (merge) di database diversi. In v1 la sincronizzazione è manuale (§ 10). Gli UUID e `updated_at` sono già predisposti.
 - Multi-valuta con conversione, compresi i trasferimenti tra conti con valute diverse.
 - Trasferimenti ricorrenti.
@@ -776,6 +973,7 @@ Dopo la v1: **conti e trasferimenti**, in 8 step, descritti in [PIANO-CONTI-TRAS
 - Widget, App Intents / Siri, Apple Watch.
 - Import da CSV o estratti conto bancari.
 - Allegati (foto degli scontrini).
+- Asset: prezzi scaricati dalla rete, facoltativi, che però violerebbero il principio "nessun dato in rete" (§ 2); commissioni come campo a sé; dividendi e cedole collegati all'asset (oggi si registrano come entrate); asset in un'altra valuta; frazionamenti; metodi FIFO o per lotti; storico dei prezzi e grafici del portafoglio.
 
 ---
 
@@ -791,3 +989,5 @@ Dopo la v1: **conti e trasferimenti**, in 8 step, descritti in [PIANO-CONTI-TRAS
 | 6 | ~~Libreria di accesso dati~~ | **Decisa:** SQLite + GRDB diretto |
 | 7 | ~~Database incluso nel backup di sistema~~ | **Decisa:** a scelta dell'utente nelle Impostazioni, incluso di default |
 | 8 | ~~Trasferimenti tra conti e tab Conti~~ | **Decise** il 7 novembre 2026: le 10 scelte sono in [PIANO-CONTI-TRASFERIMENTI.md § 4](PIANO-CONTI-TRASFERIMENTI.md#4-decisioni) |
+| 9 | ~~Cifratura del database~~ | **Decisa** il 14 novembre 2026: SQLCipher, chiave protetta da PIN, Secure Enclave e biometria; le 7 scelte sono in [PIANO-CIFRATURA.md § 5](PIANO-CIFRATURA.md#5-decisioni) |
+| 10 | ~~Asset nei conti~~ | **Decisi** il 5 dicembre 2026: prezzo inserito a mano, acquisti e vendite nelle entrate e uscite, costo medio; le 14 scelte sono in [PIANO-ASSET.md § 4](PIANO-ASSET.md#4-decisioni), le 9 sul trasferimento di asset nel § 5.6 |

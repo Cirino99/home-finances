@@ -123,8 +123,9 @@ public final class OperationEditorModel {
                 accountID = operation.accountID
                 date = operation.date.date(in: calendar) ?? date
                 note = operation.note ?? ""
-            case .newTransfer, .editTransfer:
-                // La radice apre `TransferEditorView` per queste richieste: qui non sono valide.
+            case .newTransfer, .editTransfer, .newTrade, .editTrade,
+                 .newAssetTransfer, .editAssetTransfer, .newInstrument, .editInstrument, .updateInstrumentPrice:
+                // La radice apre gli altri editor per queste richieste: qui non sono valide.
                 loadState = .failed
                 return
             }
@@ -147,7 +148,8 @@ public final class OperationEditorModel {
                 try await operations.create(draft)
             case .edit(let id):
                 try await operations.update(id, with: draft)
-            case .newTransfer, .editTransfer:
+            case .newTransfer, .editTransfer, .newTrade, .editTrade,
+                 .newAssetTransfer, .editAssetTransfer, .newInstrument, .editInstrument, .updateInstrumentPrice:
                 return false
             }
             return true

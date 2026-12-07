@@ -21,7 +21,7 @@ struct HistoryRouteRow<Content: View>: View {
 
 #if os(iOS)
 /// Campo di ricerca sotto il picker dei segmenti.
-private struct HistorySearchField: View {
+struct HistorySearchField: View {
     @Binding var text: String
     let isFocused: FocusState<Bool>.Binding
 
@@ -50,6 +50,24 @@ private struct HistorySearchField: View {
         .padding(.bottom, 8)
     }
 }
+
+/// Barra di ricerca propria, per "Operazioni del mese": nell'elenco completo la ricerca sta nella stessa
+/// barra del selettore dei segmenti, in `HistoryRoot`.
+private struct OwnSearchBar: ViewModifier {
+    let isEnabled: Bool
+    @Binding var text: String
+    let isFocused: FocusState<Bool>.Binding
+
+    func body(content: Content) -> some View {
+        if isEnabled {
+            content.safeAreaBar(edge: .top, spacing: 0) {
+                HistorySearchField(text: $text, isFocused: isFocused)
+            }
+        } else {
+            content
+        }
+    }
+}
 #endif
 
 /// Segmento Operazioni e vista "Operazioni del mese" (§ 8.3): operazioni e trasferimenti.
@@ -57,11 +75,19 @@ struct OperationListView: View {
     let selection: Binding<HistoryRoute?>?
     @State private var model: OperationListModel
     @State private var pendingDeletion: MovementID?
+    /// Testo cercato nella barra di `HistoryRoot` su iPhone e iPad; `nil` se la ricerca è di questa vista.
+    let searchText: Binding<String>?
     @FocusState private var isSearchFocused: Bool
     @Environment(AppRouter.self) private var router
 
-    init(month: YearMonth?, repositories: HistoryRepositories, selection: Binding<HistoryRoute?>? = nil) {
+    init(
+        month: YearMonth?,
+        repositories: HistoryRepositories,
+        selection: Binding<HistoryRoute?>? = nil,
+        searchText: Binding<String>? = nil
+    ) {
         self.selection = selection
+        self.searchText = searchText
         _model = State(initialValue: OperationListModel(month: month, repositories: repositories))
     }
 
@@ -97,8 +123,11 @@ struct OperationListView: View {
         .searchFocused($isSearchFocused)
         #else
         // Non `.searchable`: starebbe sopra il picker dei segmenti e lo sposterebbe a ogni cambio di segmento.
-        .safeAreaBar(edge: .top, spacing: 0) {
-            HistorySearchField(text: $model.searchText, isFocused: $isSearchFocused)
+        .modifier(OwnSearchBar(isEnabled: searchText == nil, text: $model.searchText, isFocused: $isSearchFocused))
+        .onChange(of: searchText?.wrappedValue, initial: true) { _, text in
+            if let text {
+                model.searchText = text
+            }
         }
         .scrollDismissesKeyboard(.interactively)
         #endif
@@ -113,25 +142,14 @@ struct OperationListView: View {
                 filterMenu
             }
         }
-        .confirmationDialog(
-            deletionTitle,
-            isPresented: isConfirmingDeletion,
-            titleVisibility: .visible,
-            presenting: pendingDeletion
-        ) { id in
-            Button("Elimina", role: .destructive) { delete(id) }
-        }
-        .alert(
-            "Eliminazione non riuscita",
-            isPresented: Binding(get: { model.deleteFailed }, set: { _ in model.clearDeleteFailure() })
-        ) {
-            Button("OK", role: .cancel) {}
-        }
+        .movementDeletionAlert(Binding(get: { model.deleteError }, set: { _ in model.clearDeleteFailure() }))
         #if os(macOS)
         .onDeleteCommand {
             switch selection?.wrappedValue {
             case .operation(let id): pendingDeletion = .operation(id)
             case .transfer(let id): pendingDeletion = .transfer(id)
+            case .assetTrade(let id): pendingDeletion = .assetTrade(id)
+            case .assetTransfer(let id): pendingDeletion = .assetTransfer(id)
             default: break
             }
         }
@@ -146,60 +164,28 @@ struct OperationListView: View {
         Day(containing: Date())
     }
 
-    /// Solo dall'elenco completo, non da "Operazioni del mese".
+    /// Solo dall'elenco completo, non da "Operazioni del mese". Se la ricerca sta nella barra di
+    /// `HistoryRoot`, il focus lo dà lei.
     private func focusSearchIfPending() {
-        guard router.isSearchPending, model.month == nil else { return }
+        guard router.isSearchPending, model.month == nil, searchText == nil else { return }
         router.isSearchPending = false
         isSearchFocused = true
     }
 
-    /// "Vedi tutte nello Storico" da un conto (§ 8.7). Come la ricerca, vale per l'elenco completo.
+    /// "Vedi tutti nello Storico" da un conto (§ 8.7). Come la ricerca, vale per l'elenco completo.
     private func applyPendingAccountFilter() {
         guard model.month == nil, let account = router.pendingHistoryAccountFilter else { return }
         router.pendingHistoryAccountFilter = nil
+        // Anche il campo della barra comune: altrimenti mostrerebbe un testo che non filtra più nulla.
+        searchText?.wrappedValue = ""
         model.show(account: account)
-    }
-
-    private var isConfirmingDeletion: Binding<Bool> {
-        Binding(
-            get: { pendingDeletion != nil },
-            set: { isPresented in
-                if !isPresented {
-                    pendingDeletion = nil
-                }
-            }
-        )
-    }
-
-    private var deletionTitle: LocalizedStringKey {
-        if case .transfer = pendingDeletion {
-            "Eliminare questo trasferimento?"
-        } else {
-            "Eliminare questa operazione?"
-        }
     }
 
     private func row(_ item: MovementListItem) -> some View {
         HistoryRouteRow(route: HistoryRoute(item.id), isSelectable: selection != nil) {
             MovementRow(item: item, today: today, account: model.accountID)
         }
-        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-            // Senza ruolo distruttivo: la riga deve restare finché non arriva la conferma.
-            Button("Elimina", systemImage: "trash") { pendingDeletion = item.id }
-                .tint(.red)
-        }
-        .swipeActions(edge: .leading) {
-            Button("Modifica", systemImage: "pencil") { edit(item.id) }
-                .tint(.accentColor)
-        }
-        .contextMenu {
-            Button("Modifica", systemImage: "pencil") { edit(item.id) }
-            Button("Elimina", systemImage: "trash", role: .destructive) { pendingDeletion = item.id }
-        }
-    }
-
-    private func edit(_ id: MovementID) {
-        router.editor = EditorRequest(editing: id)
+        .movementActions(item.id, pendingDeletion: $pendingDeletion) { delete(item.id) }
     }
 
     private func delete(_ id: MovementID) {
@@ -228,9 +214,9 @@ struct OperationListView: View {
                 }
             } else {
                 ContentUnavailableView {
-                    Label("Nessuna operazione", systemImage: "tray")
+                    Label("Nessun movimento", systemImage: "tray")
                 } actions: {
-                    Button("Aggiungi la prima") { router.newOperation() }
+                    Button("Nuova operazione") { router.newOperation() }
                 }
             }
         }
@@ -244,9 +230,10 @@ struct OperationListView: View {
                 Text("Entrate").tag(MovementKind?.some(.income))
                 Text("Uscite").tag(MovementKind?.some(.expense))
                 Text("Trasferimenti").tag(MovementKind?.some(.transfer))
+                Text("Investimenti").tag(MovementKind?.some(.investment))
             }
-            // I trasferimenti non hanno categoria (§ 8.3).
-            if model.kind != .transfer {
+            // Trasferimenti e investimenti non hanno categoria (§ 8.3).
+            if model.kind != .transfer, model.kind != .investment {
                 Picker("Categoria", selection: $model.categoryID) {
                     Text("Tutte").tag(CategoryID?.none)
                     ForEach(model.visibleCategories) { category in

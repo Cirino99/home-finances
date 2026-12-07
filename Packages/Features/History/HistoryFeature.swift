@@ -14,14 +14,16 @@ public struct HistoryView: View {
         transfers: any TransferRepository,
         movements: any MovementRepository,
         categories: any CategoryRepository,
-        accounts: any AccountRepository
+        accounts: any AccountRepository,
+        assets: any AssetRepository
     ) {
         repositories = HistoryRepositories(
             operations: operations,
             transfers: transfers,
             movements: movements,
             categories: categories,
-            accounts: accounts
+            accounts: accounts,
+            assets: assets
         )
     }
 
@@ -33,20 +35,11 @@ public struct HistoryView: View {
             defaultListWidth: 360,
             listWidthRange: 280...640,
             placeholder: "Seleziona un elemento",
-            placeholderSymbol: "list.bullet.rectangle",
-            detailTitle: title(of:)
+            placeholderSymbol: "list.bullet.rectangle"
         ) { selection in
             HistoryRoot(repositories: repositories, selection: selection)
         } destination: { route in
             destination(route)
-        }
-    }
-
-    private func title(of route: HistoryRoute) -> String? {
-        switch route {
-        case .operation, .transfer: String(localized: "Dettaglio")
-        case .month(let month): DayFormat.monthTitle(month)
-        case .year(let year): String(year)
         }
     }
 
@@ -59,6 +52,14 @@ public struct HistoryView: View {
             }
         case .transfer(let id):
             TransferDetailView(id: id, transfers: repositories.transfers) {
+                router.historyPath.removeAll { $0 == route }
+            }
+        case .assetTrade(let id):
+            AssetTradeDetailView(id: id, assets: repositories.assets) {
+                router.historyPath.removeAll { $0 == route }
+            }
+        case .assetTransfer(let id):
+            AssetTransferDetailView(id: id, assets: repositories.assets) {
                 router.historyPath.removeAll { $0 == route }
             }
         case .month(let month):
@@ -76,13 +77,22 @@ private struct HistoryRoot: View {
     let repositories: HistoryRepositories
     let selection: Binding<HistoryRoute?>?
     @Environment(AppRouter.self) private var router
+    #if os(iOS)
+    // La ricerca sta nella stessa barra del selettore: qui il testo e il focus, l'elenco li usa.
+    @State private var searchText = ""
+    @FocusState private var isSearchFocused: Bool
+    #endif
 
     var body: some View {
         @Bindable var router = router
         Group {
             switch router.historySegment {
             case .operations:
+                #if os(iOS)
+                OperationListView(month: nil, repositories: repositories, selection: selection, searchText: $searchText)
+                #else
                 OperationListView(month: nil, repositories: repositories, selection: selection)
+                #endif
             case .months:
                 MonthsListView(year: nil, repositories: repositories, selection: selection)
             case .years:
@@ -91,11 +101,20 @@ private struct HistoryRoot: View {
         }
         #if os(iOS)
         // Barra di sistema: il contenuto che scorre sotto viene sfocato, invece di leggersi attraverso i controlli.
+        // Una sola barra per selettore e ricerca: con due barre impilate, ognuna con il proprio bordo sfocato,
+        // il passaggio tra titolo grande e piccolo scattava scorrendo lentamente verso la cima.
         .safeAreaBar(edge: .top) {
-            segmentPicker($router.historySegment)
-                .padding(.horizontal)
-                .padding(.bottom, 8)
+            VStack(spacing: 0) {
+                segmentPicker($router.historySegment)
+                    .padding(.horizontal)
+                    .padding(.bottom, 8)
+                if router.historySegment == .operations {
+                    HistorySearchField(text: $searchText, isFocused: $isSearchFocused)
+                }
+            }
         }
+        .onAppear(perform: focusSearchIfPending)
+        .onChange(of: router.isSearchPending) { focusSearchIfPending() }
         #else
         .safeAreaInset(edge: .top) {
             segmentPicker($router.historySegment)
@@ -104,10 +123,15 @@ private struct HistoryRoot: View {
         }
         #endif
         .navigationTitle("Storico")
+        #if os(iOS)
+        // Titolo grande ma fisso nella barra: con il titolo che si comprime, il rimbalzo in cima faceva
+        // alternare titolo grande e piccolo, perché ogni cambio spostava il selettore e la ricerca sotto.
+        .toolbarTitleDisplayMode(.inlineLarge)
+        #endif
         .toolbar {
             // Azione, non sezione: sta nella toolbar e non nella tab bar (§ 7.2, Opzione A).
             ToolbarItem(placement: .primaryAction) {
-                Button("Nuova operazione", systemImage: "plus") { router.newOperation() }
+                NewItemMenu()
             }
         }
         // Le righe di un altro segmento non possono restare selezionate.
@@ -115,6 +139,15 @@ private struct HistoryRoot: View {
             router.historyPath = []
         }
     }
+
+    #if os(iOS)
+    /// ⌘F con una tastiera esterna (§ 7.4): il router porta già sul segmento Operazioni.
+    private func focusSearchIfPending() {
+        guard router.isSearchPending, router.historySegment == .operations else { return }
+        router.isSearchPending = false
+        isSearchFocused = true
+    }
+    #endif
 
     private func segmentPicker(_ selection: Binding<HistorySegment>) -> some View {
         Picker("Vista", selection: selection) {

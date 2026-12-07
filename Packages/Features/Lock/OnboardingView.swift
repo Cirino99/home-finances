@@ -58,7 +58,7 @@ struct OnboardingView: View {
             text: "I tuoi dati restano solo su questo dispositivo: nessun server, nessun account. L'accesso è protetto da un PIN e, se vuoi, da \(biometryName)."
         ) {
             Button("Inizia") { step = .choosePIN }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.glassProminent)
                 .controlSize(.large)
         }
     }
@@ -75,7 +75,7 @@ struct OnboardingView: View {
                     step = .choosePIN
                 }
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.glassProminent)
             .controlSize(.large)
             .disabled(isWorking)
         }
@@ -94,7 +94,7 @@ struct OnboardingView: View {
                         appLock.finishSetup()
                     }
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.glassProminent)
                 .controlSize(.large)
 
                 Button("Non ora") { appLock.finishSetup() }
@@ -126,9 +126,7 @@ struct OnboardingView: View {
     ) -> some View {
         VStack(spacing: 24) {
             Spacer()
-            Image(systemName: symbol)
-                .font(.system(size: 64))
-                .foregroundStyle(.tint)
+            HeroSymbol(symbol)
             Text(title)
                 .font(.largeTitle.bold())
                 .multilineTextAlignment(.center)

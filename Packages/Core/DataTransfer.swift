@@ -112,7 +112,8 @@ public enum CSVDocument {
     }
 
     /// Un trasferimento è una riga sola: tipo "Trasferimento", nessuna categoria,
-    /// conto "Conto A → Conto B" (§ 10.5).
+    /// conto "Conto A → Conto B" (§ 10.5). Acquisti e vendite: tipo "Acquisto" o "Vendita",
+    /// nessuna categoria, l'asset e la quantità nella nota.
     public static func data(forMovements movements: [MovementListItem]) -> Data {
         let rows = movements.map { movement in
             switch movement {
@@ -137,6 +138,34 @@ public enum CSVDocument {
                     "",
                     escaped(item.title),
                     escaped(transfer.note ?? ""),
+                ].joined(separator: ";")
+            case .assetTrade(let item):
+                // Una riga per acquisto o vendita (§ 10.5): nella nota l'asset e la quantità.
+                let trade = item.trade
+                let quantity = AssetUnitsInput.text(units: trade.quantity, locale: Locale(identifier: "it_IT"))
+                let note = ["\(item.asset.shortName), \(quantity) quote", trade.note].compactMap(\.self).joined(separator: " — ")
+                return [
+                    trade.date.string,
+                    trade.kind == .sell ? "Vendita" : "Acquisto",
+                    amountText(trade.amount),
+                    item.asset.currency,
+                    "",
+                    escaped(item.accountName),
+                    escaped(note),
+                ].joined(separator: ";")
+            case .assetTransfer(let item):
+                // Quote e non denaro: importo vuoto (PIANO-ASSET § 5.3).
+                let transfer = item.transfer
+                let quantity = AssetUnitsInput.text(units: transfer.quantity, locale: Locale(identifier: "it_IT"))
+                let note = ["\(item.fromAsset.shortName), \(quantity) quote", transfer.note].compactMap(\.self).joined(separator: " — ")
+                return [
+                    transfer.date.string,
+                    "Trasferimento asset",
+                    "",
+                    item.fromAsset.currency,
+                    "",
+                    escaped(item.accountsTitle),
+                    escaped(note),
                 ].joined(separator: ";")
             }
         }

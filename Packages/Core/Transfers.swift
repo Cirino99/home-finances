@@ -116,21 +116,29 @@ public struct TransferListItem: Identifiable, Equatable, Sendable {
 
 // MARK: Movimenti
 
-/// Identificatore di una riga dello Storico, che può essere un'operazione o un trasferimento.
+/// Identificatore di una riga dello Storico: un'operazione, un trasferimento, un acquisto o una vendita.
 public enum MovementID: Hashable, Sendable {
     case operation(OperationID)
     case transfer(TransferID)
+    case assetTrade(AssetTradeID)
+    case assetTransfer(AssetTransferID)
 }
 
-/// Un movimento degli elenchi: operazione o trasferimento (§ 8.3).
+/// Un movimento degli elenchi: operazione, trasferimento, acquisto o vendita di un asset (§ 8.3, § 8.9).
+/// Gli asset già posseduti non sono movimenti di liquidità: compaiono solo nel dettaglio dell'asset.
 public enum MovementListItem: Identifiable, Equatable, Sendable {
     case operation(OperationListItem)
     case transfer(TransferListItem)
+    case assetTrade(AssetTradeListItem)
+    /// Quote di un asset spostate su un altro conto (PIANO-ASSET § 5.3): un movimento senza importo.
+    case assetTransfer(AssetTransferListItem)
 
     public var id: MovementID {
         switch self {
         case .operation(let item): .operation(item.id)
         case .transfer(let item): .transfer(item.id)
+        case .assetTrade(let item): .assetTrade(item.id)
+        case .assetTransfer(let item): .assetTransfer(item.id)
         }
     }
 
@@ -138,6 +146,8 @@ public enum MovementListItem: Identifiable, Equatable, Sendable {
         switch self {
         case .operation(let item): item.operation.date
         case .transfer(let item): item.transfer.date
+        case .assetTrade(let item): item.trade.date
+        case .assetTransfer(let item): item.transfer.date
         }
     }
 
@@ -145,6 +155,8 @@ public enum MovementListItem: Identifiable, Equatable, Sendable {
         switch self {
         case .operation(let item): item.operation.createdAt
         case .transfer(let item): item.transfer.createdAt
+        case .assetTrade(let item): item.trade.createdAt
+        case .assetTransfer(let item): item.transfer.createdAt
         }
     }
 
@@ -152,26 +164,35 @@ public enum MovementListItem: Identifiable, Equatable, Sendable {
         switch self {
         case .operation(let item): item.operation.currency
         case .transfer(let item): item.transfer.currency
+        case .assetTrade(let item): item.asset.currency
+        case .assetTransfer(let item): item.fromAsset.currency
         }
     }
 
     /// Importo con segno: per un'operazione dipende dal tipo, per un trasferimento dal conto
-    /// di riferimento (§ 8.3). `nil` per un trasferimento senza conto di riferimento.
+    /// di riferimento (§ 8.3), per un acquisto o una vendita dalla liquidità ("−" e "+").
+    /// `nil` per un trasferimento senza conto di riferimento e per un trasferimento di asset, che non ha importo.
     public func signedAmount(for account: AccountID?) -> Int64? {
         switch self {
         case .operation(let item):
             item.operation.kind == .income ? item.operation.amount : -item.operation.amount
         case .transfer(let item):
             item.transfer.signedAmount(for: account)
+        case .assetTrade(let item):
+            item.signedAmount
+        case .assetTransfer:
+            nil
         }
     }
 }
 
-/// Tipo di movimento per il filtro dello Storico: Entrate, Uscite, Trasferimenti (§ 8.3).
+/// Tipo di movimento per il filtro dello Storico: Entrate, Uscite, Trasferimenti, Investimenti (§ 8.3).
+/// Entrate e Uscite sono le operazioni: acquisti e vendite stanno sotto Investimenti.
 public enum MovementKind: String, Sendable, CaseIterable {
     case income
     case expense
     case transfer
+    case investment
 
     public init(_ kind: OperationKind) {
         switch kind {
@@ -180,12 +201,12 @@ public enum MovementKind: String, Sendable, CaseIterable {
         }
     }
 
-    /// Il tipo di operazione corrispondente; `nil` per i trasferimenti.
+    /// Il tipo di operazione corrispondente; `nil` per trasferimenti e investimenti.
     public var operationKind: OperationKind? {
         switch self {
         case .income: .income
         case .expense: .expense
-        case .transfer: nil
+        case .transfer, .investment: nil
         }
     }
 }
@@ -195,7 +216,8 @@ public struct MovementQuery: Equatable, Sendable {
     public static let defaultPageSize = OperationQuery.defaultPageSize
 
     public var month: YearMonth?
-    /// Cerca nella nota, nel nome della categoria e nel nome del conto, o dei due conti di un trasferimento.
+    /// Cerca nella nota, nel nome della categoria e nel nome del conto, o dei due conti di un trasferimento,
+    /// e nel nome e nel simbolo dell'asset.
     public var searchText: String?
     public var kind: MovementKind?
     public var categoryID: CategoryID?
@@ -223,12 +245,22 @@ public struct MovementQuery: Equatable, Sendable {
     }
 
     public var includesOperations: Bool {
-        kind != .transfer
+        kind == nil || kind?.operationKind != nil
     }
 
     /// Una categoria scelta esclude i trasferimenti, che non ne hanno.
     public var includesTransfers: Bool {
         (kind == nil || kind == .transfer) && categoryID == nil
+    }
+
+    /// Acquisti e vendite di asset: nemmeno loro hanno una categoria.
+    public var includesAssetTrades: Bool {
+        (kind == nil || kind == .investment) && categoryID == nil
+    }
+
+    /// Trasferimenti di asset, sotto "Investimenti" come acquisti e vendite (PIANO-ASSET § 5.3).
+    public var includesAssetTransfers: Bool {
+        includesAssetTrades
     }
 }
 
@@ -243,24 +275,66 @@ public struct AccountBalance: Identifiable, Equatable, Sendable {
     public let received: Int64
     /// Trasferimenti inviati.
     public let sent: Int64
+    /// Acquisti di asset: escono dalla liquidità.
+    public let bought: Int64
+    /// Vendite di asset: entrano nella liquidità.
+    public let sold: Int64
+    /// Valore degli asset del conto, archiviati compresi (§ 6.4).
+    public let assetsValue: Int64
+    /// Asset con quantità diversa da zero: il conto "ha asset" anche se valgono zero.
+    public let openAssetCount: Int
 
-    public init(account: Account, income: Int64 = 0, expense: Int64 = 0, received: Int64 = 0, sent: Int64 = 0) {
+    public init(
+        account: Account,
+        income: Int64 = 0,
+        expense: Int64 = 0,
+        received: Int64 = 0,
+        sent: Int64 = 0,
+        bought: Int64 = 0,
+        sold: Int64 = 0,
+        assetsValue: Int64 = 0,
+        openAssetCount: Int = 0
+    ) {
         self.account = account
         self.income = income
         self.expense = expense
         self.received = received
         self.sent = sent
+        self.bought = bought
+        self.sold = sold
+        self.assetsValue = assetsValue
+        self.openAssetCount = openAssetCount
     }
 
     public var id: AccountID { account.id }
 
-    /// Saldo iniziale + entrate − uscite + trasferimenti ricevuti − trasferimenti inviati.
+    /// Liquidità: saldo iniziale + entrate − uscite + trasferimenti ricevuti − trasferimenti inviati
+    /// − acquisti + vendite. I carichi di asset già posseduti non contano.
     public var balance: Int64 {
-        account.initialBalance + income - expense + received - sent
+        account.initialBalance + income - expense + received - sent - bought + sold
     }
 
-    /// Saldo totale: tutti i conti, archiviati compresi (§ 6.4).
+    public var hasAssets: Bool {
+        openAssetCount > 0
+    }
+
+    /// Liquidità + valore degli asset.
+    public var netWorth: Int64 {
+        balance + assetsValue
+    }
+
+    /// Saldo totale, cioè la liquidità di tutti i conti, archiviati compresi (§ 6.4).
     public static func total(of balances: [AccountBalance]) -> Int64 {
         balances.reduce(0) { $0 + $1.balance }
+    }
+
+    /// Valore degli asset di tutti i conti, archiviati compresi.
+    public static func totalAssets(of balances: [AccountBalance]) -> Int64 {
+        balances.reduce(0) { $0 + $1.assetsValue }
+    }
+
+    /// Patrimonio totale: liquidità + asset di tutti i conti, archiviati compresi (§ 6.4).
+    public static func totalNetWorth(of balances: [AccountBalance]) -> Int64 {
+        balances.reduce(0) { $0 + $1.netWorth }
     }
 }

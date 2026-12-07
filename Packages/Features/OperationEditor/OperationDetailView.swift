@@ -26,13 +26,15 @@ public struct OperationDetailView: View {
         Group {
             if let item {
                 details(item)
+                    .appListStyle()
             } else if hasLoaded {
                 ContentUnavailableView("Operazione non disponibile", systemImage: "exclamationmark.triangle")
             } else {
                 ProgressView()
             }
         }
-        .navigationTitle("Dettaglio")
+        // Il tipo di movimento al posto di "Dettaglio" (PIANO-GRAFICA § 2.1); mai vuoto, nemmeno durante il caricamento.
+        .navigationTitle(title)
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
@@ -70,31 +72,25 @@ public struct OperationDetailView: View {
         }
     }
 
+    private var title: String {
+        switch item?.operation.kind {
+        case .income: String(localized: "Entrata")
+        case .expense: String(localized: "Uscita")
+        case nil: String(localized: "Operazione")
+        }
+    }
+
     private func details(_ item: OperationListItem) -> some View {
         let operation = item.operation
         return List {
             Section {
-                VStack(spacing: 12) {
-                    Text(MoneyFormat.string(
-                        amount: operation.amount,
-                        kind: operation.kind,
-                        currency: operation.currency
-                    ))
-                    .font(.largeTitle.bold())
-                    .monospacedDigit()
-                    .foregroundStyle(operation.kind.color)
-                    .minimumScaleFactor(0.5)
-                    .lineLimit(1)
-
-                    HStack(spacing: 8) {
-                        CategoryIcon(symbol: item.category.symbol, color: item.category.color)
-                        Text(item.category.name)
-                            .font(.headline)
-                    }
+                DetailHeader(
+                    value: MoneyFormat.string(amount: operation.amount, kind: operation.kind, currency: operation.currency),
+                    valueColor: operation.kind.color,
+                    title: Text(verbatim: item.category.name)
+                ) {
+                    CategoryIcon(symbol: item.category.symbol, color: item.category.color)
                 }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 8)
-                .listRowSeparator(.hidden)
             }
 
             Section {

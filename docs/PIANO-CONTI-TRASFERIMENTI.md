@@ -3,6 +3,7 @@
 > Funzionalità nuova, dopo la v1. Le specifiche di riferimento sono in [SPECIFICHE.md](SPECIFICHE.md): i rimandi `§` puntano lì.
 > Versione 1.0 — 7 novembre 2026: tutte le decisioni del § 4 sono confermate.
 > Stato — 8 novembre 2026: sviluppo completato, step 0–7 (§ 3.3).
+> Nota — 7 dicembre 2026: la migrazione `v2` di questo piano è confluita nell'unica migrazione iniziale ([PIANO-CONSOLIDAMENTO-DB.md](PIANO-CONSOLIDAMENTO-DB.md)).
 
 ---
 

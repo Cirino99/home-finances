@@ -9,22 +9,18 @@ struct PINHasherTests {
         #expect(hash == Data(hex: "55ac046e56e3089fec1691c22544b605f94185216dde0465e68b9d57c20dacbc"))
     }
 
-    @Test func credentialsUseRandomSalt() throws {
-        let first = try PINHasher.makeCredential(pin: "123456", iterations: 1)
-        let second = try PINHasher.makeCredential(pin: "123456", iterations: 1)
-        #expect(first.salt.count == PINHasher.saltLength)
-        #expect(first.hash.count == PINHasher.hashLength)
-        #expect(first.salt != second.salt)
-        #expect(first.hash != second.hash)
+    /// Due salt casuali danno due derivazioni diverse dallo stesso PIN.
+    @Test func randomSaltsGiveDifferentKeys() throws {
+        let first = try PINHasher.randomBytes(count: PINHasher.saltLength)
+        let second = try PINHasher.randomBytes(count: PINHasher.saltLength)
+        #expect(first != second)
+        let firstKey = try PINHasher.derive(pin: "123456", salt: first, iterations: 1)
+        #expect(firstKey.count == PINHasher.hashLength)
+        #expect(firstKey != (try PINHasher.derive(pin: "123456", salt: second, iterations: 1)))
     }
 
     @Test func defaultIterationsMeetSpecification() {
         #expect(PasscodeService.defaultIterations >= 600_000)
     }
 
-    @Test func constantTimeComparison() {
-        #expect(PINHasher.constantTimeEquals(Data([1, 2, 3]), Data([1, 2, 3])))
-        #expect(!PINHasher.constantTimeEquals(Data([1, 2, 3]), Data([1, 2, 4])))
-        #expect(!PINHasher.constantTimeEquals(Data([1, 2, 3]), Data([1, 2])))
-    }
 }

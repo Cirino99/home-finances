@@ -177,3 +177,36 @@ struct CatalogRepositoryTests {
         #expect(try fixture.database.metadata().lastModifiedAt == fixture.clock.now)
     }
 }
+
+/// Nomi unici di conti e categorie (PIANO-CONSOLIDAMENTO-DB, decisione 8).
+struct UniqueNameTests {
+    @Test func accountNamesAreUniqueIgnoringCase() async throws {
+        let fixture = try await Fixture()
+        let accounts = fixture.database.accounts
+        await #expect(throws: RepositoryError.nameInUse) {
+            try await accounts.create(name: fixture.account.name.uppercased(), currency: "EUR", initialBalance: 0)
+        }
+        let savings = try await accounts.create(name: "Risparmi", currency: "EUR", initialBalance: 0)
+        await #expect(throws: RepositoryError.nameInUse) {
+            try await accounts.update(savings.id, name: " \(fixture.account.name.lowercased()) ", initialBalance: 0)
+        }
+        // Il conto può tenere il suo nome, anche cambiando le maiuscole.
+        try await accounts.update(savings.id, name: "RISPARMI", initialBalance: 100)
+    }
+
+    @Test func categoryNamesAreUniqueWithinTheirKind() async throws {
+        let fixture = try await Fixture()
+        let categories = fixture.database.categories
+        let name = fixture.expenseCategory.name
+        await #expect(throws: RepositoryError.nameInUse) {
+            try await categories.create(name: name.lowercased(), kind: .expense, symbol: "tag", color: .gray)
+        }
+        // Lo stesso nome tra le entrate è un'altra categoria.
+        let income = try await categories.create(name: name, kind: .income, symbol: "tag", color: .gray)
+        let other = try await categories.create(name: "Viaggi", kind: .expense, symbol: "airplane", color: .teal)
+        await #expect(throws: RepositoryError.nameInUse) {
+            try await categories.update(other.id, name: name.uppercased(), symbol: "airplane", color: .teal)
+        }
+        try await categories.update(income.id, name: name.uppercased(), symbol: "tag", color: .gray)
+    }
+}

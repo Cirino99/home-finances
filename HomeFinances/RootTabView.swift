@@ -28,7 +28,8 @@ struct RootTabView: View {
                         operations: database.operations,
                         transfers: database.transfers,
                         movements: database.movements,
-                        accounts: database.accounts
+                        accounts: database.accounts,
+                        assets: database.assets
                     )
                     .toolbar {
                         #if os(iOS)
@@ -39,7 +40,7 @@ struct RootTabView: View {
                             }
                         }
                         #endif
-                        newOperationButton
+                        newItemMenu
                     }
                 }
             }
@@ -50,7 +51,8 @@ struct RootTabView: View {
                     transfers: database.transfers,
                     movements: database.movements,
                     categories: database.categories,
-                    accounts: database.accounts
+                    accounts: database.accounts,
+                    assets: database.assets
                 )
             }
             Tab("Conti", systemImage: "building.columns", value: AppTab.accounts) {
@@ -58,7 +60,9 @@ struct RootTabView: View {
                 AccountsView(
                     operations: database.operations,
                     transfers: database.transfers,
-                    movements: database.movements
+                    movements: database.movements,
+                    assets: database.assets,
+                    instruments: database.instruments
                 )
             }
         }
@@ -85,9 +89,7 @@ struct RootTabView: View {
                     }
                 }
             }
-            #if os(macOS)
-            .frame(minWidth: 460, minHeight: 480)
-            #endif
+            .sheetFrame()
             // Lo sheet è presentato da qui: non eredita l'ambiente impostato sul contenuto.
             .environment(router)
             .privacyCover(appLock.isPrivacyCovered)
@@ -101,7 +103,7 @@ struct RootTabView: View {
         .onChange(of: router.historySegment) { _, segment in storedSegment = segment }
     }
 
-    /// Un solo sheet per entrambi gli editor (§ 7.3): la richiesta dice quale mostrare.
+    /// Un solo sheet per tutti gli editor (§ 7.3): la richiesta dice quale mostrare.
     @ViewBuilder
     private func editor(for request: EditorRequest) -> some View {
         // I modelli si costruiscono a ogni valutazione, ma `@State` tiene il primo: l'init si limita
@@ -115,6 +117,46 @@ struct RootTabView: View {
         case .editTransfer(let id):
             TransferEditorView(
                 model: TransferEditorModel(transferID: id, transfers: database.transfers, movements: database.movements),
+                onSaved: { savedCount += 1 }
+            )
+        case .newTrade(let kind, let account, let asset):
+            AssetTradeEditorView(
+                model: AssetTradeEditorModel(
+                    kind: kind, account: account, asset: asset, assets: database.assets, instruments: database.instruments,
+                    movements: database.movements
+                ),
+                onSaved: { savedCount += 1 }
+            )
+        case .editTrade(let id):
+            AssetTradeEditorView(
+                model: AssetTradeEditorModel(
+                    tradeID: id, assets: database.assets, instruments: database.instruments, movements: database.movements
+                ),
+                onSaved: { savedCount += 1 }
+            )
+        case .newAssetTransfer(let asset):
+            AssetTransferEditorView(
+                model: AssetTransferEditorModel(from: asset, assets: database.assets, movements: database.movements),
+                onSaved: { savedCount += 1 }
+            )
+        case .editAssetTransfer(let id):
+            AssetTransferEditorView(
+                model: AssetTransferEditorModel(transferID: id, assets: database.assets, movements: database.movements),
+                onSaved: { savedCount += 1 }
+            )
+        case .newInstrument:
+            InstrumentEditorView(
+                model: InstrumentEditorModel(instrumentID: nil, instruments: database.instruments),
+                onSaved: { savedCount += 1 }
+            )
+        case .editInstrument(let id):
+            InstrumentEditorView(
+                model: InstrumentEditorModel(instrumentID: id, instruments: database.instruments),
+                onSaved: { savedCount += 1 }
+            )
+        case .updateInstrumentPrice(let id):
+            InstrumentPriceView(
+                model: InstrumentPriceModel(instrumentID: id, instruments: database.instruments),
                 onSaved: { savedCount += 1 }
             )
         case .new, .edit:
@@ -131,9 +173,9 @@ struct RootTabView: View {
     }
 
     /// Azione, non sezione: sta nella toolbar e non nella tab bar (§ 7.2, Opzione A).
-    private var newOperationButton: some ToolbarContent {
+    private var newItemMenu: some ToolbarContent {
         ToolbarItem(placement: .primaryAction) {
-            Button("Nuova operazione", systemImage: "plus") { router.newOperation() }
+            NewItemMenu()
         }
     }
 }

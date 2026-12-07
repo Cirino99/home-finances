@@ -42,9 +42,7 @@ public struct OperationEditorView: View {
                 }
         }
         .interactiveDismissDisabled(model.hasChanges)
-        #if os(macOS)
-        .frame(minWidth: 460, minHeight: 560)
-        #endif
+        .sheetFrame()
         .task {
             await model.load()
         }
@@ -157,10 +155,10 @@ private struct CategoryGrid: View {
                     .frame(maxWidth: .infinity)
                     .background(
                         selection == category.id ? category.color.color.opacity(0.2) : Color.clear,
-                        in: RoundedRectangle(cornerRadius: 10)
+                        in: RoundedRectangle(cornerRadius: DesignMetrics.cornerRadius)
                     )
                     .overlay {
-                        RoundedRectangle(cornerRadius: 10)
+                        RoundedRectangle(cornerRadius: DesignMetrics.cornerRadius)
                             .stroke(selection == category.id ? category.color.color : Color.clear, lineWidth: 2)
                     }
                     .contentShape(Rectangle())

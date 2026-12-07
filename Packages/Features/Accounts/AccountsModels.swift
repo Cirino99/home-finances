@@ -7,6 +7,12 @@ struct AccountsRepositories {
     let operations: any OperationRepository
     let transfers: any TransferRepository
     let movements: any MovementRepository
+    let assets: any AssetRepository
+    let instruments: any InstrumentRepository
+
+    var deleter: MovementDeleter {
+        MovementDeleter(operations: operations, transfers: transfers, assets: assets)
+    }
 }
 
 /// Saldo totale e saldi dei conti (§ 8.7). Si aggiornano da soli dopo ogni movimento.
@@ -28,14 +34,29 @@ final class AccountsModel {
         balances.filter { !$0.account.isArchived }
     }
 
-    /// Conti archiviati su cui resta qualcosa: i soldi ci sono ancora (§ 6.4).
+    /// Conti archiviati su cui resta qualcosa, liquidità o asset: ci sono ancora (§ 6.4).
     var archivedBalances: [AccountBalance] {
-        balances.filter { $0.account.isArchived && $0.balance != 0 }
+        balances.filter { $0.account.isArchived && ($0.balance != 0 || $0.hasAssets) }
     }
 
-    /// Tutti i conti, archiviati compresi.
+    /// Liquidità di tutti i conti, archiviati compresi.
     var total: Int64 {
         AccountBalance.total(of: balances)
+    }
+
+    /// Valore degli asset di tutti i conti.
+    var totalAssets: Int64 {
+        AccountBalance.totalAssets(of: balances)
+    }
+
+    /// Liquidità + asset di tutti i conti (§ 8.7).
+    var netWorth: Int64 {
+        AccountBalance.totalNetWorth(of: balances)
+    }
+
+    /// Con almeno un asset la card mostra il patrimonio; senza, il saldo totale di sempre.
+    var hasAssets: Bool {
+        balances.contains(where: \.hasAssets)
     }
 
     var currency: String? {
@@ -59,7 +80,7 @@ final class AccountsModel {
     }
 }
 
-/// Dettaglio di un conto: saldo e ultime movimentazioni (§ 8.7).
+/// Dettaglio di un conto: liquidità, asset e ultime movimentazioni (§ 8.7).
 @MainActor
 @Observable
 final class AccountDetailModel {
@@ -68,16 +89,35 @@ final class AccountDetailModel {
     let accountID: AccountID
     private(set) var balance: AccountBalance?
     private(set) var recent: [MovementListItem] = []
+    private(set) var holdings: [AssetHolding] = []
     private(set) var hasLoadedBalance = false
     private(set) var hasLoadedRecent = false
+    private(set) var hasLoadedHoldings = false
     private(set) var loadFailed = false
     private var activeAccountCount = 0
 
     private let movements: any MovementRepository
+    private let assets: (any AssetRepository)?
 
-    init(accountID: AccountID, movements: any MovementRepository) {
+    init(accountID: AccountID, movements: any MovementRepository, assets: (any AssetRepository)? = nil) {
         self.accountID = accountID
         self.movements = movements
+        self.assets = assets
+    }
+
+    /// Asset posseduti e non archiviati, nell'ordine in cui sono stati aggiunti (§ 8.9).
+    var openHoldings: [AssetHolding] {
+        holdings.filter { $0.position.isOpen && !$0.asset.isArchived }
+    }
+
+    /// Venduti del tutto o archiviati: dietro "Mostra chiusi".
+    var closedHoldings: [AssetHolding] {
+        holdings.filter { !$0.position.isOpen || $0.asset.isArchived }
+    }
+
+    /// Come "Trasferisci": su un conto archiviato non si compra.
+    var showsAssetActions: Bool {
+        showsTransferButton
     }
 
     /// Il conto non esiste più, per esempio è stato cancellato mentre era aperto.
@@ -100,6 +140,18 @@ final class AccountDetailModel {
                 balance = value.first { $0.account.id == accountID }
                 activeAccountCount = value.count(where: { !$0.account.isArchived })
                 hasLoadedBalance = true
+            }
+        } catch {
+            loadFailed = true
+        }
+    }
+
+    func observeHoldings() async {
+        guard let assets else { return }
+        do {
+            for try await value in assets.observeHoldings(account: accountID, includingArchived: true) {
+                holdings = value
+                hasLoadedHoldings = true
             }
         } catch {
             loadFailed = true

@@ -35,6 +35,7 @@ struct CategoriesView: View {
                 }
             }
         }
+        .appListStyle()
         .navigationTitle("Categorie")
         #if os(iOS)
         .toolbar {
@@ -44,13 +45,13 @@ struct CategoriesView: View {
         }
         #endif
         .sheet(item: $editing) { category in
-            CategoryEditor(name: category.name, symbol: category.symbol, color: category.color) { name, symbol, color in
+            CategoryEditor(name: category.name, symbol: category.symbol, color: category.color, isNew: false) { name, symbol, color in
                 try await repository.update(category.id, name: name, symbol: symbol, color: color)
             }
             .inheritedPrivacyCover()
         }
         .sheet(item: $creating) { new in
-            CategoryEditor(name: "", symbol: "tag", color: .blue) { name, symbol, color in
+            CategoryEditor(name: "", symbol: "tag", color: .blue, isNew: true) { name, symbol, color in
                 try await repository.create(name: name, kind: new.kind, symbol: symbol, color: color)
             }
             .inheritedPrivacyCover()
@@ -138,12 +139,32 @@ public struct AccountsCatalogView: View {
         let id: AccountID
     }
 
-    /// Conto da rimuovere che ha ancora un saldo, letto al momento della richiesta.
+    /// Conto da rimuovere che ha ancora liquidità o asset, letti al momento della richiesta.
     private struct PendingRemoval: Identifiable {
         let account: Account
         let balance: Int64
+        /// Valore degli asset posseduti; `nil` se il conto non ne ha (§ 8.9).
+        let assetsValue: Int64?
 
         var id: AccountID { account.id }
+
+        /// Con asset il conto si archivia: il repository non cancella un conto che ne ha (§ 6.1).
+        var title: LocalizedStringKey {
+            assetsValue == nil ? "Il conto ha ancora un saldo" : "Il conto ha ancora degli asset"
+        }
+
+        var message: String {
+            let currency = account.currency
+            let amount = MoneyFormat.string(minorUnits: balance, currency: currency)
+            guard let assetsValue else {
+                return String(localized: "Su questo conto restano \(amount). Prima di rimuoverlo puoi trasferirli su un altro conto.")
+            }
+            let assets = MoneyFormat.string(minorUnits: assetsValue, currency: currency)
+            if balance == 0 {
+                return String(localized: "Su questo conto ci sono asset per \(assets). Il conto verrà archiviato e il loro valore resta nel patrimonio.")
+            }
+            return String(localized: "Su questo conto restano \(amount) e asset per \(assets). Puoi trasferire la liquidità su un altro conto; il conto verrà archiviato e gli asset restano nel patrimonio.")
+        }
     }
 
     private let repository: any AccountRepository
@@ -192,6 +213,22 @@ public struct AccountsCatalogView: View {
                         Button("Modifica") { editing = .existing(account) }
                         Button("Rimuovi", role: .destructive) { remove(account) }
                     }
+                    // Sulla riga e non sull'elenco: su iOS 26 la conferma è un popover che punta a chi la apre.
+                    .confirmationDialog(
+                        pendingRemoval?.title ?? "Il conto ha ancora un saldo",
+                        isPresented: isConfirmingRemoval(of: account),
+                        titleVisibility: .visible,
+                        presenting: pendingRemoval
+                    ) { removal in
+                        if removal.balance != 0, canTransfer(from: removal.account) {
+                            Button("Trasferisci") { transferSource = TransferSource(id: removal.account.id) }
+                        }
+                        Button("Rimuovi comunque", role: .destructive) {
+                            perform { _ = try await repository.remove(removal.account.id) }
+                        }
+                    } message: { removal in
+                        Text(removal.message)
+                    }
                 }
                 .onMove { source, destination in
                     var ids = active.map(\.id)
@@ -215,6 +252,7 @@ public struct AccountsCatalogView: View {
                 }
             }
         }
+        .appListStyle()
         .navigationTitle("Conti")
         #if os(iOS)
         .toolbar {
@@ -227,39 +265,18 @@ public struct AccountsCatalogView: View {
             Group {
                 switch editing {
                 case .new:
-                    AccountEditor(name: "", initialBalance: 0, currency: newAccountCurrency) { name, balance in
+                    AccountEditor(name: "", initialBalance: 0, currency: newAccountCurrency, isNew: true) { name, balance in
                         try await repository.create(name: name, currency: newAccountCurrency, initialBalance: balance)
                     }
                 case .existing(let account):
-                    AccountEditor(name: account.name, initialBalance: account.initialBalance, currency: account.currency) { name, balance in
+                    AccountEditor(
+                        name: account.name, initialBalance: account.initialBalance, currency: account.currency, isNew: false
+                    ) { name, balance in
                         try await repository.update(account.id, name: name, initialBalance: balance)
                     }
                 }
             }
             .inheritedPrivacyCover()
-        }
-        .confirmationDialog(
-            "Il conto ha ancora un saldo",
-            isPresented: Binding(
-                get: { pendingRemoval != nil },
-                set: { isPresented in
-                    if !isPresented {
-                        pendingRemoval = nil
-                    }
-                }
-            ),
-            titleVisibility: .visible,
-            presenting: pendingRemoval
-        ) { removal in
-            if canTransfer(from: removal.account) {
-                Button("Trasferisci") { transferSource = TransferSource(id: removal.account.id) }
-            }
-            Button("Rimuovi comunque", role: .destructive) {
-                perform { _ = try await repository.remove(removal.account.id) }
-            }
-        } message: { removal in
-            let amount = MoneyFormat.string(minorUnits: removal.balance, currency: removal.account.currency)
-            Text("Su questo conto restano \(amount). Prima di rimuoverlo puoi trasferirli su un altro conto.")
         }
         // Sopra questa schermata, che sia nelle Impostazioni o nel tab Conti: su Mac le Impostazioni
         // sono una finestra a parte, e l'editor della finestra principale non si vedrebbe.
@@ -291,6 +308,17 @@ public struct AccountsCatalogView: View {
         }
     }
 
+    private func isConfirmingRemoval(of account: Account) -> Binding<Bool> {
+        Binding(
+            get: { pendingRemoval?.id == account.id },
+            set: { isPresented in
+                if !isPresented, pendingRemoval?.id == account.id {
+                    pendingRemoval = nil
+                }
+            }
+        )
+    }
+
     /// Serve un altro conto attivo su cui spostare il saldo.
     private func canTransfer(from account: Account) -> Bool {
         !account.isArchived && accounts.contains { !$0.isArchived && $0.id != account.id }
@@ -312,14 +340,17 @@ public struct AccountsCatalogView: View {
         .accessibilityElement(children: .combine)
     }
 
-    /// Con un saldo diverso da zero si avvisa prima e si propone di trasferirlo (§ 8.6). Il saldo si legge
-    /// adesso: quello osservato per le righe potrebbe non essere ancora arrivato, e senza saldo non si rimuove.
+    /// Con un saldo diverso da zero o con asset posseduti si avvisa prima e, per la liquidità, si propone
+    /// di trasferirla (§ 8.6, § 8.9). Il saldo si legge adesso: quello osservato per le righe potrebbe non
+    /// essere ancora arrivato.
     private func remove(_ account: Account) {
         perform {
             let current = try await movements.observeBalances().currentValue()
-            let balance = current.first { $0.account.id == account.id }?.balance ?? 0
-            if balance != 0 {
-                pendingRemoval = PendingRemoval(account: account, balance: balance)
+            let found = current.first { $0.account.id == account.id }
+            let balance = found?.balance ?? 0
+            let assetsValue = found.flatMap { $0.hasAssets ? $0.assetsValue : nil }
+            if balance != 0 || assetsValue != nil {
+                pendingRemoval = PendingRemoval(account: account, balance: balance, assetsValue: assetsValue)
             } else {
                 _ = try await repository.remove(account.id)
             }
@@ -384,15 +415,38 @@ private struct CategoryEditor: View {
         "banknote", "creditcard", "briefcase", "building.columns", "arrow.uturn.backward.circle", "ellipsis.circle",
     ]
 
-    @State var name: String
-    @State var symbol: String
-    @State var color: CategoryColor
-    let onSave: @MainActor (String, String, CategoryColor) async throws -> Void
-    @State private var saveFailed = false
+    @State private var name: String
+    @State private var symbol: String
+    @State private var color: CategoryColor
+    private let initial: (name: String, symbol: String, color: CategoryColor)
+    private let isNew: Bool
+    private let onSave: @MainActor (String, String, CategoryColor) async throws -> Void
+    @State private var saveError: String?
     @Environment(\.dismiss) private var dismiss
 
+    init(
+        name: String,
+        symbol: String,
+        color: CategoryColor,
+        isNew: Bool,
+        onSave: @escaping @MainActor (String, String, CategoryColor) async throws -> Void
+    ) {
+        _name = State(initialValue: name)
+        _symbol = State(initialValue: symbol)
+        _color = State(initialValue: color)
+        initial = (name, symbol, color)
+        self.isNew = isNew
+        self.onSave = onSave
+    }
+
     var body: some View {
-        EditorForm(title: "Categoria", canSave: !trimmedName.isEmpty, saveFailed: saveFailed, onSave: save) {
+        EditorForm(
+            title: isNew ? "Nuova categoria" : "Modifica categoria",
+            canSave: !trimmedName.isEmpty,
+            hasChanges: name != initial.name || symbol != initial.symbol || color != initial.color,
+            saveError: saveError,
+            onSave: save
+        ) {
             Section {
                 HStack(spacing: 12) {
                     CategoryIcon(symbol: symbol, color: color)
@@ -434,7 +488,7 @@ private struct CategoryEditor: View {
                                 .frame(width: 40, height: 40)
                                 .background(
                                     symbol == option ? color.color.opacity(0.25) : Color.clear,
-                                    in: RoundedRectangle(cornerRadius: 8)
+                                    in: RoundedRectangle(cornerRadius: DesignMetrics.cornerRadius)
                                 )
                                 .contentShape(Rectangle())
                         }
@@ -457,35 +511,49 @@ private struct CategoryEditor: View {
             do {
                 try await onSave(trimmedName, symbol, color)
                 dismiss()
+            } catch RepositoryError.nameInUse {
+                saveError = String(localized: "Esiste già una categoria con questo nome dello stesso tipo, entrata o uscita.")
             } catch {
-                saveFailed = true
+                saveError = String(localized: "Salvataggio non riuscito. Riprova.")
             }
         }
     }
 }
 
 private struct AccountEditor: View {
-    @State var name: String
+    @State private var name: String
     @State private var balanceText: String
-    let currency: String
-    let onSave: @MainActor (String, Int64) async throws -> Void
-    @State private var saveFailed = false
+    private let initial: (name: String, balanceText: String)
+    private let currency: String
+    private let isNew: Bool
+    private let onSave: @MainActor (String, Int64) async throws -> Void
+    @State private var saveError: String?
     @Environment(\.dismiss) private var dismiss
 
     init(
         name: String,
         initialBalance: Int64,
         currency: String,
+        isNew: Bool,
         onSave: @escaping @MainActor (String, Int64) async throws -> Void
     ) {
+        let balanceText = AmountInput.text(minorUnits: initialBalance)
         _name = State(initialValue: name)
-        _balanceText = State(initialValue: AmountInput.text(minorUnits: initialBalance))
+        _balanceText = State(initialValue: balanceText)
+        initial = (name, balanceText)
         self.currency = currency
+        self.isNew = isNew
         self.onSave = onSave
     }
 
     var body: some View {
-        EditorForm(title: "Conto", canSave: canSave, saveFailed: saveFailed, onSave: save) {
+        EditorForm(
+            title: isNew ? "Nuovo conto" : "Modifica conto",
+            canSave: canSave,
+            hasChanges: name != initial.name || balanceText != initial.balanceText,
+            saveError: saveError,
+            onSave: save
+        ) {
             Section {
                 TextField("Nome", text: $name)
             }
@@ -522,27 +590,34 @@ private struct AccountEditor: View {
             do {
                 try await onSave(trimmedName, balance)
                 dismiss()
+            } catch RepositoryError.nameInUse {
+                saveError = String(localized: "Esiste già un conto con questo nome.")
             } catch {
-                saveFailed = true
+                saveError = String(localized: "Salvataggio non riuscito. Riprova.")
             }
         }
     }
 }
 
+/// Modulo degli editor del catalogo: come gli editor dei movimenti (PIANO-GRAFICA § 2.6), con le modifiche
+/// non salvate non si chiude trascinando e Annulla chiede conferma.
 private struct EditorForm<Content: View>: View {
     let title: LocalizedStringKey
     let canSave: Bool
-    let saveFailed: Bool
+    let hasChanges: Bool
+    /// Il motivo dell'ultimo salvataggio non riuscito, sotto il modulo.
+    let saveError: String?
     let onSave: () -> Void
     @ViewBuilder let content: Content
+    @State private var isConfirmingDiscard = false
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
             Form {
                 content
-                if saveFailed {
-                    Text("Salvataggio non riuscito. Riprova.")
+                if let saveError {
+                    Text(verbatim: saveError)
                         .foregroundStyle(.red)
                 }
             }
@@ -554,8 +629,16 @@ private struct EditorForm<Content: View>: View {
             #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Annulla") { dismiss() }
+                    Button("Annulla", action: cancel)
                         .keyboardShortcut(.cancelAction)
+                        .confirmationDialog(
+                            "Scartare le modifiche?",
+                            isPresented: $isConfirmingDiscard,
+                            titleVisibility: .visible
+                        ) {
+                            Button("Scarta", role: .destructive) { dismiss() }
+                            Button("Continua a modificare", role: .cancel) {}
+                        }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Salva", action: onSave)
@@ -564,8 +647,15 @@ private struct EditorForm<Content: View>: View {
                 }
             }
         }
-        #if os(macOS)
-        .frame(minWidth: 420, minHeight: 460)
-        #endif
+        .interactiveDismissDisabled(hasChanges)
+        .sheetFrame()
+    }
+
+    private func cancel() {
+        if hasChanges {
+            isConfirmingDiscard = true
+        } else {
+            dismiss()
+        }
     }
 }

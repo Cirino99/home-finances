@@ -35,19 +35,3 @@ public struct AmountField: View {
         }
     }
 }
-
-/// Icona dei trasferimenti, come `CategoryIcon` per le categorie (§ 8.8).
-public struct TransferIcon: View {
-    @ScaledMetric(relativeTo: .body) private var size: CGFloat = 34
-
-    public init() {}
-
-    public var body: some View {
-        Image(systemName: "arrow.left.arrow.right")
-            .font(.body)
-            .foregroundStyle(.white)
-            .frame(width: size, height: size)
-            .background(Color.transfer, in: Circle())
-            .accessibilityHidden(true)
-    }
-}

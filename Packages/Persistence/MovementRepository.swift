@@ -12,25 +12,51 @@ struct GRDBMovementRepository: MovementRepository {
         }
     }
 
-    /// Saldo iniziale + entrate − uscite + trasferimenti ricevuti − inviati (§ 6.4), per tutti i conti.
+    /// Liquidità, valore degli asset e patrimonio (§ 6.4), per tutti i conti.
     func observeBalances() -> AsyncThrowingStream<[AccountBalance], any Error> {
         database.observe { db in
-            let sql = """
-                SELECT a.*,
-                    COALESCE((SELECT SUM(amount) FROM operation WHERE account_id = a.id AND kind = 'income'), 0) AS income,
-                    COALESCE((SELECT SUM(amount) FROM operation WHERE account_id = a.id AND kind = 'expense'), 0) AS expense,
-                    COALESCE((SELECT SUM(amount) FROM transfer WHERE to_account_id = a.id), 0) AS received,
-                    COALESCE((SELECT SUM(amount) FROM transfer WHERE from_account_id = a.id), 0) AS sent
-                FROM account a
-                ORDER BY a.sort_order, a.created_at
-                """
-            return try Row.fetchAll(db, sql: sql).map(AccountBalance.init(row:))
+            try Self.fetchBalances(in: db)
         }
+    }
+
+    /// Colonne di `AccountBalance(row:)`: saldo iniziale + entrate − uscite + trasferimenti ricevuti − inviati
+    /// − acquisti + vendite. I carichi di asset già posseduti non contano.
+    private static let balanceSelect = """
+        SELECT a.*,
+            COALESCE((SELECT SUM(amount) FROM operation WHERE account_id = a.id AND kind = 'income'), 0) AS income,
+            COALESCE((SELECT SUM(amount) FROM operation WHERE account_id = a.id AND kind = 'expense'), 0) AS expense,
+            COALESCE((SELECT SUM(amount) FROM transfer WHERE to_account_id = a.id), 0) AS received,
+            COALESCE((SELECT SUM(amount) FROM transfer WHERE from_account_id = a.id), 0) AS sent,
+            COALESCE((SELECT SUM(t.amount) FROM asset_trade t JOIN asset s ON s.id = t.asset_id
+                      WHERE s.account_id = a.id AND t.kind = 'buy'), 0) AS bought,
+            COALESCE((SELECT SUM(t.amount) FROM asset_trade t JOIN asset s ON s.id = t.asset_id
+                      WHERE s.account_id = a.id AND t.kind = 'sell'), 0) AS sold
+        FROM account a
+        """
+
+    static func fetchBalances(in db: Database) throws -> [AccountBalance] {
+        // Il valore degli asset richiede il costo medio: si calcola qui, non in SQL.
+        let holdings = Dictionary(grouping: try GRDBAssetRepository.fetchHoldings(in: db), by: \.asset.accountID)
+        return try Row.fetchAll(db, sql: "\(balanceSelect) ORDER BY a.sort_order, a.created_at").map { row in
+            let accountID: AccountID = try row.entityID("id")
+            let open = holdings[accountID, default: []].filter(\.position.isOpen)
+            return try AccountBalance(
+                row: row,
+                assetsValue: open.reduce(0) { $0 + $1.value },
+                openAssetCount: open.count
+            )
+        }
+    }
+
+    /// Liquidità attuale di un conto, per il controllo degli acquisti. `nil` se il conto non esiste.
+    static func liquidity(of account: AccountID, in db: Database) throws -> Int64? {
+        try Row.fetchOne(db, sql: "\(balanceSelect) WHERE a.id = ?", arguments: [account.databaseValue])
+            .map { try AccountBalance(row: $0).balance }
     }
 
     // MARK: Elenco
 
-    /// Stesse colonne, con gli stessi nomi, nelle due parti della `UNION ALL`.
+    /// Stesse colonne, con gli stessi nomi, in tutte le parti della `UNION ALL`.
     /// `movement_type` dice quale forma leggere (`MovementListItem(row:)`).
     private static let operationSelect = """
         SELECT 'operation' AS movement_type,
@@ -41,7 +67,11 @@ struct GRDBMovementRepository: MovementRepository {
                c.id AS c_id, c.name AS c_name, c.kind AS c_kind, c.symbol AS c_symbol, c.color AS c_color,
                c.is_archived AS c_is_archived, c.sort_order AS c_sort_order,
                c.created_at AS c_created_at, c.updated_at AS c_updated_at,
-               a.name AS account_name, NULL AS from_account_name, NULL AS to_account_name
+               a.name AS account_name, NULL AS from_account_name, NULL AS to_account_name,
+               NULL AS asset_id, NULL AS quantity,
+               \(GRDBAssetRepository.nullAssetColumns(prefix: "s_")),
+               NULL AS from_asset_id, NULL AS to_asset_id,
+               \(GRDBAssetRepository.nullAssetColumns(prefix: "ts_"))
         FROM operation o
         JOIN category c ON c.id = o.category_id
         JOIN account a ON a.id = o.account_id
@@ -56,15 +86,65 @@ struct GRDBMovementRepository: MovementRepository {
                NULL AS c_id, NULL AS c_name, NULL AS c_kind, NULL AS c_symbol, NULL AS c_color,
                NULL AS c_is_archived, NULL AS c_sort_order,
                NULL AS c_created_at, NULL AS c_updated_at,
-               NULL AS account_name, fa.name AS from_account_name, ta.name AS to_account_name
+               NULL AS account_name, fa.name AS from_account_name, ta.name AS to_account_name,
+               NULL AS asset_id, NULL AS quantity,
+               \(GRDBAssetRepository.nullAssetColumns(prefix: "s_")),
+               NULL AS from_asset_id, NULL AS to_asset_id,
+               \(GRDBAssetRepository.nullAssetColumns(prefix: "ts_"))
         FROM transfer t
         JOIN account fa ON fa.id = t.from_account_id
         JOIN account ta ON ta.id = t.to_account_id
         """
 
+    /// Acquisti e vendite di asset (§ 8.9), con l'asset nelle colonne `s_` come `AssetTradeListItem(row:)`.
+    /// Gli asset già posseduti non sono movimenti di liquidità e restano fuori.
+    private static let assetTradeSelect = """
+        SELECT 'asset_trade' AS movement_type,
+               t.id AS id, t.kind AS kind, t.amount AS amount, s.currency AS currency, t.date AS date,
+               s.account_id AS account_id, NULL AS category_id,
+               NULL AS from_account_id, NULL AS to_account_id,
+               t.note AS note, t.created_at AS created_at, t.updated_at AS updated_at,
+               NULL AS c_id, NULL AS c_name, NULL AS c_kind, NULL AS c_symbol, NULL AS c_color,
+               NULL AS c_is_archived, NULL AS c_sort_order,
+               NULL AS c_created_at, NULL AS c_updated_at,
+               a.name AS account_name, NULL AS from_account_name, NULL AS to_account_name,
+               t.asset_id AS asset_id, t.quantity AS quantity,
+               \(GRDBAssetRepository.assetColumns("s", prefix: "s_")),
+               NULL AS from_asset_id, NULL AS to_asset_id,
+               \(GRDBAssetRepository.nullAssetColumns(prefix: "ts_"))
+        FROM asset_trade t
+        JOIN \(GRDBAssetRepository.assetRelation) s ON s.id = t.asset_id
+        JOIN account a ON a.id = s.account_id
+        """
+
+    /// Trasferimenti di asset tra conti (PIANO-ASSET § 5.3): senza importo, con l'asset di origine nelle
+    /// colonne `s_` e quello di destinazione nelle `ts_`.
+    private static let assetTransferSelect = """
+        SELECT 'asset_transfer' AS movement_type,
+               x.id AS id, NULL AS kind, NULL AS amount, fs.currency AS currency, x.date AS date,
+               NULL AS account_id, NULL AS category_id,
+               fs.account_id AS from_account_id, ts.account_id AS to_account_id,
+               x.note AS note, x.created_at AS created_at, x.updated_at AS updated_at,
+               NULL AS c_id, NULL AS c_name, NULL AS c_kind, NULL AS c_symbol, NULL AS c_color,
+               NULL AS c_is_archived, NULL AS c_sort_order,
+               NULL AS c_created_at, NULL AS c_updated_at,
+               NULL AS account_name, fa.name AS from_account_name, ta.name AS to_account_name,
+               NULL AS asset_id, x.quantity AS quantity,
+               \(GRDBAssetRepository.assetColumns("fs", prefix: "s_")),
+               x.from_asset_id AS from_asset_id, x.to_asset_id AS to_asset_id,
+               \(GRDBAssetRepository.assetColumns("ts", prefix: "ts_"))
+        FROM asset_transfer x
+        JOIN \(GRDBAssetRepository.assetRelation) fs ON fs.id = x.from_asset_id
+        JOIN \(GRDBAssetRepository.assetRelation) ts ON ts.id = x.to_asset_id
+        JOIN account fa ON fa.id = fs.account_id
+        JOIN account ta ON ta.id = ts.account_id
+        """
+
     static func fetchMovements(_ query: MovementQuery, in db: Database) throws -> [MovementListItem] {
         var parts: [String] = []
         var arguments = StatementArguments()
+        // Una parte non può contribuire alla pagina con più righe di quelle che la pagina contiene.
+        let partLimit = query.limit + query.offset
         let searchPattern = query.searchText
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .flatMap { $0.isEmpty ? nil : "%\(GRDBOperationRepository.escapingLikeWildcards($0))%" }
@@ -92,7 +172,8 @@ struct GRDBMovementRepository: MovementRepository {
                 conditions.append(#"(o.note LIKE ? ESCAPE '\' OR c.name LIKE ? ESCAPE '\' OR a.name LIKE ? ESCAPE '\')"#)
                 arguments += [searchPattern, searchPattern, searchPattern]
             }
-            parts.append(select(operationSelect, where: conditions))
+            parts.append(limited(select(operationSelect, where: conditions)))
+            arguments += [partLimit]
         }
 
         if query.includesTransfers {
@@ -109,7 +190,45 @@ struct GRDBMovementRepository: MovementRepository {
                 conditions.append(#"(t.note LIKE ? ESCAPE '\' OR fa.name LIKE ? ESCAPE '\' OR ta.name LIKE ? ESCAPE '\')"#)
                 arguments += [searchPattern, searchPattern, searchPattern]
             }
-            parts.append(select(transferSelect, where: conditions))
+            parts.append(limited(select(transferSelect, where: conditions)))
+            arguments += [partLimit]
+        }
+
+        if query.includesAssetTrades {
+            var conditions = ["t.kind IN ('buy', 'sell')"]
+            if let month = query.month {
+                conditions.append("t.date BETWEEN ? AND ?")
+                arguments += [month.firstDay.string, month.lastDay.string]
+            }
+            if let accountID = query.accountID {
+                conditions.append("s.account_id = ?")
+                arguments += [accountID.databaseValue]
+            }
+            if let searchPattern {
+                conditions.append(#"(t.note LIKE ? ESCAPE '\' OR s.name LIKE ? ESCAPE '\' OR s.symbol LIKE ? ESCAPE '\' OR a.name LIKE ? ESCAPE '\')"#)
+                arguments += [searchPattern, searchPattern, searchPattern, searchPattern]
+            }
+            parts.append(limited(select(assetTradeSelect, where: conditions)))
+            arguments += [partLimit]
+        }
+
+        if query.includesAssetTransfers {
+            var conditions: [String] = []
+            if let month = query.month {
+                conditions.append("x.date BETWEEN ? AND ?")
+                arguments += [month.firstDay.string, month.lastDay.string]
+            }
+            if let accountID = query.accountID {
+                // Per entrambi i conti, come i trasferimenti di liquidità.
+                conditions.append("(fs.account_id = ? OR ts.account_id = ?)")
+                arguments += [accountID.databaseValue, accountID.databaseValue]
+            }
+            if let searchPattern {
+                conditions.append(#"(x.note LIKE ? ESCAPE '\' OR fs.name LIKE ? ESCAPE '\' OR fs.symbol LIKE ? ESCAPE '\' OR fa.name LIKE ? ESCAPE '\' OR ta.name LIKE ? ESCAPE '\')"#)
+                arguments += [searchPattern, searchPattern, searchPattern, searchPattern, searchPattern]
+            }
+            parts.append(limited(select(assetTransferSelect, where: conditions)))
+            arguments += [partLimit]
         }
 
         guard !parts.isEmpty else { return [] }
@@ -122,6 +241,12 @@ struct GRDBMovementRepository: MovementRepository {
             """
         arguments += [query.limit, query.offset]
         return try Row.fetchAll(db, sql: sql, arguments: arguments).map(MovementListItem.init(row:))
+    }
+
+    /// Ogni parte prende solo le righe che possono finire nella pagina, con il suo indice sulla data:
+    /// l'unione da ordinare resta piccola anche con anni di movimenti (ANALISI-DB P1).
+    private static func limited(_ part: String) -> String {
+        "SELECT * FROM (\(part) ORDER BY date DESC, created_at DESC, id DESC LIMIT ?)"
     }
 
     private static func select(_ base: String, where conditions: [String]) -> String {

@@ -1,3 +1,5 @@
+import Foundation
+
 /// Le feature dipendono da questi protocolli, mai da GRDB (§ 4).
 /// Le scritture sono `async`; le letture reattive emettono subito il valore attuale e poi ogni cambiamento.
 
@@ -6,6 +8,8 @@ public enum RepositoryError: Error, Equatable {
     /// Il tipo dell'operazione non coincide con quello della categoria (§ 6.2).
     case kindMismatch
     case nameEmpty
+    /// Esiste già un conto con questo nome, o una categoria dello stesso tipo, senza distinguere maiuscole e minuscole.
+    case nameInUse
     /// Serve sempre almeno un conto attivo su cui registrare le operazioni.
     case lastActiveAccount
     /// I due conti di un trasferimento hanno valute diverse.
@@ -74,6 +78,60 @@ public protocol TransferRepository: Sendable {
     func observeItem(_ id: TransferID) -> AsyncThrowingStream<TransferListItem?, any Error>
 }
 
+/// Asset nei conti e i loro movimenti (§ 8.9).
+///
+/// Ogni scrittura di un movimento controlla, nella stessa transazione, che un acquisto non superi la liquidità
+/// del conto e che nessuna vendita superi la quantità posseduta in quel momento, anche dopo la modifica o
+/// l'eliminazione di un movimento passato (§ 6.2). Gli errori sono `AssetTradeError` e `AssetDraftError`.
+public protocol AssetRepository: Sendable {
+    /// Crea un asset nel conto e, se c'è, il suo primo movimento, nella stessa transazione: se il movimento
+    /// non è valido, l'asset non resta.
+    @discardableResult
+    func createAsset(_ draft: AssetDraft, in account: AccountID, firstTrade: AssetTradeDraft?) async throws -> Asset
+    /// Come `createAsset(_:in:firstTrade:)`, per uno strumento già nell'anagrafica (PIANO-ANAGRAFICA-ASSET § 2.6):
+    /// la posizione nel conto, creata se non c'è, e il primo movimento. Lancia `InstrumentError.archived`
+    /// per uno strumento archiviato e `InstrumentError.currencyMismatch` se la valuta non è quella del conto.
+    @discardableResult
+    func createAsset(instrument: InstrumentID, in account: AccountID, firstTrade: AssetTradeDraft?) async throws -> Asset
+    func updateAsset(_ id: AssetID, with draft: AssetDraft) async throws
+    /// Prezzo per unità con 8 decimali, ≥ 0.
+    func updatePrice(_ id: AssetID, price: Int64, date: Day) async throws
+    func setArchived(_ id: AssetID, isArchived: Bool) async throws
+    /// Cancella l'asset, o lo archivia se ha movimenti.
+    func remove(_ id: AssetID) async throws -> RemovalOutcome
+
+    /// Dopo un acquisto o una vendita, il prezzo attuale diventa quello del movimento, se è più recente (§ 8.9).
+    @discardableResult
+    func createTrade(_ draft: AssetTradeDraft, for asset: AssetID) async throws -> AssetTrade
+    @discardableResult
+    func updateTrade(_ id: AssetTradeID, with draft: AssetTradeDraft) async throws -> AssetTrade
+    func deleteTrade(_ id: AssetTradeID) async throws
+
+    /// Asset di un conto nell'ordine scelto, con la posizione.
+    func observeHoldings(account: AccountID, includingArchived: Bool) -> AsyncThrowingStream<[AssetHolding], any Error>
+    func observeHolding(_ id: AssetID) -> AsyncThrowingStream<AssetHolding?, any Error>
+    /// Movimenti di un asset, dal più recente.
+    func observeTrades(asset: AssetID) -> AsyncThrowingStream<[AssetTradeListItem], any Error>
+    func observeTrade(_ id: AssetTradeID) -> AsyncThrowingStream<AssetTradeListItem?, any Error>
+
+    // Trasferimenti di asset tra conti (PIANO-ASSET § 5). Stessi controlli dei movimenti: nessuna uscita
+    // oltre le quote possedute in quel momento, anche dopo una modifica o un'eliminazione.
+
+    /// Sposta `draft.quantity` quote di `asset` sulla destinazione, che dev'essere in un altro conto con la
+    /// stessa valuta. Un asset nuovo si crea nella stessa transazione, copia dell'origine. Lancia
+    /// `AssetTransferError`, `AssetTradeError` o `RepositoryError.notFound`.
+    @discardableResult
+    func createTransfer(_ draft: AssetTransferDraft, from asset: AssetID, to destination: AssetTransferDestination) async throws -> AssetTransfer
+    /// Cambiano quantità, data e nota; i due asset restano quelli.
+    @discardableResult
+    func updateTransfer(_ id: AssetTransferID, with draft: AssetTransferDraft) async throws -> AssetTransfer
+    func deleteTransfer(_ id: AssetTransferID) async throws
+
+    /// Trasferimenti in cui l'asset è origine o destinazione, dal più recente.
+    func observeTransfers(asset: AssetID) -> AsyncThrowingStream<[AssetTransferListItem], any Error>
+    func observeTransfer(_ id: AssetTransferID) -> AsyncThrowingStream<AssetTransferListItem?, any Error>
+}
+
 /// Letture che uniscono operazioni e trasferimenti: elenchi dei movimenti e saldi dei conti (§ 6.3).
 public protocol MovementRepository: Sendable {
     /// Ordinati per data, poi per creazione, poi per id: l'ordine resta stabile tra le pagine.
@@ -102,5 +160,68 @@ public extension AsyncThrowingStream where Failure == any Error {
             return value
         }
         throw CancellationError()
+    }
+}
+
+/// Anagrafica degli strumenti e storico dei prezzi (PIANO-ANAGRAFICA-ASSET). Gli errori sono
+/// `InstrumentError`, `AssetDraftError` e `RepositoryError.notFound`.
+public protocol InstrumentRepository: Sendable {
+    /// Lancia `InstrumentError.alreadyExists` se un altro strumento ha lo stesso nome e lo stesso simbolo.
+    @discardableResult
+    func createInstrument(_ draft: InstrumentDraft) async throws -> Instrument
+    /// Nome, simbolo e tipo cambiano per tutti i conti che hanno lo strumento.
+    func updateInstrument(_ id: InstrumentID, with draft: InstrumentDraft) async throws
+    func setArchived(_ id: InstrumentID, isArchived: Bool) async throws
+    /// Cancella lo strumento, o lo archivia se un conto ne ha una posizione.
+    func removeInstrument(_ id: InstrumentID) async throws -> RemovalOutcome
+
+    /// Prezzo inserito a mano per un giorno: sostituisce quello già presente in quel giorno. Per unità, 8 decimali, ≥ 0.
+    func setPrice(_ id: InstrumentID, price: Int64, date: Day) async throws
+    /// Toglie il prezzo manuale di un giorno: se quel giorno ha acquisti o vendite, torna il loro prezzo.
+    func deleteManualPrice(_ id: InstrumentID, date: Day) async throws
+
+    /// Strumenti in ordine di nome, con prezzo attuale e posizioni messe insieme.
+    func observeInstruments(includingArchived: Bool) -> AsyncThrowingStream<[InstrumentSummary], any Error>
+    func observeInstrument(_ id: InstrumentID) -> AsyncThrowingStream<InstrumentSummary?, any Error>
+    /// Storico dei prezzi, dal più recente.
+    func observePrices(_ id: InstrumentID) -> AsyncThrowingStream<[InstrumentPrice], any Error>
+    /// Le posizioni dello strumento nei conti, con la loro quantità e il loro prezzo medio.
+    func observePositions(_ id: InstrumentID) -> AsyncThrowingStream<[AssetHolding], any Error>
+}
+
+/// Elimina un movimento di qualunque tipo dal suo repository: lo usano tutti gli elenchi dei movimenti
+/// (PIANO-GRAFICA § 2.5).
+public struct MovementDeleter: Sendable {
+    private let operations: any OperationRepository
+    private let transfers: any TransferRepository
+    private let assets: any AssetRepository
+
+    public init(operations: any OperationRepository, transfers: any TransferRepository, assets: any AssetRepository) {
+        self.operations = operations
+        self.transfers = transfers
+        self.assets = assets
+    }
+
+    public func delete(_ id: MovementID) async throws {
+        switch id {
+        case .operation(let id): try await operations.delete(id)
+        case .transfer(let id): try await transfers.delete(id)
+        case .assetTrade(let id): try await assets.deleteTrade(id)
+        case .assetTransfer(let id): try await assets.deleteTransfer(id)
+        }
+    }
+
+    /// Il testo dell'avviso dopo un'eliminazione non riuscita: dice cosa fare quando l'eliminazione
+    /// lascerebbe una vendita oltre il posseduto.
+    public static func failureMessage(for error: any Error, of id: MovementID) -> String {
+        guard case .insufficientQuantity = error as? AssetTradeError else {
+            return String(localized: "Riprova.")
+        }
+        switch id {
+        case .assetTransfer:
+            return String(localized: "Le quote ricevute sono già state vendute o spostate. Elimina prima quei movimenti.")
+        default:
+            return String(localized: "Senza questo movimento, una vendita successiva supererebbe la quantità posseduta. Elimina prima la vendita.")
+        }
     }
 }

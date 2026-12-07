@@ -16,14 +16,38 @@ public enum EditorRequest: Hashable, Identifiable, Sendable {
     /// Nuovo trasferimento (§ 8.8); `from` è il conto da cui si è partiti, altrimenti `nil`.
     case newTransfer(from: AccountID?)
     case editTransfer(TransferID)
+    /// Acquisto, vendita o asset già posseduto in un conto (§ 8.9). `asset` è quello da cui si è partiti;
+    /// senza, si sceglie tra gli asset del conto o se ne crea uno nuovo.
+    case newTrade(kind: AssetTradeKind, account: AccountID, asset: AssetID?)
+    case editTrade(AssetTradeID)
+    /// "Trasferisci" dal dettaglio di un asset: quote verso un altro conto (PIANO-ASSET § 5).
+    case newAssetTransfer(from: AssetID)
+    case editAssetTransfer(AssetTransferID)
+    /// Nuovo strumento dell'anagrafica, o nome, simbolo e tipo di uno esistente (PIANO-ANAGRAFICA-ASSET § 2.5).
+    case newInstrument
+    case editInstrument(InstrumentID)
+    /// "Aggiorna prezzo" di uno strumento: vale per tutti i conti che lo hanno.
+    case updateInstrumentPrice(InstrumentID)
 
     public var id: Self { self }
 
     /// `true` per le richieste che aprono l'editor di trasferimento invece di quello di operazione.
     public var isTransfer: Bool {
         switch self {
-        case .new, .edit: false
         case .newTransfer, .editTransfer: true
+        case .new, .edit, .newTrade, .editTrade, .newAssetTransfer, .editAssetTransfer,
+             .newInstrument, .editInstrument, .updateInstrumentPrice:
+            false
+        }
+    }
+
+    /// `true` per le richieste che riguardano gli asset.
+    public var isAsset: Bool {
+        switch self {
+        case .newTrade, .editTrade, .newAssetTransfer, .editAssetTransfer,
+             .newInstrument, .editInstrument, .updateInstrumentPrice:
+            true
+        case .new, .edit, .newTransfer, .editTransfer: false
         }
     }
 }
@@ -38,21 +62,31 @@ public enum HistorySegment: String, CaseIterable, Sendable {
 public enum HistoryRoute: Hashable, Sendable {
     case operation(OperationID)
     case transfer(TransferID)
+    case assetTrade(AssetTradeID)
+    case assetTransfer(AssetTransferID)
     case month(YearMonth)
     case year(Int)
 }
 
-/// Dettagli aperti dalla Home (§ 8.2): le ultime operazioni comprendono i trasferimenti.
+/// Dettagli aperti dalla Home (§ 8.2): le ultime operazioni comprendono trasferimenti, acquisti e vendite.
 public enum HomeRoute: Hashable, Sendable {
     case operation(OperationID)
     case transfer(TransferID)
+    case assetTrade(AssetTradeID)
+    case assetTransfer(AssetTransferID)
 }
 
-/// Percorso del tab Conti (§ 8.7): un conto, e da lì un suo movimento.
+/// Percorso del tab Conti (§ 8.7): un conto, e da lì un suo movimento o un suo asset (§ 8.9);
+/// oppure l'anagrafica degli strumenti, e da lì uno strumento (PIANO-ANAGRAFICA-ASSET § 2.5).
 public enum AccountsRoute: Hashable, Sendable {
     case account(AccountID)
+    case instruments
+    case instrument(InstrumentID)
     case operation(OperationID)
     case transfer(TransferID)
+    case asset(AssetID)
+    case assetTrade(AssetTradeID)
+    case assetTransfer(AssetTransferID)
 }
 
 /// Azioni sui dati chieste dalle Impostazioni o dal menu del Mac (§ 10). Le esegue la radice dell'app:
@@ -109,14 +143,19 @@ public final class AppRouter {
         editor = .newTransfer(from: account)
     }
 
-    /// "Vedi tutte" in Home (§ 7.3).
+    /// "Compra", "Vendi", "Aggiungi asset posseduto" (§ 8.9).
+    public func newTrade(_ kind: AssetTradeKind, account: AccountID, asset: AssetID? = nil) {
+        editor = .newTrade(kind: kind, account: account, asset: asset)
+    }
+
+    /// "Vedi tutti" in Home (§ 7.3).
     public func showAllOperations() {
         selectedTab = .history
         historySegment = .operations
         historyPath = []
     }
 
-    /// "Vedi tutte nello Storico" dal dettaglio di un conto (§ 8.7).
+    /// "Vedi tutti nello Storico" dal dettaglio di un conto (§ 8.7).
     public func showHistory(account: AccountID) {
         showAllOperations()
         pendingHistoryAccountFilter = account
@@ -150,6 +189,8 @@ public extension HistoryRoute {
         switch movement {
         case .operation(let id): self = .operation(id)
         case .transfer(let id): self = .transfer(id)
+        case .assetTrade(let id): self = .assetTrade(id)
+        case .assetTransfer(let id): self = .assetTransfer(id)
         }
     }
 }
@@ -160,6 +201,8 @@ public extension AccountsRoute {
         switch movement {
         case .operation(let id): self = .operation(id)
         case .transfer(let id): self = .transfer(id)
+        case .assetTrade(let id): self = .assetTrade(id)
+        case .assetTransfer(let id): self = .assetTransfer(id)
         }
     }
 }
@@ -170,16 +213,20 @@ public extension HomeRoute {
         switch movement {
         case .operation(let id): self = .operation(id)
         case .transfer(let id): self = .transfer(id)
+        case .assetTrade(let id): self = .assetTrade(id)
+        case .assetTransfer(let id): self = .assetTransfer(id)
         }
     }
 }
 
 public extension EditorRequest {
-    /// L'editor giusto per modificare un movimento: di operazione o di trasferimento.
+    /// L'editor giusto per modificare un movimento: di operazione, di trasferimento o di asset.
     init(editing movement: MovementID) {
         switch movement {
         case .operation(let id): self = .edit(id)
         case .transfer(let id): self = .editTransfer(id)
+        case .assetTrade(let id): self = .editTrade(id)
+        case .assetTransfer(let id): self = .editAssetTransfer(id)
         }
     }
 }

@@ -12,6 +12,7 @@ struct GRDBCategoryRepository: CategoryRepository {
         let date = database.now()
         let timestamp = Timestamp.string(date)
         return try await database.writer.write { [database] db in
+            try checkNameIsFree(name, in: "category", kind: kind.rawValue, excluding: nil, db: db)
             let sortOrder = try nextSortOrder(table: "category", in: db)
             try db.execute(
                 sql: """
@@ -31,6 +32,8 @@ struct GRDBCategoryRepository: CategoryRepository {
     func update(_ id: CategoryID, name: String, symbol: String, color: CategoryColor) async throws {
         let name = try validName(name)
         try await updateRow(database: database) { db, timestamp in
+            let kind = try String.fetchOne(db, sql: "SELECT kind FROM category WHERE id = ?", arguments: [id.databaseValue])
+            try checkNameIsFree(name, in: "category", kind: kind, excluding: id.databaseValue, db: db)
             try db.execute(
                 sql: "UPDATE category SET name = ?, symbol = ?, color = ?, updated_at = ? WHERE id = ?",
                 arguments: [name, symbol, color.rawValue, timestamp, id.databaseValue]
@@ -74,6 +77,7 @@ struct GRDBAccountRepository: AccountRepository {
         let date = database.now()
         let timestamp = Timestamp.string(date)
         return try await database.writer.write { [database] db in
+            try checkNameIsFree(name, in: "account", kind: nil, excluding: nil, db: db)
             let sortOrder = try nextSortOrder(table: "account", in: db)
             try db.execute(
                 sql: """
@@ -93,6 +97,7 @@ struct GRDBAccountRepository: AccountRepository {
     func update(_ id: AccountID, name: String, initialBalance: Int64) async throws {
         let name = try validName(name)
         try await updateRow(database: database) { db, timestamp in
+            try checkNameIsFree(name, in: "account", kind: nil, excluding: id.databaseValue, db: db)
             try db.execute(
                 sql: "UPDATE account SET name = ?, initial_balance = ?, updated_at = ? WHERE id = ?",
                 arguments: [name, initialBalance, timestamp, id.databaseValue]
@@ -113,13 +118,14 @@ struct GRDBAccountRepository: AccountRepository {
     }
 
     func remove(_ id: AccountID) async throws -> RemovalOutcome {
-        // Anche un conto usato solo da trasferimenti va archiviato, non cancellato (§ 6.1).
+        // Anche un conto usato solo da trasferimenti o con asset va archiviato, non cancellato (§ 6.1).
         try await removeRow(
             id,
             table: "account",
             usages: [
                 "SELECT 1 FROM operation WHERE account_id = :id",
                 "SELECT 1 FROM transfer WHERE from_account_id = :id OR to_account_id = :id",
+                "SELECT 1 FROM asset WHERE account_id = :id",
             ],
             database: database
         ) { db in
@@ -155,18 +161,32 @@ private func checkNotLastActiveAccount(_ id: AccountID, in db: Database) throws 
     }
 }
 
+/// Nomi unici (PIANO-CONSOLIDAMENTO-DB, decisione 8): li garantisce anche lo schema, ma così l'errore è chiaro.
+/// Per le categorie il nome è unico dentro lo stesso tipo, entrata o uscita.
+private func checkNameIsFree(_ name: String, in table: String, kind: String?, excluding id: String?, db: Database) throws {
+    var sql = "SELECT 1 FROM \(table) WHERE name = ? COLLATE NOCASE AND id <> ?"
+    var arguments: StatementArguments = [name, id ?? ""]
+    if let kind {
+        sql += " AND kind = ?"
+        arguments += [kind]
+    }
+    if try Row.fetchOne(db, sql: sql, arguments: arguments) != nil {
+        throw RepositoryError.nameInUse
+    }
+}
+
 private func validName(_ name: String) throws -> String {
     let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !trimmed.isEmpty else { throw RepositoryError.nameEmpty }
     return trimmed
 }
 
-private func nextSortOrder(table: String, in db: Database) throws -> Int {
+func nextSortOrder(table: String, in db: Database) throws -> Int {
     try Int.fetchOne(db, sql: "SELECT COALESCE(MAX(sort_order), -1) + 1 FROM \(table)") ?? 0
 }
 
 /// Esegue `update`, verifica che abbia toccato la riga e aggiorna i metadati nella stessa transazione.
-private func updateRow(
+func updateRow(
     database: AppDatabase,
     update: @escaping @Sendable (Database, String) throws -> Void
 ) async throws {
@@ -178,7 +198,7 @@ private func updateRow(
     }
 }
 
-private func setArchivedFlag<Entity>(
+func setArchivedFlag<Entity>(
     _ id: EntityID<Entity>,
     isArchived: Bool,
     table: String,
@@ -209,7 +229,7 @@ private func reorderRows<Entity>(_ ids: [EntityID<Entity>], table: String, datab
 
 /// Cancella la riga, o la archivia se è usata da operazioni o trasferimenti.
 /// `usages` sono le condizioni che la trovano collegata, con `:id` al posto dell'identificatore.
-private func removeRow<Entity>(
+func removeRow<Entity>(
     _ id: EntityID<Entity>,
     table: String,
     usages: [String],

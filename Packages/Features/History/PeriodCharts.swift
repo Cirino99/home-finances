@@ -52,7 +52,7 @@ struct MonthsChart: View {
         .chartForegroundStyleScale(["Entrate": Color.income, "Uscite": Color.expense])
         .chartXSelection(value: $selectedLabel)
         .chartLegend(position: .bottom)
-        .frame(height: 220)
+        .frame(height: DesignMetrics.chartHeight)
         .padding(.vertical, 8)
     }
 
@@ -74,7 +74,7 @@ struct MonthsChart: View {
         .font(.caption)
         .monospacedDigit()
         .padding(8)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: DesignMetrics.cornerRadius))
     }
 }
 
@@ -109,12 +109,12 @@ struct YearsChart: View {
                             .font(.caption)
                             .monospacedDigit()
                             .padding(8)
-                            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
+                            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: DesignMetrics.cornerRadius))
                     }
             }
         }
         .chartXSelection(value: $selectedLabel)
-        .frame(height: 200)
+        .frame(height: DesignMetrics.chartHeight)
         .padding(.vertical, 8)
     }
 

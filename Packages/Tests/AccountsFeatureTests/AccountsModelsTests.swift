@@ -158,6 +158,158 @@ struct AccountsModelsTests {
         #expect(!model.showsTransferButton)
     }
 
+    // MARK: Asset (§ 8.7, § 8.9)
+
+    @discardableResult
+    func addAsset(
+        _ name: String,
+        to account: Account,
+        _ kind: AssetTradeKind,
+        quantity: Int64,
+        amount: Int64,
+        on date: String = "2026-12-01"
+    ) async throws -> Asset {
+        try await database.assets.createAsset(
+            AssetDraft(name: name, symbol: name.uppercased(), kind: .etf),
+            in: account.id,
+            firstTrade: AssetTradeDraft(
+                kind: kind, quantity: quantity * AssetUnits.perUnit, amount: amount, date: try #require(Day(string: date))
+            )
+        )
+    }
+
+    @Test func withoutAssetsTheCardShowsTheTotalBalance() async throws {
+        let model = AccountsModel(movements: database.movements)
+        let task = Task { await model.observeBalances() }
+        defer { task.cancel() }
+        try await waitUntil { model.hasLoaded }
+        #expect(!model.hasAssets)
+        #expect(model.netWorth == model.total)
+    }
+
+    @Test func netWorthAddsAssetsToLiquidity() async throws {
+        let broker = try await addAccount("Broker", initialBalance: 100_000)
+        try await addAsset("ETF", to: broker, .buy, quantity: 10, amount: 30_000)
+        try await addAsset("Oro", to: broker, .opening, quantity: 1, amount: 50_000)
+
+        let model = AccountsModel(movements: database.movements)
+        let task = Task { await model.observeBalances() }
+        defer { task.cancel() }
+        try await waitUntil { model.hasAssets }
+
+        #expect(model.total == 70_000, "L'acquisto esce dalla liquidità, il carico no")
+        #expect(model.totalAssets == 80_000)
+        #expect(model.netWorth == 150_000)
+    }
+
+    @Test func archivedAccountWithOnlyAssetsIsListed() async throws {
+        let old = try await addAccount("Vecchio broker")
+        try await addAsset("Oro", to: old, .opening, quantity: 1, amount: 5_000)
+        try await database.accounts.setArchived(old.id, isArchived: true)
+
+        let model = AccountsModel(movements: database.movements)
+        let task = Task { await model.observeBalances() }
+        defer { task.cancel() }
+        try await waitUntil { model.hasLoaded }
+        #expect(model.archivedBalances.map(\.account.id) == [old.id], "Liquidità zero, ma ha asset")
+    }
+
+    @Test func detailSplitsOpenAndClosedAssets() async throws {
+        let broker = try await addAccount("Broker", initialBalance: 100_000)
+        let open = try await addAsset("Aperto", to: broker, .buy, quantity: 2, amount: 2_000)
+        let sold = try await addAsset("Venduto", to: broker, .buy, quantity: 1, amount: 1_000)
+        try await database.assets.createTrade(
+            AssetTradeDraft(kind: .sell, quantity: AssetUnits.perUnit, amount: 1_200, date: try #require(Day(string: "2026-12-02"))),
+            for: sold.id
+        )
+        let archived = try await addAsset("Archiviato", to: broker, .opening, quantity: 1, amount: 500)
+        try await database.assets.setArchived(archived.id, isArchived: true)
+
+        let model = AccountDetailModel(accountID: broker.id, movements: database.movements, assets: database.assets)
+        let balanceTask = Task { await model.observeBalance() }
+        let holdingsTask = Task { await model.observeHoldings() }
+        defer {
+            balanceTask.cancel()
+            holdingsTask.cancel()
+        }
+        try await waitUntil { model.hasLoadedBalance && model.hasLoadedHoldings }
+
+        #expect(model.openHoldings.map(\.asset.id) == [open.id])
+        #expect(Set(model.closedHoldings.map(\.asset.id)) == [sold.id, archived.id])
+        #expect(model.showsAssetActions)
+        #expect(model.balance?.openAssetCount == 2, "Anche l'archiviato posseduto conta")
+    }
+
+    @Test func assetDetailFollowsTradesAndArchiving() async throws {
+        let broker = try await addAccount("Broker", initialBalance: 100_000)
+        let asset = try await addAsset("ETF", to: broker, .buy, quantity: 10, amount: 10_000)
+
+        let model = AssetDetailModel(assetID: asset.id, assets: database.assets)
+        let holdingTask = Task { await model.observeHolding() }
+        let tradesTask = Task { await model.observeTrades() }
+        defer {
+            holdingTask.cancel()
+            tradesTask.cancel()
+        }
+        try await waitUntil { model.hasLoaded && model.trades.count == 1 }
+        #expect(model.canBuy)
+        #expect(model.canSell)
+        #expect(!model.hasSales)
+        #expect(model.archivingNeedsConfirmation)
+
+        try await database.assets.createTrade(
+            AssetTradeDraft(kind: .sell, quantity: 10 * AssetUnits.perUnit, amount: 12_000, date: try #require(Day(string: "2026-12-02"))),
+            for: asset.id
+        )
+        try await waitUntil { model.trades.count == 2 }
+        try await waitUntil { model.holding?.position.isOpen == false }
+        #expect(model.hasSales)
+        #expect(!model.canSell)
+        #expect(!model.archivingNeedsConfirmation, "Non posseduto: si archivia senza chiedere")
+        #expect(model.holding?.position.realizedMinorUnits == 2_000)
+
+        #expect(try await model.remove() == .archived, "Con movimenti non si cancella")
+        try await waitUntil { model.holding?.asset.isArchived == true }
+        #expect(!model.canBuy)
+    }
+
+    @Test func assetDetailListsTradesAndTransfersTogether() async throws {
+        let broker = try await addAccount("Broker", initialBalance: 100_000)
+        let wallet = try await addAccount("Wallet")
+        let asset = try await addAsset("ETF", to: broker, .buy, quantity: 10, amount: 10_000)
+        let transfer = try await database.assets.createTransfer(
+            AssetTransferDraft(quantity: 4 * AssetUnits.perUnit, date: try #require(Day(string: "2026-12-02"))),
+            from: asset.id,
+            to: .newAsset(in: wallet.id)
+        )
+
+        let model = AssetDetailModel(assetID: asset.id, assets: database.assets)
+        let tasks = [
+            Task { await model.observeHolding() },
+            Task { await model.observeTrades() },
+            Task { await model.observeTransfers() },
+        ]
+        defer { tasks.forEach { $0.cancel() } }
+        try await waitUntil { model.hasLoaded && model.entries.count == 2 }
+
+        let buy = try #require(model.trades.first)
+        #expect(model.entries.map(\.id) == [.transfer(transfer.id), .trade(buy.id)], "Dal più recente")
+        #expect(model.canTransfer)
+        #expect(model.holding?.position.quantity == 6 * AssetUnits.perUnit)
+    }
+
+    @Test func routesForAssets() {
+        let router = AppRouter()
+        let account = AccountID()
+        let asset = AssetID()
+        router.newTrade(.sell, account: account, asset: asset)
+        #expect(router.editor == .newTrade(kind: .sell, account: account, asset: asset))
+        router.accountsPath = [.account(account), .asset(asset), .assetTrade(AssetTradeID())]
+        router.resetNavigation()
+        #expect(router.accountsPath.isEmpty)
+        #expect(router.editor == nil)
+    }
+
     // MARK: Router
 
     @Test func lockAndImportCloseAccountManagementAndPath() {
