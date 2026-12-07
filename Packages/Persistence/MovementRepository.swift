@@ -143,6 +143,8 @@ struct GRDBMovementRepository: MovementRepository {
     static func fetchMovements(_ query: MovementQuery, in db: Database) throws -> [MovementListItem] {
         var parts: [String] = []
         var arguments = StatementArguments()
+        // Una parte non può contribuire alla pagina con più righe di quelle che la pagina contiene.
+        let partLimit = query.limit + query.offset
         let searchPattern = query.searchText
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .flatMap { $0.isEmpty ? nil : "%\(GRDBOperationRepository.escapingLikeWildcards($0))%" }
@@ -170,7 +172,8 @@ struct GRDBMovementRepository: MovementRepository {
                 conditions.append(#"(o.note LIKE ? ESCAPE '\' OR c.name LIKE ? ESCAPE '\' OR a.name LIKE ? ESCAPE '\')"#)
                 arguments += [searchPattern, searchPattern, searchPattern]
             }
-            parts.append(select(operationSelect, where: conditions))
+            parts.append(limited(select(operationSelect, where: conditions)))
+            arguments += [partLimit]
         }
 
         if query.includesTransfers {
@@ -187,7 +190,8 @@ struct GRDBMovementRepository: MovementRepository {
                 conditions.append(#"(t.note LIKE ? ESCAPE '\' OR fa.name LIKE ? ESCAPE '\' OR ta.name LIKE ? ESCAPE '\')"#)
                 arguments += [searchPattern, searchPattern, searchPattern]
             }
-            parts.append(select(transferSelect, where: conditions))
+            parts.append(limited(select(transferSelect, where: conditions)))
+            arguments += [partLimit]
         }
 
         if query.includesAssetTrades {
@@ -204,7 +208,8 @@ struct GRDBMovementRepository: MovementRepository {
                 conditions.append(#"(t.note LIKE ? ESCAPE '\' OR s.name LIKE ? ESCAPE '\' OR s.symbol LIKE ? ESCAPE '\' OR a.name LIKE ? ESCAPE '\')"#)
                 arguments += [searchPattern, searchPattern, searchPattern, searchPattern]
             }
-            parts.append(select(assetTradeSelect, where: conditions))
+            parts.append(limited(select(assetTradeSelect, where: conditions)))
+            arguments += [partLimit]
         }
 
         if query.includesAssetTransfers {
@@ -222,7 +227,8 @@ struct GRDBMovementRepository: MovementRepository {
                 conditions.append(#"(x.note LIKE ? ESCAPE '\' OR fs.name LIKE ? ESCAPE '\' OR fs.symbol LIKE ? ESCAPE '\' OR fa.name LIKE ? ESCAPE '\' OR ta.name LIKE ? ESCAPE '\')"#)
                 arguments += [searchPattern, searchPattern, searchPattern, searchPattern, searchPattern]
             }
-            parts.append(select(assetTransferSelect, where: conditions))
+            parts.append(limited(select(assetTransferSelect, where: conditions)))
+            arguments += [partLimit]
         }
 
         guard !parts.isEmpty else { return [] }
@@ -235,6 +241,12 @@ struct GRDBMovementRepository: MovementRepository {
             """
         arguments += [query.limit, query.offset]
         return try Row.fetchAll(db, sql: sql, arguments: arguments).map(MovementListItem.init(row:))
+    }
+
+    /// Ogni parte prende solo le righe che possono finire nella pagina, con il suo indice sulla data:
+    /// l'unione da ordinare resta piccola anche con anni di movimenti (ANALISI-DB P1).
+    private static func limited(_ part: String) -> String {
+        "SELECT * FROM (\(part) ORDER BY date DESC, created_at DESC, id DESC LIMIT ?)"
     }
 
     private static func select(_ base: String, where conditions: [String]) -> String {

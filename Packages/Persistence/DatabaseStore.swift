@@ -146,6 +146,14 @@ public final class DatabaseStore: DataTransferring {
             key = encryptionKey
         }
         do {
+            // Mai una migrazione senza copia: se la copia non riesce, il database non si apre e si riprova.
+            try backUpBeforeMigrations(of: url, key: key)
+        } catch let error as DatabaseError where format == .encrypted && error.resultCode == .SQLITE_NOTADB {
+            // Chiave sbagliata: lo dice l'apertura qui sotto.
+        } catch {
+            return .failed(error)
+        }
+        do {
             let database = try opener(url, key)
             // Dopo una migrazione, o per un database cifrato di cui si era perso il segno.
             if key != nil, (try? database.isSeeded()) == true {
@@ -175,7 +183,7 @@ public final class DatabaseStore: DataTransferring {
         // Il database per primo: senza, anche il segno dei dati iniziali non conta più.
         let files = ["", "-wal", "-shm", "-journal"].map { URL(filePath: url.path + $0) }
             + [seededMarkerURL(for: url)]
-            + [backupsDirectory].compactMap(\.self)
+            + [backupsDirectory, migrationBackupsDirectory].compactMap(\.self)
         for file in files where fileManager.fileExists(atPath: file.path) {
             try fileManager.removeItem(at: file)
         }
@@ -411,6 +419,35 @@ public final class DatabaseStore: DataTransferring {
 
     // MARK: Copie di sicurezza
 
+    /// Copie fatte prima delle migrazioni di schema, a parte da quelle dell'import: "Annulla ultimo import"
+    /// non deve riportare a una versione precedente dello schema.
+    private var migrationBackupsDirectory: URL? {
+        url?.deletingLastPathComponent().appending(path: "MigrationBackups", directoryHint: .isDirectory)
+    }
+
+    private static let maxMigrationBackups = 2
+
+    private func backUpBeforeMigrations(of url: URL, key: String?) throws {
+        guard let directory = migrationBackupsDirectory else { return }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let backup = directory.appending(path: "prima-migrazione-\(timestamp(spaced: false))-\(UUID().uuidString.prefix(4)).homefinances")
+        do {
+            guard try AppDatabase.backupBeforeMigrations(at: url, encryptionKey: key, to: backup) else {
+                try? FileManager.default.removeItem(at: backup)
+                return
+            }
+        } catch {
+            try? FileManager.default.removeItem(at: backup)
+            throw error
+        }
+        let backups = ((try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? [])
+            .filter { $0.pathExtension == "homefinances" }
+            .sorted { $0.lastPathComponent < $1.lastPathComponent }
+        for old in backups.dropLast(Self.maxMigrationBackups) {
+            try? FileManager.default.removeItem(at: old)
+        }
+    }
+
     private var backupsDirectory: URL? {
         url?.deletingLastPathComponent().appending(path: "Backups", directoryHint: .isDirectory)
     }
@@ -430,8 +467,7 @@ public final class DatabaseStore: DataTransferring {
         try FileManager.default.createDirectory(at: backupsDirectory, withIntermediateDirectories: true)
         let name = "prima-import-\(timestamp(spaced: false))-\(UUID().uuidString.prefix(4)).homefinances"
         let backup = backupsDirectory.appending(path: name)
-        // Cifrata come il database (§ 5.7). Senza chiave (database ancora in chiaro) resta in chiaro,
-        // e la cifra la migrazione al prossimo sblocco con il PIN.
+        // Cifrata come il database (§ 5.7); senza chiave, solo nei test, in chiaro.
         try await database.exportCopy(to: backup, encryptionKey: encryptionKey)
         for old in existingBackups().dropLast(Self.maxBackups) {
             try? FileManager.default.removeItem(at: old)
@@ -484,8 +520,47 @@ extension AppDatabase {
         }
     }
 
+    /// `PRAGMA optimize` prima di chiudere, come raccomanda SQLite: aggiorna le statistiche che servono a
+    /// scegliere gli indici, ed è rapido (ANALISI-DB P4). Se non riesce, si chiude lo stesso.
     func close() throws {
+        try? writer.writeWithoutTransaction { db in
+            try db.execute(sql: "PRAGMA optimize")
+        }
         try writer.close()
+    }
+
+    /// Copia di sicurezza prima delle migrazioni (ANALISI-DB C2): se il file in `url` ha migrazioni da
+    /// applicare, ne scrive in `destination` una copia cifrata con la stessa chiave, con `sqlcipher_export`.
+    /// Un database nuovo, o già aggiornato, non si copia. Restituisce `true` se la copia è stata fatta.
+    static func backupBeforeMigrations(
+        at url: URL,
+        encryptionKey: String?,
+        to destination: URL,
+        migrator: DatabaseMigrator = AppDatabase.migrator
+    ) throws -> Bool {
+        guard FileManager.default.fileExists(atPath: url.path) else { return false }
+        var configuration = Configuration()
+        if let encryptionKey {
+            configuration.prepareDatabase { db in
+                try db.usePassphrase(encryptionKey)
+            }
+        }
+        let queue = try DatabaseQueue(path: url.path, configuration: configuration)
+        defer { try? queue.close() }
+        return try queue.writeWithoutTransaction { db in
+            let applied = try migrator.appliedMigrations(db)
+            guard !applied.isEmpty, applied.count < migrator.migrations.count else { return false }
+            try db.execute(
+                sql: "ATTACH DATABASE ? AS destination KEY ?",
+                arguments: [destination.path, encryptionKey ?? ""]
+            )
+            defer { try? db.execute(sql: "DETACH DATABASE destination") }
+            guard try String.fetchOne(db, sql: "PRAGMA destination.journal_mode = DELETE") == "delete" else {
+                throw DataTransferError.databaseUnavailable
+            }
+            try db.execute(sql: "SELECT sqlcipher_export('destination')")
+            return true
+        }
     }
 
     /// File di appoggio di SQLite accanto a una copia già chiusa: non contengono più nulla di utile.

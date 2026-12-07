@@ -237,3 +237,40 @@ struct SchemaTests {
         #expect(createdAt.hasSuffix("Z"), "Timestamp in UTC")
     }
 }
+
+/// Copia di sicurezza prima delle migrazioni (PIANO-CONSOLIDAMENTO-DB § 2.3). Oggi c'è una sola migrazione:
+/// il test ne aggiunge una finta, per avere un database con una migrazione da applicare.
+struct MigrationBackupTests {
+    static let key = "x'" + String(repeating: "5a", count: 32) + "'"
+
+    @Test func pendingMigrationsAreBackedUpWithTheSameKey() async throws {
+        let folder = FileManager.default.temporaryDirectory
+            .appending(path: "MigrationBackupTests-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let url = folder.appending(path: AppDatabase.fileName)
+
+        let database = try AppDatabase.open(at: url, encryptionKey: Self.key)
+        try await database.seedIfNeeded(currency: "EUR")
+        try database.close()
+
+        var migrator = AppDatabase.migrator
+        migrator.registerMigration("prova") { db in
+            try db.execute(sql: "CREATE TABLE prova (id INTEGER PRIMARY KEY)")
+        }
+        let backup = folder.appending(path: "prima-migrazione.homefinances")
+        #expect(try AppDatabase.backupBeforeMigrations(at: url, encryptionKey: Self.key, to: backup, migrator: migrator))
+        #expect(AppDatabase.fileFormat(at: backup) == .encrypted, "Cifrata come il database")
+
+        let copy = try AppDatabase.open(at: backup, encryptionKey: Self.key)
+        #expect(try copy.isSeeded(), "Con i dati")
+        try copy.close()
+
+        // Già aggiornato, o ancora da creare: nessuna copia.
+        let unneeded = folder.appending(path: "inutile.homefinances")
+        #expect(!(try AppDatabase.backupBeforeMigrations(at: url, encryptionKey: Self.key, to: unneeded)))
+        #expect(!FileManager.default.fileExists(atPath: unneeded.path))
+        let missing = folder.appending(path: "mancante.sqlite")
+        #expect(!(try AppDatabase.backupBeforeMigrations(at: missing, encryptionKey: Self.key, to: unneeded)))
+    }
+}
