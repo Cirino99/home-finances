@@ -92,7 +92,8 @@ Ogni step si chiude con il codice che compila e i test che passano. Compilazione
 |---|---|
 | 1 | Fatto, da provare. Tolti anche i test di import dei file `v1` con tabella `transfer` aggiunta e dei file `v2`, che non hanno più senso; `InstrumentMigrationTests.swift` diventa `SharedInstrumentTests.swift` con i soli test dello strumento condiviso |
 | 2 | Fatto. Errore `RepositoryError.nameInUse` con il messaggio negli editor di conti e categorie. Gli aiuti dei test con "Version1" nel nome diventano `RawData` e `makeRawFile`. Un file esportato prima del consolidamento viene rifiutato come "versione più recente": il messaggio non è preciso, ma riguarda solo i tuoi file di prova |
-| 3–5 | Da fare |
+| 3 | Fatto. Un database in chiaro aperto con la chiave non si cifra più: si tratta come dati illeggibili (`keyMismatch`), che si possono solo cancellare; senza chiave, solo nei test, si apre ancora in chiaro. Una voce biometrica senza l'intestazione dell'app è un errore (`corrupted`), non più il vecchio token. Tolti anche `constantTimeEquals` e l'apertura asincrona con le sue attese, che serviva solo alla migrazione |
+| 4–5 | Da fare |
 
 ---
 

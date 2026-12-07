@@ -68,8 +68,7 @@ struct PINUnlock: Sendable, Equatable {
 /// Impostazione, verifica e cambio del PIN.
 ///
 /// Il PIN non viene confrontato con un hash: apre la chiave del database, avvolta dal PIN e dal dispositivo
-/// (§ 5.7). Se l'apertura riesce il PIN è giusto. Chi ha ancora l'hash di prima della cifratura passa
-/// alla chiave avvolta al primo sblocco riuscito.
+/// (§ 5.7). Se l'apertura riesce il PIN è giusto.
 ///
 /// I metodi con la derivazione dal PIN sono `@concurrent`: con 600.000 iterazioni richiede
 /// qualche decimo di secondo e non deve bloccare l'interfaccia.
@@ -100,12 +99,8 @@ public struct PasscodeService: Sendable {
         pin.utf8.count == pinLength && pin.utf8.allSatisfy { (UInt8(ascii: "0")...UInt8(ascii: "9")).contains($0) }
     }
 
+    /// Il PIN esiste se c'è la chiave del database avvolta da lui (§ 5.7).
     public func hasPIN() throws -> Bool {
-        try store.data(for: .wrappedDatabaseKey) != nil || store.data(for: .pinCredential) != nil
-    }
-
-    /// `true` se il PIN apre già la chiave del database, `false` se c'è ancora l'hash di prima della cifratura.
-    func hasWrappedKey() throws -> Bool {
         try store.data(for: .wrappedDatabaseKey) != nil
     }
 
@@ -123,7 +118,6 @@ public struct PasscodeService: Sendable {
         guard Self.isValidPIN(pin) else { throw PasscodeError.invalidFormat }
         let key = try existing ?? DatabaseKey.generate()
         try saveWrapped(key, pin: pin)
-        try store.remove(.pinCredential)
         try resetLockout()
         return key
     }
@@ -136,12 +130,10 @@ public struct PasscodeService: Sendable {
     /// Verifica il PIN e, se è giusto, restituisce la chiave del database.
     @concurrent
     func unlock(_ pin: String) async throws -> PINUnlock {
-        let wrapped = try store.data(for: .wrappedDatabaseKey)
-        let legacy = try store.load(PINCredential.self, for: .pinCredential)
-        guard wrapped != nil || legacy != nil else { throw PasscodeError.notSet }
+        guard let wrapped = try store.data(for: .wrappedDatabaseKey) else { throw PasscodeError.notSet }
         // Prima del conteggio: un errore della chiave del dispositivo è un Keychain incompleto,
         // non un PIN sbagliato, e si propaga senza consumare tentativi.
-        let pinWrapped = try wrapped.map { try decodePINWrapped(deviceWrapper.unwrap($0)) }
+        let pinWrapped = try decodePINWrapped(deviceWrapper.unwrap(wrapped))
 
         var state = try lockoutState()
         if let lockedUntil = try currentLockedUntil(&state) {
@@ -155,23 +147,10 @@ public struct PasscodeService: Sendable {
         }
         try store.save(state, for: .lockoutState)
 
-        let key: DatabaseKey?
-        if let pinWrapped {
-            key = try pinWrapped.unwrap(pin: pin)
-            if let key, pinWrapped.iterations < iterations {
-                // Avvolta con meno iterazioni di quelle attuali: si aggiorna ora che il PIN è noto.
-                try? saveWrapped(key, pin: pin)
-            }
-        } else if let legacy {
-            let candidate = try PINHasher.derive(pin: pin, salt: legacy.salt, iterations: legacy.iterations)
-            // Prima della cifratura: PIN giusto, quindi si crea la chiave e si toglie l'hash (§ 5.7).
-            if PINHasher.constantTimeEquals(candidate, legacy.hash) {
-                key = try await setPIN(pin, keeping: nil)
-            } else {
-                key = nil
-            }
-        } else {
-            key = nil
+        let key = try pinWrapped.unwrap(pin: pin)
+        if let key, pinWrapped.iterations < iterations {
+            // Avvolta con meno iterazioni di quelle attuali: si aggiorna ora che il PIN è noto.
+            try? saveWrapped(key, pin: pin)
         }
 
         guard let key else {
@@ -217,7 +196,6 @@ public struct PasscodeService: Sendable {
     /// Cancella PIN, chiave avvolta, chiave del dispositivo e tentativi. Solo per chi ha già dimostrato
     /// di poterlo fare: vedi `AppLock`. Dopo, un database cifrato con la vecchia chiave non si apre più.
     func removeCredential() throws {
-        try store.remove(.pinCredential)
         try store.remove(.wrappedDatabaseKey)
         try deviceWrapper.reset()
         try resetLockout()
@@ -228,8 +206,8 @@ public struct PasscodeService: Sendable {
         try BiometricSecret.make(key, wrapper: deviceWrapper)
     }
 
-    /// La chiave contenuta nella copia biometrica; `nil` per il vecchio token.
-    func key(fromBiometricSecret secret: Data) throws -> DatabaseKey? {
+    /// La chiave contenuta nella copia biometrica.
+    func key(fromBiometricSecret secret: Data) throws -> DatabaseKey {
         try BiometricSecret.key(from: secret, wrapper: deviceWrapper)
     }
 

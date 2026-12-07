@@ -86,7 +86,6 @@ struct PasscodeServiceTests {
         let stored = try #require(try store.data(for: .wrappedDatabaseKey))
         #expect(stored.range(of: Data("123456".utf8)) == nil)
         #expect(stored.range(of: key.rawValue) == nil)
-        #expect(try store.data(for: .pinCredential) == nil)
     }
 
     func storedPINWrappedKey() throws -> PINWrappedKey {

@@ -103,7 +103,6 @@ final class DatabaseStoreEncryptionTests {
         let backups = root.appending(path: "Backups", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: backups, withIntermediateDirectories: true)
         try await database(of: store).exportCopy(to: backups.appending(path: "prima-import-1.homefinances"), encryptionKey: Self.key)
-        FileManager.default.createFile(atPath: DatabaseEncryptionMigration.markerURL(for: url).path, contents: Data())
 
         // Da bloccata, come per il PIN dimenticato.
         store.close()
@@ -112,7 +111,6 @@ final class DatabaseStoreEncryptionTests {
         #expect(!store.hasBackup)
         #expect(!store.hasExistingData)
         #expect(!FileManager.default.fileExists(atPath: backups.path))
-        #expect(!FileManager.default.fileExists(atPath: DatabaseEncryptionMigration.markerURL(for: url).path))
         #expect(!FileManager.default.fileExists(atPath: url.path))
     }
 
@@ -127,8 +125,7 @@ final class DatabaseStoreEncryptionTests {
         #expect(!FileManager.default.fileExists(atPath: url.path))
     }
 
-    /// Senza chiave (Face ID con il vecchio token) un database di prima della cifratura si apre in chiaro:
-    /// la migrazione aspetta il PIN.
+    /// Senza chiave, solo nei test, un database in chiaro si apre in chiaro.
     @Test func plaintextDatabaseOpensWithoutKeyAndStaysPlaintext() async throws {
         let plain = try AppDatabase.open(at: url)
         try await plain.seedIfNeeded(currency: "EUR")
@@ -139,6 +136,19 @@ final class DatabaseStoreEncryptionTests {
         #expect(try database(of: store).isSeeded())
         store.close()
         #expect(AppDatabase.fileFormat(at: url) == .plaintext)
+    }
+
+    /// Con la chiave, un database in chiaro non è dell'app (PIANO-CONSOLIDAMENTO-DB § 2.2): non si apre e
+    /// non si cifra, e si può solo cancellare.
+    @Test func plaintextDatabaseIsUnreadableWithTheKey() async throws {
+        let plain = try AppDatabase.open(at: url)
+        try await plain.seedIfNeeded(currency: "EUR")
+        try plain.close()
+
+        let store = makeStore()
+        await store.open(encryptionKey: Self.key)
+        #expect(failure(of: store) as? PersistenceError == .keyMismatch)
+        #expect(AppDatabase.fileFormat(at: url) == .plaintext, "Il file resta com'era")
     }
 
     @Test func fileFormatIsReadWithoutOpening() throws {

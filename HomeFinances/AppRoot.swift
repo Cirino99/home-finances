@@ -72,35 +72,15 @@ private struct UnlockedContent: View {
             ProgressView()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .task {
-                    // Con la chiave, la prima volta cifra anche i dati di prima della cifratura (§ 5.7).
+                    // La chiave dello sblocco: il database è cifrato con lei (§ 5.7).
                     await store.open(encryptionKey: appLock.databaseKey?.sqlCipherKey)
                 }
         case .ready(let database):
             SeededContent(database: database, store: store, appLock: appLock, router: router)
                 // Dopo un import si riparte da zero: niente di ciò che era a schermo è più valido.
                 .id(store.generation)
-                .alert(
-                    "Cifratura non completata",
-                    isPresented: Binding(
-                        get: { store.encryptionMigrationError != nil },
-                        set: { if !$0 { store.dismissEncryptionMigrationError() } }
-                    )
-                ) {
-                    Button("OK", role: .cancel) {}
-                } message: {
-                    Text("Non è stato possibile cifrare i dati, per esempio per lo spazio esaurito. I dati sono intatti e restano protetti dal PIN come prima. Si riproverà al prossimo sblocco con il PIN.")
-                }
         case .failed(let error as PersistenceError) where error == .keyMismatch:
             UnreadableDataView(store: store, appLock: appLock)
-        case .failed(let error as PersistenceError) where error == .keyRequired:
-            // Sbloccata con il vecchio token di Face ID, che non contiene la chiave: serve il PIN.
-            ContentUnavailableView {
-                Label("Inserisci il PIN", systemImage: "lock.fill")
-            } description: {
-                Text("Per aprire i dati serve il PIN, almeno questa volta.")
-            } actions: {
-                Button("Usa il PIN") { appLock.lock() }
-            }
         case .failed(let error):
             ContentUnavailableView {
                 Label("Impossibile aprire il database", systemImage: "exclamationmark.triangle")

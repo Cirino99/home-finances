@@ -19,9 +19,6 @@
     "Cerca" : {
 
     },
-    "Cifratura non completata" : {
-
-    },
     "Conti" : {
 
     },
@@ -76,13 +73,7 @@
     "Impostazioni…" : {
 
     },
-    "Inserisci il PIN" : {
-
-    },
     "Inserisci la password scelta quando il file è stato esportato." : {
-
-    },
-    "Non è stato possibile cifrare i dati, per esempio per lo spazio esaurito. I dati sono intatti e restano protetti dal PIN come prima. Si riproverà al prossimo sblocco con il PIN." : {
 
     },
     "Non è stato possibile confermare la tua identità o cancellare i file. Riprova." : {
@@ -103,9 +94,6 @@
     "Password errata" : {
 
     },
-    "Per aprire i dati serve il PIN, almeno questa volta." : {
-
-    },
     "Ricomincia da zero" : {
 
     },
@@ -116,9 +104,6 @@
 
     },
     "Storico" : {
-
-    },
-    "Usa il PIN" : {
 
     }
   },

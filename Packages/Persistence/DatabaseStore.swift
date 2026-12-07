@@ -31,14 +31,6 @@ public final class DatabaseStore: DataTransferring {
     private let passwordIterations: UInt32
     /// Chiave con cui il database è aperto, o si è provato ad aprirlo; si cancella alla chiusura.
     private var encryptionKey: String?
-    private var isOpening = false
-    /// Cresce a ogni chiusura: un'apertura in corso che la vede cambiare non apre più nulla.
-    private var closeCount = 0
-    /// Sblocco arrivato mentre un'apertura era in corso: va eseguito quando quella finisce.
-    private var hasPendingOpen = false
-    /// Ultimo errore della migrazione alla cifratura: il database resta in chiaro e si riprova al prossimo
-    /// sblocco con la chiave (§ 5.7). `nil` se è riuscita o non serviva.
-    public private(set) var encryptionMigrationError: (any Error)?
 
     /// `opener` e `passwordIterations` si possono sostituire nei test: per simulare un errore
     /// durante la sostituzione, e per non calcolare ogni volta una chiave lenta.
@@ -87,18 +79,11 @@ public final class DatabaseStore: DataTransferring {
     // MARK: Apertura e chiusura
 
     /// Apre il database dopo lo sblocco (§ 5.7). Un database nuovo nasce cifrato con `encryptionKey`.
-    ///
-    /// Con la chiave, prima di aprire cifra i dati di prima della cifratura: database e copie di sicurezza.
-    /// Senza chiave (Face ID con il vecchio token) un database in chiaro si apre ancora in chiaro, e la
-    /// migrazione aspetta il PIN. Un database cifrato senza chiave non si apre: `keyRequired`.
+    /// Senza chiave il database è in chiaro: succede solo nei test.
     public func open(encryptionKey: String?) async {
         if case .ready = state { return }
         self.encryptionKey = encryptionKey
-        guard !isOpening else {
-            hasPendingOpen = true
-            return
-        }
-        await reopen()
+        state = openState()
     }
 
     /// Al blocco (§ 5.7): chiude le connessioni e dimentica la chiave. Riaprire richiede di nuovo lo sblocco.
@@ -108,50 +93,13 @@ public final class DatabaseStore: DataTransferring {
         }
         state = .closed
         encryptionKey = nil
-        closeCount += 1
     }
 
     /// Riprova se l'apertura era fallita: subito dopo un riavvio iOS può avviare l'app
     /// quando il file non è ancora accessibile. Usa la chiave dell'ultimo tentativo.
     public func retryIfNeeded() async {
-        guard case .failed = state, !isOpening else { return }
-        await reopen()
-    }
-
-    private func reopen() async {
-        isOpening = true
-        let closes = closeCount
-        await migrateIfNeeded()
-        isOpening = false
-        if closeCount == closes {
-            hasPendingOpen = false
-            state = openState()
-        } else if hasPendingOpen {
-            // Bloccata e risbloccata durante la migrazione: si riparte con la chiave del nuovo sblocco.
-            hasPendingOpen = false
-            await reopen()
-        }
-        // Altrimenti è stata bloccata: la chiave è già stata dimenticata, non si apre nulla.
-    }
-
-    /// Cifra i dati di prima della cifratura, se c'è la chiave. Se non riesce, per esempio per lo spazio,
-    /// tutto resta com'era: il database si apre in chiaro e si riprova al prossimo sblocco.
-    private func migrateIfNeeded() async {
-        guard let url, let encryptionKey else { return }
-        let backups = existingBackups()
-        guard DatabaseEncryptionMigration.isNeeded(databaseURL: url, backups: backups) else { return }
-        do {
-            try await Self.migrate(databaseURL: url, backups: backups, key: encryptionKey)
-            encryptionMigrationError = nil
-        } catch {
-            encryptionMigrationError = error
-        }
-    }
-
-    /// Lontano dal main actor: la copia di un database grande richiede tempo.
-    @concurrent
-    private nonisolated static func migrate(databaseURL: URL, backups: [URL], key: String) async throws {
-        try DatabaseEncryptionMigration.run(databaseURL: databaseURL, backups: backups, key: key)
+        guard case .failed = state else { return }
+        state = openState()
     }
 
     /// Ci sono dati da proteggere? Serve ad app bloccata, senza la chiave (§ 5.7): decide se il PIN
@@ -186,6 +134,10 @@ public final class DatabaseStore: DataTransferring {
         let format = AppDatabase.fileFormat(at: url)
         switch format {
         case .plaintext:
+            // Il database dell'app è sempre cifrato quando c'è la chiave: un file in chiaro qui non è suo.
+            // Si tratta come dati illeggibili, che si possono solo cancellare (§ 5.7). Senza chiave, nei test,
+            // si apre in chiaro.
+            guard encryptionKey == nil else { return .failed(PersistenceError.keyMismatch) }
             key = nil
         case .encrypted:
             guard let encryptionKey else { return .failed(PersistenceError.keyRequired) }
@@ -214,28 +166,22 @@ public final class DatabaseStore: DataTransferring {
     /// i dati cifrati con una chiave che questo dispositivo non ha. Lo store resta chiuso: una nuova
     /// apertura crea un database vuoto. Non si annulla.
     public func eraseAllData() throws {
-        guard let url, !isOpening else { throw DataTransferError.databaseUnavailable }
+        guard let url else { throw DataTransferError.databaseUnavailable }
         if case .ready(let database) = state {
             try database.close()
         }
         state = .closed
         let fileManager = FileManager.default
         // Il database per primo: senza, anche il segno dei dati iniziali non conta più.
-        let files = ["", "-wal", "-shm", "-journal", ".encrypting"].map { URL(filePath: url.path + $0) }
-            + [seededMarkerURL(for: url), DatabaseEncryptionMigration.markerURL(for: url)]
+        let files = ["", "-wal", "-shm", "-journal"].map { URL(filePath: url.path + $0) }
+            + [seededMarkerURL(for: url)]
             + [backupsDirectory].compactMap(\.self)
         for file in files where fileManager.fileExists(atPath: file.path) {
             try fileManager.removeItem(at: file)
         }
         removeLeftoverStagedFiles()
         hasBackup = false
-        encryptionMigrationError = nil
         generation += 1
-    }
-
-    /// L'utente ha visto l'errore della migrazione: si riproverà comunque al prossimo sblocco.
-    public func dismissEncryptionMigrationError() {
-        encryptionMigrationError = nil
     }
 
     private func currentDatabase() throws -> AppDatabase {

@@ -220,7 +220,7 @@ struct PINWrappedKey: Codable, Sendable, Equatable {
 // MARK: Copia per la biometria
 
 /// Contenuto della voce biometrica del Keychain: la chiave del database avvolta dal dispositivo,
-/// preceduta da un'intestazione. Il vecchio token casuale non ce l'ha (§ 5.3).
+/// preceduta da un'intestazione (§ 5.3).
 enum BiometricSecret {
     private static let magic = Data("HFDK1".utf8)
 
@@ -228,9 +228,9 @@ enum BiometricSecret {
         try magic + wrapper.wrap(key.rawValue)
     }
 
-    /// `nil` per il vecchio token, che sblocca l'app ma non contiene la chiave.
-    static func key(from secret: Data, wrapper: any DeviceKeyWrapper) throws -> DatabaseKey? {
-        guard secret.starts(with: magic) else { return nil }
+    /// Una voce senza l'intestazione non è stata scritta da questa app: è danneggiata.
+    static func key(from secret: Data, wrapper: any DeviceKeyWrapper) throws -> DatabaseKey {
+        guard secret.starts(with: magic) else { throw DatabaseKeyError.corrupted }
         let raw = try wrapper.unwrap(Data(secret.dropFirst(magic.count)))
         guard let key = DatabaseKey(rawValue: raw) else { throw DatabaseKeyError.corrupted }
         return key

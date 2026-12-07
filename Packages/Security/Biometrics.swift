@@ -144,8 +144,8 @@ public struct SystemBiometricAuthenticator: BiometricAuthenticator {
 }
 
 public enum BiometricUnlockResult: Sendable, Equatable {
-    /// Sbloccato. `key` è la chiave del database; `nil` se la voce è ancora il token di prima della cifratura.
-    case success(key: DatabaseKey?)
+    /// Sbloccato, con la chiave del database.
+    case success(key: DatabaseKey)
     /// Le biometrie registrate sono cambiate: lo sblocco biometrico è stato disattivato (§ 5.3).
     case biometryChanged
     case unavailable
@@ -175,21 +175,11 @@ struct BiometricLock: Sendable {
             throw BiometricError.unavailable
         }
         try store.set(Data([1]), for: .biometricEnabled)
-        try store.set(Data([1]), for: .biometricHoldsDatabaseKey)
     }
 
     func disable() throws {
         try authenticator.removeUnlockSecret()
         try store.remove(.biometricEnabled)
-        try store.remove(.biometricHoldsDatabaseKey)
-    }
-
-    /// Chi aveva attivato la biometria prima della cifratura ha nella voce un token casuale: al primo
-    /// sblocco con il PIN lo si sostituisce con la chiave, senza chiedere la biometria (§ 5.7).
-    func replaceLegacyToken(with key: DatabaseKey) async throws {
-        guard try isEnabled(), try store.data(for: .biometricHoldsDatabaseKey) == nil else { return }
-        try await authenticator.storeUnlockSecret(passcode.biometricSecret(for: key))
-        try store.set(Data([1]), for: .biometricHoldsDatabaseKey)
     }
 
     func unlock(reason: String) async throws -> BiometricUnlockResult {

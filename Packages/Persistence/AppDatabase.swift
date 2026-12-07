@@ -25,7 +25,7 @@ public final class AppDatabase: Sendable {
     /// Apre (o crea) il database su file, in modalità WAL tramite `DatabasePool`.
     ///
     /// Con `encryptionKey` il file è cifrato con SQLCipher (§ 5.7): la chiave è quella grezza, nel formato `x'…'`.
-    /// Senza, il file è in chiaro: database di prima della cifratura, e test.
+    /// Senza, il file è in chiaro: succede solo nei test.
     public static func open(
         at url: URL,
         configuration: Configuration = Configuration(),
@@ -414,7 +414,7 @@ public enum PersistenceError: Error, Equatable {
 /// Com'è il file del database, visto senza aprirlo.
 public enum DatabaseFileFormat: Equatable, Sendable {
     case missing
-    /// Di prima della cifratura (§ 5.7), o di un test.
+    /// Un file esportato (§ 10.2), o il database di un test.
     case plaintext
     case encrypted
 }

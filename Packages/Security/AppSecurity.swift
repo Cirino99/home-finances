@@ -135,10 +135,6 @@ public final class AppLock {
             let result = unlock.verification
             switch result {
             case .success:
-                if let key = unlock.key {
-                    // Non blocca lo sblocco: se fallisce, Face ID resta com'era e si riprova al prossimo PIN.
-                    try? await biometrics.replaceLegacyToken(with: key)
-                }
                 didUnlock(key: unlock.key)
             case .wrong(_, let until):
                 lockedUntil = until
@@ -284,9 +280,8 @@ public final class AppLock {
         guard phase == .unlocked else { throw AppLockError.invalidState }
         let result = try await passcode.changePINReturningKey(current: current, new: new)
         if let key = result.key {
-            // Stessa chiave di prima; se la sessione era iniziata con il vecchio token di Face ID, ora c'è.
+            // La stessa chiave di prima: il database non si ricifra.
             databaseKey = key
-            try? await biometrics.replaceLegacyToken(with: key)
         }
         return result.verification
     }
