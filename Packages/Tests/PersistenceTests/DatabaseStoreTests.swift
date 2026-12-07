@@ -165,6 +165,24 @@ final class DatabaseStoreTests {
         #expect(text.contains(";Trasferimento;2,50;EUR;;Conto principale → Risparmi;"))
     }
 
+    @Test func reportContainsOnlyThePeriod() async throws {
+        let store = try await makeStore("a", operations: 2)
+        let january = try #require(YearMonth(year: 2026, month: 1))
+
+        let report = try await store.exportReport(for: .month(january))
+        #expect(report.lastPathComponent == "Home Finances 2026-01.csv")
+        let text = try String(contentsOf: report, encoding: .utf8)
+        #expect(text.contains("Totale uscite;2;2,00;100\r\n"))
+        #expect(text.components(separatedBy: "\r\n2026-01-").count == 3)
+
+        let february = try String(contentsOf: try await store.exportReport(for: .month(try #require(january.next))), encoding: .utf8)
+        #expect(february.contains("Totale uscite;0;0,00;\r\n"))
+        #expect(!february.contains("\r\n2026-01-"))
+
+        let year = try await store.exportReport(for: .year(2026))
+        #expect(year.lastPathComponent == "Home Finances 2026.csv")
+    }
+
     // MARK: Trasferimenti
 
     /// Crea un secondo conto, se manca, e un trasferimento da 2,50 € verso di esso.

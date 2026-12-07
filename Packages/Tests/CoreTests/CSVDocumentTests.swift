@@ -80,6 +80,69 @@ struct CSVDocumentTests {
         #expect(rows[2] == "2026-10-30;Uscita;5,00;EUR;Spesa;Conto principale;")
     }
 
+    @Test func reportHasSummaryThenMovements() throws {
+        let groceries = try makeItem(kind: .expense, amount: 3_000, category: "Spesa")
+        let salary = try makeItem(kind: .income, amount: 10_000, category: "Stipendio")
+        let totals = [
+            CategoryTotal(category: groceries.category, kind: .expense, amount: 3_000, count: 2),
+            CategoryTotal(category: nil, kind: .expense, amount: 1_000, count: 1),
+            CategoryTotal(category: salary.category, kind: .income, amount: 10_000, count: 1),
+        ]
+        let data = CSVDocument.report(
+            period: .month(try #require(YearMonth(year: 2026, month: 10))),
+            currency: "EUR",
+            totals: totals,
+            movements: [.operation(salary), .operation(groceries)]
+        )
+        #expect(Array(data.prefix(3)) == [0xEF, 0xBB, 0xBF])
+
+        let text = try #require(String(data: data.dropFirst(3), encoding: .utf8))
+        #expect(text.components(separatedBy: "\r\n") == [
+            "Report Home Finances;Ottobre 2026",
+            "Dal;2026-10-01",
+            "Al;2026-10-31",
+            "Valuta;EUR",
+            "",
+            "Uscite per categoria",
+            "categoria;movimenti;importo;quota %",
+            "Spesa;2;30,00;75",
+            "Acquisti di asset;1;10,00;25",
+            "Totale uscite;3;40,00;100",
+            "",
+            "Entrate per categoria",
+            "categoria;movimenti;importo;quota %",
+            "Stipendio;1;100,00;100",
+            "Totale entrate;1;100,00;100",
+            "",
+            "Saldo;;60,00",
+            "",
+            "Movimenti",
+            CSVDocument.header,
+            "2026-10-30;Entrata;100,00;EUR;Stipendio;Conto principale;",
+            "2026-10-30;Uscita;30,00;EUR;Spesa;Conto principale;",
+            "",
+        ])
+    }
+
+    @Test func reportOfAYearAndNegativeBalance() throws {
+        let data = CSVDocument.report(
+            period: .year(2025),
+            currency: "EUR",
+            totals: [CategoryTotal(category: nil, kind: .expense, amount: 250, count: 1)],
+            movements: []
+        )
+        let rows = try lines(data)
+        #expect(Array(rows.prefix(3)) == ["Report Home Finances;2025", "Dal;2025-01-01", "Al;2025-12-31"])
+        #expect(rows.contains("Totale entrate;0;0,00;"))
+        #expect(rows.contains("Saldo;;-2,50"))
+    }
+
+    @Test func percentagesRoundToOneDecimal() {
+        #expect(CSVDocument.percentText(1, of: 3) == "33,3")
+        #expect(CSVDocument.percentText(2, of: 3) == "66,7")
+        #expect(CSVDocument.percentText(5, of: 0) == "")
+    }
+
     @Test func quotesFieldsWithSeparators() {
         #expect(CSVDocument.escaped("a;b") == "\"a;b\"")
         #expect(CSVDocument.escaped("dice \"ciao\"") == "\"dice \"\"ciao\"\"\"")

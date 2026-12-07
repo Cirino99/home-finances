@@ -250,6 +250,27 @@ public final class DatabaseStore: DataTransferring {
         return destination
     }
 
+    /// `Home Finances 2026-12.csv` o `Home Finances 2026.csv`.
+    public func exportReport(for period: StatisticsPeriod) async throws -> URL {
+        let database = try currentDatabase()
+        let totals = try await database.operations.observeCategoryTotals(for: period).currentValue()
+        let movements = try await database.movements.allMovements().filter { period.contains($0.date) }
+        let accounts = try await database.accounts.observeAccounts(includingArchived: true).currentValue()
+        let name = switch period {
+        case .month(let month): month.string
+        case .year(let year): String(format: "%04d", year)
+        }
+        let destination = try newTemporaryFolder().appending(path: "Home Finances \(name).csv")
+        let data = CSVDocument.report(
+            period: period,
+            currency: accounts.first?.currency ?? "",
+            totals: totals,
+            movements: movements
+        )
+        try data.write(to: destination, options: .atomic)
+        return destination
+    }
+
     public func removeTemporaryFile(_ url: URL) {
         try? FileManager.default.removeItem(at: url.deletingLastPathComponent())
     }

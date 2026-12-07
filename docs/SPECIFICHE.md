@@ -4,8 +4,9 @@
 
 > Documento base per lo sviluppo. Raccoglie le decisioni prese su piattaforme, stack, sicurezza, modello dati, navigazione e schermate.
 > Le voci marcate **[DA CONFERMARE]** sono proposte non ancora approvate.
-> Versione 1.25 — 7 dicembre 2026
+> Versione 1.26 — 7 dicembre 2026
 > **Modifiche:**
+> - 1.26 — report CSV di un mese o di un anno dalle Statistiche: riepilogo per categoria, totali e saldo, poi i movimenti del periodo (§ 8.10, § 10.5).
 > - 1.25 — backup di sistema esclusi di default: l'utente li include nelle Impostazioni. Le installazioni di prima restano incluse (§ 5.5, decisione 7).
 > - 1.24 — Statistiche: entrate e uscite di un mese o di un anno per categoria, con grafico a ciambella e quote, aperte dalla toolbar dello Storico, di un mese o di un anno (§ 8.3, § 8.10).
 > - 1.23 — database consolidato prima del rilascio: una sola migrazione `v1` con lo schema finale, nomi unici per conti e categorie, simbolo obbligatorio, date controllate e indice per i saldi (§ 6.2). Copia di sicurezza prima di ogni migrazione futura (§ 6.2). Tolti la migrazione dei database di prima della cifratura e lo sblocco con il vecchio token di Face ID (§ 5.7), e l'import dei file delle versioni di sviluppo (§ 10.4). Analisi in [ANALISI-DB.md](ANALISI-DB.md), piano in [PIANO-CONSOLIDAMENTO-DB.md](PIANO-CONSOLIDAMENTO-DB.md).
@@ -750,6 +751,7 @@ Quanto è entrato o uscito in un periodo, categoria per categoria.
 - Elenco delle categorie con almeno un movimento nel periodo, dalla più alta: icona, nome, numero di movimenti, importo e quota sul totale. Le categorie archiviate compaiono come le altre.
 - Acquisti e vendite di asset contano nei totali (§ 6.4) ma non hanno categoria: compaiono come "Acquisti di asset" tra le uscite e "Vendite di asset" tra le entrate. Così la somma delle righe è il totale del periodo, uguale a quello dei segmenti Mesi e Anni. I trasferimenti non contano.
 - Lettura reattiva come le altre (§ 6.3): una modifica si vede subito.
+- Toolbar: **Esporta CSV** crea il report del periodo mostrato (§ 10.5); disattivato se il periodo non ha entrate né uscite.
 
 ---
 
@@ -872,6 +874,11 @@ Con la cifratura (§ 5.7) il file controllato viene cifrato con la chiave del di
 - Acquisti e vendite di asset: una riga per movimento, `tipo` = "Acquisto" / "Vendita", `categoria` vuota, nella nota l'asset e la quantità. I carichi di asset già posseduti non sono movimenti di liquidità e non ci sono.
 - Trasferimenti di asset: una riga, `tipo` = "Trasferimento asset", importo vuoto, `conto` = "Conto A → Conto B", nella nota l'asset e la quantità.
 - Non è reimportabile: per spostare i dati tra dispositivi si usa il file `.homefinances`.
+- **Report di un periodo**, da Statistiche › **Esporta CSV** (§ 8.10): `Home Finances 2026-12.csv` per un mese, `Home Finances 2026.csv` per un anno. Stesso formato (separatore `;`, UTF-8 con BOM, virgola decimale), in un solo file:
+  - in testa: titolo del periodo, primo e ultimo giorno, valuta;
+  - **Uscite per categoria** e **Entrate per categoria**, con colonne `categoria;movimenti;importo;quota %`, dalla più alta, e una riga di totale. Acquisti e vendite di asset come "Acquisti di asset" e "Vendite di asset", come nelle Statistiche;
+  - **Saldo** del periodo;
+  - **Movimenti**: le righe del periodo con le colonne dell'export completo.
 - Un testo che inizia con `=`, `+`, `-` o `@` viene preceduto da `'`, perché Excel lo eseguirebbe come formula.
 
 ### 10.6 Fuori scope v1

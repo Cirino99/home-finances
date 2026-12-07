@@ -141,6 +141,7 @@ final class StatisticsModel {
 
 struct StatisticsView: View {
     @State private var model: StatisticsModel
+    @Environment(AppRouter.self) private var router
 
     init(period: StatisticsPeriod, repositories: HistoryRepositories) {
         _model = State(initialValue: StatisticsModel(period: period, repositories: repositories))
@@ -192,6 +193,15 @@ struct StatisticsView: View {
         }
         .appListStyle()
         .navigationTitle("Statistiche")
+        .toolbar {
+            // Lo esegue la radice dell'app, come gli altri export (§ 10.5).
+            ToolbarItem(placement: .primaryAction) {
+                Button("Esporta CSV", systemImage: "square.and.arrow.up") {
+                    router.dataTransferRequest = .exportReport(model.period)
+                }
+                .disabled(model.totals.isEmpty)
+            }
+        }
         .task(id: model.period) { await model.observeTotals() }
         .task { await model.observeCurrency() }
     }
@@ -231,10 +241,6 @@ extension CategoryTotal {
     /// Una riga per categoria, e una per tipo tra quelle degli asset.
     var id: String {
         category.map { $0.id.rawValue.uuidString } ?? "asset-\(kind.rawValue)"
-    }
-
-    var name: String {
-        category?.name ?? (kind == .expense ? "Acquisti di asset" : "Vendite di asset")
     }
 
     var color: Color {

@@ -223,6 +223,11 @@ public struct CategoryTotal: Equatable, Sendable {
         self.amount = amount
         self.count = count
     }
+
+    /// Il nome della categoria, o "Acquisti di asset" / "Vendite di asset".
+    public var name: String {
+        category?.name ?? (kind == .expense ? "Acquisti di asset" : "Vendite di asset")
+    }
 }
 
 /// Riga di un elenco: l'operazione con ciò che serve a mostrarla.

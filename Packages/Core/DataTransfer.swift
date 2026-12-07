@@ -91,6 +91,9 @@ public protocol DataTransferring: AnyObject {
     func exportDatabase(password: String?) async throws -> URL
     /// Crea un CSV temporaneo. Va eliminato con `removeTemporaryFile`.
     func exportCSV() async throws -> URL
+    /// Report CSV di un mese o di un anno (§ 10.5): riepilogo per categoria e movimenti del periodo.
+    /// Va eliminato con `removeTemporaryFile`.
+    func exportReport(for period: StatisticsPeriod) async throws -> URL
     func removeTemporaryFile(_ url: URL)
     /// Copia e controlla il file scelto, senza toccare i dati. Se è protetto e manca la password
     /// lancia `DataTransferError.passwordRequired`; se è sbagliata, `.wrongPassword`.
@@ -115,7 +118,69 @@ public enum CSVDocument {
     /// conto "Conto A → Conto B" (§ 10.5). Acquisti e vendite: tipo "Acquisto" o "Vendita",
     /// nessuna categoria, l'asset e la quantità nella nota.
     public static func data(forMovements movements: [MovementListItem]) -> Data {
-        let rows = movements.map { movement in
+        encoded([header] + rows(forMovements: movements))
+    }
+
+    /// Report di un periodo (§ 10.5): in testa il periodo e la valuta, poi uscite ed entrate per categoria con
+    /// i totali e il saldo, infine i movimenti del periodo con le colonne dell'export completo.
+    /// `totals` come li dà `observeCategoryTotals(for:)`, `movements` già limitati al periodo.
+    public static func report(
+        period: StatisticsPeriod,
+        currency: String,
+        totals: [CategoryTotal],
+        movements: [MovementListItem]
+    ) -> Data {
+        let title = switch period {
+        case .month(let month): DayFormat.monthTitle(month, locale: Locale(identifier: "it_IT"))
+        case .year(let year): String(year)
+        }
+        var lines = [
+            "Report Home Finances;\(escaped(title))",
+            "Dal;\(period.firstDay.string)",
+            "Al;\(period.lastDay.string)",
+            "Valuta;\(escaped(currency))",
+        ]
+        var periodTotals = PeriodTotals()
+        for kind in [OperationKind.expense, .income] {
+            let rows = totals.filter { $0.kind == kind }
+            let total = rows.reduce(0) { $0 + $1.amount }
+            if kind == .expense { periodTotals.expense = total } else { periodTotals.income = total }
+            lines += [
+                "",
+                kind == .expense ? "Uscite per categoria" : "Entrate per categoria",
+                "categoria;movimenti;importo;quota %",
+            ]
+            lines += rows.map { row in
+                [escaped(row.name), String(row.count), amountText(row.amount), percentText(row.amount, of: total)]
+                    .joined(separator: ";")
+            }
+            lines.append([
+                kind == .expense ? "Totale uscite" : "Totale entrate",
+                String(rows.reduce(0) { $0 + $1.count }),
+                amountText(total),
+                total > 0 ? "100" : "",
+            ].joined(separator: ";"))
+        }
+        lines += ["", "Saldo;;\(amountText(periodTotals.balance))", "", "Movimenti", header]
+        lines += rows(forMovements: movements)
+        return encoded(lines)
+    }
+
+    /// UTF-8 con BOM e righe separate da CRLF.
+    private static func encoded(_ lines: [String]) -> Data {
+        let text = lines.joined(separator: "\r\n") + "\r\n"
+        return Data([0xEF, 0xBB, 0xBF]) + Data(text.utf8)
+    }
+
+    /// Quota in percentuale con un decimale e la virgola, arrotondata: "45,5".
+    static func percentText(_ amount: Int64, of total: Int64) -> String {
+        guard total > 0 else { return "" }
+        let tenths = (Double(amount) * 1000 / Double(total)).rounded()
+        return (tenths / 10).formatted(.number.precision(.fractionLength(0...1)).grouping(.never).locale(Locale(identifier: "it_IT")))
+    }
+
+    private static func rows(forMovements movements: [MovementListItem]) -> [String] {
+        movements.map { movement in
             switch movement {
             case .operation(let item):
                 let operation = item.operation
@@ -169,8 +234,6 @@ public enum CSVDocument {
                 ].joined(separator: ";")
             }
         }
-        let text = ([header] + rows).joined(separator: "\r\n") + "\r\n"
-        return Data([0xEF, 0xBB, 0xBF]) + Data(text.utf8)
     }
 
     /// Sempre con la virgola decimale, qualunque sia la `Locale` (§ 10.5).

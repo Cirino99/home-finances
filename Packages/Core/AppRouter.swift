@@ -97,6 +97,8 @@ public enum DataTransferRequest: Equatable, Sendable {
     case exportDatabase
     case importDatabase
     case exportCSV
+    /// Report CSV di un periodo, dalle Statistiche (§ 8.10, § 10.5).
+    case exportReport(StatisticsPeriod)
     case undoImport
 }
 
