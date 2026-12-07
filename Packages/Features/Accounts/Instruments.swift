@@ -172,7 +172,7 @@ struct InstrumentsView: View {
                 )
             }
         }
-        .navigationTitle("Strumenti")
+        .navigationTitle("Strumenti finanziari")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif

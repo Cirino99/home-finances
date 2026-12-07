@@ -148,7 +148,7 @@ struct AccountsListView: View {
                 // L'anagrafica degli strumenti, con i prezzi che valgono per tutti i conti (PIANO-ANAGRAFICA-ASSET § 2.5).
                 Section {
                     AccountsRouteRow(route: .instruments, isSelectable: selection != nil) {
-                        Label("Strumenti", systemImage: "chart.line.uptrend.xyaxis")
+                        Label("Strumenti finanziari", systemImage: "chart.line.uptrend.xyaxis")
                     }
                 }
             }
