@@ -1,6 +1,7 @@
 # Piano di sviluppo — Consolidamento del database prima del rilascio
 
 > Nasce da [ANALISI-DB.md](ANALISI-DB.md) § 0. I rimandi `§` puntano a [SPECIFICHE.md](SPECIFICHE.md).
+> Stato — 7 dicembre 2026: sviluppo completato, step 1–5. Restano le prove manuali del § 3.1 e, prima del rilascio, togliere `eraseDatabaseOnSchemaChange` (SPECIFICHE § 12).
 > Versione 1.0 — 6 dicembre 2026: tutte le decisioni del § 4 sono confermate.
 
 ---
@@ -94,7 +95,7 @@ Ogni step si chiude con il codice che compila e i test che passano. Compilazione
 | 2 | Fatto. Errore `RepositoryError.nameInUse` con il messaggio negli editor di conti e categorie. Gli aiuti dei test con "Version1" nel nome diventano `RawData` e `makeRawFile`. Un file esportato prima del consolidamento viene rifiutato come "versione più recente": il messaggio non è preciso, ma riguarda solo i tuoi file di prova |
 | 3 | Fatto. Un database in chiaro aperto con la chiave non si cifra più: si tratta come dati illeggibili (`keyMismatch`), che si possono solo cancellare; senza chiave, solo nei test, si apre ancora in chiaro. Una voce biometrica senza l'intestazione dell'app è un errore (`corrupted`), non più il vecchio token. Tolti anche `constantTimeEquals` e l'apertura asincrona con le sue attese, che serviva solo alla migrazione |
 | 4 | Fatto. La copia prima delle migrazioni va in una cartella a parte, `MigrationBackups`, con le ultime due: "Annulla ultimo import" non deve riportare a uno schema precedente. Se la copia non riesce il database non si apre, e si riprova: mai una migrazione senza copia. Lo Storico chiede a ogni parte al massimo le righe della pagina; `PRAGMA optimize` alla chiusura |
-| 5 | Da fare |
+| 5 | Fatto. SPECIFICHE 1.23 (§ 5.5, § 5.7, § 6.2, § 10.4, § 11, § 12) e note nei piani precedenti. Restano le prove manuali del § 3.1 |
 
 ---
 

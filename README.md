@@ -33,7 +33,7 @@ I dati restano sul dispositivo: nessun server, nessun account.
 - I prezzi degli asset si inseriscono a mano: l'app non li scarica, perché nessun dato lascia il dispositivo. Profitti e perdite valgono quanto l'ultimo prezzo dello storico, inserito a mano o preso dall'ultimo acquisto o vendita.
 - Gli asset sono nella valuta del conto, senza commissioni a parte: si includono nel totale dell'acquisto.
 - Durante export e import esiste per poco tempo una copia in chiaro nella cartella temporanea dell'app, cancellata subito dopo.
-- Dopo l'aggiornamento da una versione senza cifratura, i dati vengono cifrati al primo sblocco con il PIN. Su memoria flash la cancellazione del vecchio file in chiaro non garantisce che i blocchi siano illeggibili: li proteggono comunque la Data Protection di iOS e FileVault su Mac.
+- I file `.homefinances` esportati senza password sono database SQLite in chiaro: chi li riceve li può leggere. Per spostarli in sicurezza conviene la password.
 - Su un Mac senza Secure Enclave (Intel senza chip T2) la chiave del dispositivo è una chiave software nel Keychain: più debole contro chi ha accesso al Mac.
 
 ## Requisiti

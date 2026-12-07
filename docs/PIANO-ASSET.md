@@ -4,6 +4,7 @@
 > Versione 1.1 — 5 dicembre 2026: aggiunto il trasferimento di asset tra conti (§ 5), con tutte le decisioni confermate.
 > Stato — 5 dicembre 2026: sviluppo completato, step 0–7 con 6a–6c (§ 3.3). Restano le prove manuali (§ 3.2, § 5.5.1).
 > Versione 1.0 — 5 dicembre 2026: tutte le decisioni del § 4 sono confermate.
+> Nota — 7 dicembre 2026: le migrazioni `v3` e `v4` di questo piano sono confluite nell'unica migrazione iniziale ([PIANO-CONSOLIDAMENTO-DB.md](PIANO-CONSOLIDAMENTO-DB.md)); la tabella `asset` è oggi la posizione di uno strumento ([PIANO-ANAGRAFICA-ASSET.md](PIANO-ANAGRAFICA-ASSET.md)).
 
 ---
 

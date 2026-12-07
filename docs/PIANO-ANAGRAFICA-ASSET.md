@@ -3,6 +3,7 @@
 > Evoluzione degli asset nei conti ([PIANO-ASSET.md](PIANO-ASSET.md)). Le specifiche di riferimento sono in [SPECIFICHE.md](SPECIFICHE.md): i rimandi `§` puntano lì.
 > Stato — 6 dicembre 2026: sviluppo completato, step 1–6 (§ 3.2). Restano le prove manuali del § 3.1.
 > Versione 1.0 — 6 dicembre 2026: tutte le decisioni del § 4 sono confermate.
+> Nota — 7 dicembre 2026: le migrazioni `v5` e `v6` e l'unione dei dati esistenti (§ 2.3) sono confluite nell'unica migrazione iniziale, con il simbolo `NOT NULL` ([PIANO-CONSOLIDAMENTO-DB.md](PIANO-CONSOLIDAMENTO-DB.md)). Le parti sulla migrazione restano come storia.
 
 ---
 

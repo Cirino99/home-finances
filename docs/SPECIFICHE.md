@@ -4,8 +4,9 @@
 
 > Documento base per lo sviluppo. Raccoglie le decisioni prese su piattaforme, stack, sicurezza, modello dati, navigazione e schermate.
 > Le voci marcate **[DA CONFERMARE]** sono proposte non ancora approvate.
-> Versione 1.22 — 6 dicembre 2026
+> Versione 1.23 — 7 dicembre 2026
 > **Modifiche:**
+> - 1.23 — database consolidato prima del rilascio: una sola migrazione `v1` con lo schema finale, nomi unici per conti e categorie, simbolo obbligatorio, date controllate e indice per i saldi (§ 6.2). Copia di sicurezza prima di ogni migrazione futura (§ 6.2). Tolti la migrazione dei database di prima della cifratura e lo sblocco con il vecchio token di Face ID (§ 5.7), e l'import dei file delle versioni di sviluppo (§ 10.4). Analisi in [ANALISI-DB.md](ANALISI-DB.md), piano in [PIANO-CONSOLIDAMENTO-DB.md](PIANO-CONSOLIDAMENTO-DB.md).
 > - 1.22 — anagrafica degli asset: ogni strumento (VWCE, BTC…) esiste una volta sola, con nome e simbolo obbligatori e unici insieme, e uno storico dei prezzi che vale per tutti i conti. L'asset diventa la posizione di uno strumento in un conto. Migrazioni `v5` (con l'unione dei dati esistenti) e `v6` (§ 6.2), prezzo attuale (§ 6.4), schermata Strumenti nel tab Conti (§ 7.1, § 8.7, § 8.9), editor (§ 8.9), import (§ 10.4) e prove (§ 11). Piano e decisioni in [PIANO-ANAGRAFICA-ASSET.md](PIANO-ANAGRAFICA-ASSET.md).
 > - 1.21 — coerenza grafica su iPhone, iPad e Mac: componenti comuni per icone, righe e testate; titoli specifici nei dettagli; menu "+" unico; azioni uguali su tutte le righe dei movimenti; riepiloghi dei saldi e testi uniformi; elenchi `.inset` e navigazione nella toolbar della finestra su Mac; regole su colori, misure e icone (§ 7, § 8, § 9). Analisi in [ANALISI-GRAFICA.md](ANALISI-GRAFICA.md), piano e decisioni in [PIANO-GRAFICA.md](PIANO-GRAFICA.md).
 > - 1.20 — trasferimento di asset tra conti: quote spostate con il loro prezzo medio di carico, senza effetti sulla liquidità e sui totali. Nuova tabella `asset_transfer` con la migrazione `v4` (§ 6.2), calcoli (§ 6.4), dettaglio asset e Storico (§ 8.3, § 8.9), export e CSV (§ 10). Piano in [PIANO-ASSET.md § 5](PIANO-ASSET.md#5-estensione-trasferimento-di-asset-tra-conti).
@@ -194,8 +195,8 @@ Il database si apre solo dopo lo sblocco e si chiude al blocco, che cancella la 
 - **Ripristino su un nuovo dispositivo:**
   - le voci del Keychain sono `ThisDeviceOnly` e quindi non vengono ripristinate;
   - se l'app trova un database ma nessun PIN, chiede di autenticarsi con il codice del dispositivo (`.deviceOwnerAuthentication`), poi fa impostare un nuovo PIN;
-  - un database cifrato non si apre con la chiave del nuovo PIN: l'app lo spiega e permette di ricominciare da zero, poi si importa un file esportato (§ 5.7). Un database in chiaro, da un backup di prima della cifratura, si apre e viene cifrato.
-- **Export compliance App Store:** l'app usa crittografia per l'hash del PIN e per cifrare i file di export con password (AES-GCM di CryptoKit), e con la cifratura anche per il database (SQLCipher) e per la sua chiave. `ITSAppUsesNonExemptEncryption` è impostato a `NO`, ma con la cifratura dei file **va ricontrollato al momento della pubblicazione**, secondo le regole di Apple sull'esportazione (piano della cifratura, § 4.5).
+  - un database cifrato non si apre con la chiave del nuovo PIN: l'app lo spiega e permette di ricominciare da zero, poi si importa un file esportato (§ 5.7).
+- **Export compliance App Store:** l'app usa crittografia per avvolgere la chiave del database con il PIN e per cifrare i file di export con password (AES-GCM di CryptoKit), e con la cifratura anche per il database (SQLCipher) e per la sua chiave. `ITSAppUsesNonExemptEncryption` è impostato a `NO`, ma con la cifratura dei file **va ricontrollato al momento della pubblicazione**, secondo le regole di Apple sull'esportazione (piano della cifratura, § 4.5).
 
 ### 5.6 Predisposizione per la cifratura (storico)
 
@@ -221,17 +222,17 @@ Decisa il 14 novembre 2026, completata il 15 novembre 2026. Piano, motivazioni, 
 - **Gerarchia delle chiavi:**
   - una **chiave del database** casuale da 256 bit, generata una volta e mai cambiata in v1;
   - avvolta con AES-256-GCM da una chiave derivata dal **PIN** (PBKDF2-HMAC-SHA256, ≥ 600.000 iterazioni, salt casuale), e poi da una chiave P-256 del **Secure Enclave**, che non lascia il dispositivo: un PIN di 6 cifre non si può provare fuori dal dispositivo;
-  - una copia per la **biometria**, in una voce del Keychain con `.biometryCurrentSet`, al posto del token di oggi;
+  - una copia per la **biometria**, in una voce del Keychain con `.biometryCurrentSet`;
   - tutte le voci sono `ThisDeviceOnly`.
 - **SQLCipher riceve la chiave grezza** (`PRAGMA key = "x'…'"`), senza la sua derivazione da password.
 - **PIN:** la verifica è l'apertura AES-GCM della chiave, e l'hash del § 5.2 non serve più. Tentativi e attese restano quelli del § 5.2. Cambiare il PIN riavvolge la stessa chiave, senza ricifrare il database.
 - **Ciclo di vita:** il database si apre solo dopo lo sblocco. Al blocco si chiude e la chiave viene cancellata dalla memoria (cambia il § 5.4).
-- **Dati presenti, da bloccati:** si capiscono senza aprire il database. Per un file cifrato conta il segno `homefinances.sqlite.seeded`, lasciato accanto dall'inserimento dei dati iniziali e dall'import; un file in chiaro, di prima della cifratura, si legge.
+- **Dati presenti, da bloccati:** si capiscono senza aprire il database. Conta il segno `homefinances.sqlite.seeded`, lasciato accanto dall'inserimento dei dati iniziali e dall'import.
+- **Il database dell'app è sempre cifrato:** un file in chiaro al suo posto non è dell'app, non si cifra e non si apre. Si tratta come i dati di un altro dispositivo, che si possono solo cancellare.
 - **Ripristino su un altro dispositivo:** non è supportato, perché la chiave non lascia il dispositivo (cambia il § 5.5). Dopo il nuovo PIN il database non si apre: l'app spiega che i dati vengono da un altro dispositivo e offre di ricominciare da zero, dopo il codice del dispositivo e una conferma esplicita. Poi si importa un file `.homefinances` esportato dal dispositivo di origine. L'import non parte direttamente da questa schermata: richiede un database aperto, e i dati illeggibili andrebbero comunque cancellati.
 - **PIN dimenticato** (cambia il § 5.2): si può reimpostare anche con dati presenti, dopo il codice del dispositivo e una conferma esplicita, ma i dati e le copie di sicurezza vengono cancellati. Senza il PIN non si aprono, quindi cancellarli non rivela nulla a chi conosce il codice del dispositivo. Si cancella anche un database vuoto, che con la chiave del nuovo PIN non si aprirebbe.
-- **Errore della migrazione** (per esempio spazio esaurito): i dati restano in chiaro e intatti, l'app lo dice con un avviso dopo lo sblocco e riprova al prossimo sblocco con il PIN.
-- **Migrazione dei dati esistenti:** al primo sblocco con il PIN dopo l'aggiornamento, con i passi del § 5.6, ripartibili se l'app si chiude a metà. Si cifrano anche le copie "prima-import". Il file in chiaro si cancella per ultimo.
-- **Export e import** (§ 10): il formato `.homefinances` non cambia. L'export passa da `sqlcipher_export` a un file in chiaro temporaneo, poi alla password facoltativa come oggi. L'import cifra il file con la chiave del dispositivo prima della sostituzione. Le copie "prima-import" sono cifrate.
+- **Nessuna migrazione dei dati di prima della cifratura:** l'app non è mai stata rilasciata senza cifratura, quindi quel codice è stato tolto prima del rilascio (PIANO-CONSOLIDAMENTO-DB § 2.2). Restano descritti nel piano della cifratura come storia.
+- **Export e import** (§ 10): il formato `.homefinances` è un file SQLite in chiaro. L'export passa da `sqlcipher_export` a un file in chiaro temporaneo, poi alla password facoltativa. L'import cifra il file con la chiave del dispositivo prima della sostituzione. Le copie "prima-import" sono cifrate.
 
 ---
 
@@ -247,39 +248,40 @@ Decisa il 14 novembre 2026, completata il 15 novembre 2026. Piano, motivazioni, 
 - **Timestamp tecnici** (`created_at`, `updated_at`): `TEXT` ISO 8601 in UTC.
 - **Cancellazioni:** fisiche in v1. Categorie e conti si **archiviano** invece di essere cancellati, se hanno operazioni collegate. Per i conti contano anche i trasferimenti e gli asset. Un asset con movimenti si archivia.
 
-### 6.2 Schema (migrazioni `v1`–`v6`)
+### 6.2 Schema (migrazione `v1`)
 
 ```sql
 CREATE TABLE account (
     id               TEXT PRIMARY KEY NOT NULL,
     name             TEXT NOT NULL,
-    currency         TEXT NOT NULL,              -- ISO 4217
-    initial_balance  INTEGER NOT NULL DEFAULT 0, -- unità minori, può essere negativo
+    currency         TEXT NOT NULL,
+    initial_balance  INTEGER NOT NULL DEFAULT 0,
     is_archived      INTEGER NOT NULL DEFAULT 0,
     sort_order       INTEGER NOT NULL DEFAULT 0,
     created_at       TEXT NOT NULL,
-    updated_at       TEXT NOT NULL
+    updated_at       TEXT NOT NULL,
+    UNIQUE (name COLLATE NOCASE)
 );
 
 CREATE TABLE category (
     id           TEXT PRIMARY KEY NOT NULL,
     name         TEXT NOT NULL,
     kind         TEXT NOT NULL CHECK (kind IN ('income','expense')),
-    symbol       TEXT NOT NULL,                  -- nome SF Symbol
-    color        TEXT NOT NULL,                  -- token colore del DesignSystem
+    symbol       TEXT NOT NULL,
+    color        TEXT NOT NULL,
     is_archived  INTEGER NOT NULL DEFAULT 0,
     sort_order   INTEGER NOT NULL DEFAULT 0,
     created_at   TEXT NOT NULL,
-    updated_at   TEXT NOT NULL
+    updated_at   TEXT NOT NULL,
+    UNIQUE (name COLLATE NOCASE, kind)
 );
 
--- "transaction" è parola riservata SQL: si usa "operation"
 CREATE TABLE operation (
     id           TEXT PRIMARY KEY NOT NULL,
     kind         TEXT NOT NULL CHECK (kind IN ('income','expense')),
     amount       INTEGER NOT NULL CHECK (amount > 0),
     currency     TEXT NOT NULL,
-    date         TEXT NOT NULL,                  -- YYYY-MM-DD
+    date         TEXT NOT NULL CHECK (date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),
     account_id   TEXT NOT NULL REFERENCES account(id) ON DELETE RESTRICT,
     category_id  TEXT NOT NULL REFERENCES category(id) ON DELETE RESTRICT,
     note         TEXT,
@@ -289,25 +291,20 @@ CREATE TABLE operation (
 
 CREATE INDEX idx_operation_date     ON operation(date DESC, created_at DESC);
 CREATE INDEX idx_operation_category ON operation(category_id);
-CREATE INDEX idx_operation_account  ON operation(account_id);
+-- Di copertura: i saldi per conto si sommano leggendo solo l'indice.
+CREATE INDEX idx_operation_balance  ON operation(account_id, kind, amount);
 
--- Metadati del database, usati da export/import (§ 10)
 CREATE TABLE app_metadata (
     key    TEXT PRIMARY KEY NOT NULL,
     value  TEXT NOT NULL
 );
--- Chiavi previste:
---   database_id        UUID generato alla creazione del DB (identifica la "storia" dei dati)
---   last_modified_at   ISO 8601 UTC, aggiornato a ogni scrittura su account/category/operation
---   last_modified_by   nome del dispositivo che ha fatto l'ultima modifica
---   seeded_at          ISO 8601 UTC, quando sono stati inseriti i dati iniziali
 
--- Migrazione v2: trasferimenti tra conti. Non è un'entrata né un'uscita.
+-- Trasferimenti tra conti: non sono entrate né uscite, quindi una tabella propria.
 CREATE TABLE transfer (
     id               TEXT PRIMARY KEY NOT NULL,
     amount           INTEGER NOT NULL CHECK (amount > 0),
     currency         TEXT NOT NULL,
-    date             TEXT NOT NULL,                  -- YYYY-MM-DD
+    date             TEXT NOT NULL CHECK (date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),
     from_account_id  TEXT NOT NULL REFERENCES account(id) ON DELETE RESTRICT,
     to_account_id    TEXT NOT NULL REFERENCES account(id) ON DELETE RESTRICT,
     note             TEXT,
@@ -320,45 +317,65 @@ CREATE INDEX idx_transfer_date ON transfer(date DESC, created_at DESC);
 CREATE INDEX idx_transfer_from ON transfer(from_account_id);
 CREATE INDEX idx_transfer_to   ON transfer(to_account_id);
 
--- Migrazione v3: asset nei conti (PIANO-ASSET.md).
-CREATE TABLE asset (
-    id                  TEXT PRIMARY KEY NOT NULL,
-    account_id          TEXT NOT NULL REFERENCES account(id) ON DELETE RESTRICT,
-    name                TEXT NOT NULL,
-    symbol              TEXT,                         -- ticker, facoltativo
-    kind                TEXT NOT NULL CHECK (kind IN ('stock','etf','bond','crypto','commodity','other')),
-    currency            TEXT NOT NULL,                -- quella del conto
-    current_price       INTEGER CHECK (current_price >= 0), -- per unità, scala 10^8; NULL se mai inserito
-    current_price_date  TEXT,                         -- YYYY-MM-DD
-    is_archived         INTEGER NOT NULL DEFAULT 0,
-    sort_order          INTEGER NOT NULL DEFAULT 0,
-    created_at          TEXT NOT NULL,
-    updated_at          TEXT NOT NULL
+-- Anagrafica degli strumenti (PIANO-ANAGRAFICA-ASSET.md): nome e simbolo obbligatori e unici insieme.
+CREATE TABLE instrument (
+    id           TEXT PRIMARY KEY NOT NULL,
+    name         TEXT NOT NULL,
+    symbol       TEXT NOT NULL,
+    kind         TEXT NOT NULL CHECK (kind IN ('stock','etf','bond','crypto','commodity','other')),
+    currency     TEXT NOT NULL,
+    is_archived  INTEGER NOT NULL DEFAULT 0,
+    created_at   TEXT NOT NULL,
+    updated_at   TEXT NOT NULL,
+    UNIQUE (symbol COLLATE NOCASE, name COLLATE NOCASE)
 );
+
+-- Storico dei prezzi: uno per giorno; quantità e prezzi con 8 decimali, importi in centesimi.
+CREATE TABLE instrument_price (
+    instrument_id  TEXT NOT NULL REFERENCES instrument(id) ON DELETE CASCADE,
+    date           TEXT NOT NULL CHECK (date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),
+    price          INTEGER NOT NULL CHECK (price >= 0),
+    source         TEXT NOT NULL CHECK (source IN ('manual','trade')),
+    updated_at     TEXT NOT NULL,
+    PRIMARY KEY (instrument_id, date)
+);
+
+-- La posizione di uno strumento in un conto: al massimo una per conto.
+CREATE TABLE asset (
+    id             TEXT PRIMARY KEY NOT NULL,
+    account_id     TEXT NOT NULL REFERENCES account(id) ON DELETE RESTRICT,
+    instrument_id  TEXT NOT NULL REFERENCES instrument(id) ON DELETE RESTRICT,
+    is_archived    INTEGER NOT NULL DEFAULT 0,
+    sort_order     INTEGER NOT NULL DEFAULT 0,
+    created_at     TEXT NOT NULL,
+    updated_at     TEXT NOT NULL,
+    UNIQUE (account_id, instrument_id)
+);
+
+CREATE INDEX idx_asset_instrument ON asset(instrument_id);
 
 CREATE TABLE asset_trade (
     id          TEXT PRIMARY KEY NOT NULL,
     asset_id    TEXT NOT NULL REFERENCES asset(id) ON DELETE RESTRICT,
     kind        TEXT NOT NULL CHECK (kind IN ('buy','sell','opening')),
-    quantity    INTEGER NOT NULL CHECK (quantity > 0), -- scala 10^8
-    amount      INTEGER NOT NULL CHECK (amount > 0),   -- controvalore in unità minori
-    date        TEXT NOT NULL,                         -- YYYY-MM-DD
+    quantity    INTEGER NOT NULL CHECK (quantity > 0),
+    amount      INTEGER NOT NULL CHECK (amount > 0),
+    date        TEXT NOT NULL CHECK (date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),
     note        TEXT,
     created_at  TEXT NOT NULL,
     updated_at  TEXT NOT NULL
 );
 
-CREATE INDEX idx_asset_account     ON asset(account_id);
 CREATE INDEX idx_asset_trade_asset ON asset_trade(asset_id, date, created_at);
 CREATE INDEX idx_asset_trade_date  ON asset_trade(date DESC, created_at DESC);
 
--- Migrazione v4: trasferimenti di asset tra conti (PIANO-ASSET.md § 5).
+-- Trasferimenti di quote tra conti: il costo che si sposta non si salva, si ricava dai movimenti.
 CREATE TABLE asset_transfer (
     id             TEXT PRIMARY KEY NOT NULL,
     from_asset_id  TEXT NOT NULL REFERENCES asset(id) ON DELETE RESTRICT,
     to_asset_id    TEXT NOT NULL REFERENCES asset(id) ON DELETE RESTRICT,
-    quantity       INTEGER NOT NULL CHECK (quantity > 0), -- scala 10^8
-    date           TEXT NOT NULL,                         -- YYYY-MM-DD
+    quantity       INTEGER NOT NULL CHECK (quantity > 0),
+    date           TEXT NOT NULL CHECK (date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),
     note           TEXT,
     created_at     TEXT NOT NULL,
     updated_at     TEXT NOT NULL,
@@ -368,54 +385,17 @@ CREATE TABLE asset_transfer (
 CREATE INDEX idx_asset_transfer_from ON asset_transfer(from_asset_id);
 CREATE INDEX idx_asset_transfer_to   ON asset_transfer(to_asset_id);
 CREATE INDEX idx_asset_transfer_date ON asset_transfer(date DESC, created_at DESC);
-
--- Migrazione v5: anagrafica degli strumenti e storico dei prezzi (PIANO-ANAGRAFICA-ASSET.md).
-CREATE TABLE instrument (
-    id           TEXT PRIMARY KEY NOT NULL,
-    name         TEXT NOT NULL,
-    symbol       TEXT,                 -- ticker; vuoto solo negli strumenti nati da asset senza simbolo
-    kind         TEXT NOT NULL CHECK (kind IN ('stock','etf','bond','crypto','commodity','other')),
-    currency     TEXT NOT NULL,        -- quella dell'app
-    is_archived  INTEGER NOT NULL DEFAULT 0,
-    created_at   TEXT NOT NULL,
-    updated_at   TEXT NOT NULL
-);
-
-CREATE TABLE instrument_price (
-    instrument_id  TEXT NOT NULL REFERENCES instrument(id) ON DELETE CASCADE,
-    date           TEXT NOT NULL,                      -- YYYY-MM-DD
-    price          INTEGER NOT NULL CHECK (price >= 0), -- per unità, scala 10^8
-    source         TEXT NOT NULL CHECK (source IN ('manual','trade')),
-    updated_at     TEXT NOT NULL,
-    PRIMARY KEY (instrument_id, date)                  -- un prezzo per giorno
-);
-
--- La tabella asset della v3 è ricreata come posizione di uno strumento in un conto:
--- nome, simbolo, tipo, valuta e prezzo passano allo strumento.
-CREATE TABLE asset (
-    id             TEXT PRIMARY KEY NOT NULL,
-    account_id     TEXT NOT NULL REFERENCES account(id) ON DELETE RESTRICT,
-    instrument_id  TEXT NOT NULL REFERENCES instrument(id) ON DELETE RESTRICT,
-    is_archived    INTEGER NOT NULL DEFAULT 0,
-    sort_order     INTEGER NOT NULL DEFAULT 0,
-    created_at     TEXT NOT NULL,
-    updated_at     TEXT NOT NULL,
-    UNIQUE (account_id, instrument_id)   -- una posizione per strumento in ogni conto
-);
-CREATE INDEX idx_asset_account    ON asset(account_id);
-CREATE INDEX idx_asset_instrument ON asset(instrument_id);
-
--- Migrazione v6: nome e simbolo, insieme, sono unici (nella v5 lo era il solo simbolo).
-CREATE UNIQUE INDEX idx_instrument_identity ON instrument(symbol COLLATE NOCASE, name COLLATE NOCASE);
 ```
 
 - `last_modified_at` e `last_modified_by` sono aggiornati dal repository nella **stessa transazione** di ogni scrittura, compresa quella su `transfer`.
-- Una migrazione rilasciata non si modifica mai: i cambiamenti arrivano con una migrazione nuova.
+- **Una migrazione rilasciata non si modifica mai:** i cambiamenti arrivano con una migrazione nuova. L'unica eccezione è stata il consolidamento prima del primo rilascio, quando le migrazioni dello sviluppo (`v1`–`v6`) sono diventate questa sola, perché nessuno aveva ancora dati ([PIANO-CONSOLIDAMENTO-DB.md](PIANO-CONSOLIDAMENTO-DB.md)).
+- **Prima di applicare migrazioni** a un database esistente si fa una copia cifrata con la stessa chiave, nella cartella `MigrationBackups` accanto al database (le ultime due). Se la copia non riesce il database non si apre e si riprova: mai una migrazione senza copia.
+- **Nomi unici:** due conti non possono avere lo stesso nome, né due categorie dello stesso tipo, senza distinguere maiuscole e minuscole. Lo garantisce lo schema; il repository lo controlla prima, per un messaggio chiaro.
+- **Date** sempre `AAAA-MM-GG`, controllate dallo schema.
 - **Trasferimenti:** tabella propria invece di un tipo nuovo in `operation`, così non serve una categoria finta e gli aggregati di entrate e uscite non cambiano. La valuta è quella del conto di origine; il repository verifica che coincida con quella di destinazione.
-- **Strumenti e posizioni** (dalla `v5`): lo strumento è uno solo per tutta l'app; l'asset è la sua posizione in un conto, al massimo una per conto. Nome e simbolo sono obbligatori e, insieme, unici senza distinguere maiuscole e minuscole: un nuovo asset con nome e simbolo già presenti usa lo strumento esistente, e anche la posizione se il conto ce l'ha. Uno strumento usato si archivia invece di cancellarsi.
-- **Migrazione `v5`:** gli asset di prima con lo stesso simbolo, o senza simbolo con lo stesso nome, diventano un solo strumento, con nome, simbolo e tipo dell'asset modificato per ultimo; due asset dello stesso strumento nello stesso conto diventano una posizione, con i loro movimenti. Il prezzo di ogni giorno con acquisti o vendite e i prezzi attuali di prima formano lo storico. Alla fine la migrazione verifica che liquidità e quote non siano cambiate, altrimenti non si applica.
+- **Strumenti e posizioni:** lo strumento è uno solo per tutta l'app; l'asset è la sua posizione in un conto, al massimo una per conto. Nome e simbolo sono obbligatori e, insieme, unici senza distinguere maiuscole e minuscole: un nuovo asset con nome e simbolo già presenti usa lo strumento esistente, e anche la posizione se il conto ce l'ha. Uno strumento usato si archivia invece di cancellarsi.
 - **Asset:** ogni posizione ha i suoi movimenti e il suo prezzo medio. `asset_trade` registra acquisti (`buy`), vendite (`sell`) e carichi di asset già posseduti (`opening`), che non toccano la liquidità. Il prezzo unitario di un movimento non si salva: è controvalore ÷ quantità. Il repository verifica, nella stessa transazione della scrittura, che un acquisto non superi la liquidità del conto e che nessuna vendita superi la quantità posseduta in quel momento, anche dopo la modifica o l'eliminazione di un movimento passato.
-- **Trasferimenti di asset:** spostano quote verso la posizione dello stesso strumento in un altro conto con la stessa valuta, creata nella stessa transazione se non c'è. I trasferimenti di prima della `v5` tra asset diversi restano validi. Il costo che si sposta non si salva: si ricava ripercorrendo i movimenti. Gli stessi controlli delle vendite valgono per le uscite verso un altro conto, e un asset con trasferimenti si archivia invece di cancellarsi.
+- **Trasferimenti di asset:** spostano quote verso la posizione dello stesso strumento in un altro conto con la stessa valuta, creata nella stessa transazione se non c'è. Il costo che si sposta non si salva: si ricava ripercorrendo i movimenti. Gli stessi controlli delle vendite valgono per le uscite verso un altro conto, e un asset con trasferimenti si archivia invece di cancellarsi.
 
 - `PRAGMA foreign_keys = ON` all'apertura (GRDB lo attiva di default).
 - **Coerenza tipo/categoria:** `operation.kind` deve coincidere con `category.kind`. Lo verifica il repository, con un test dedicato.
@@ -841,9 +821,9 @@ Con la cifratura (§ 5.7) il file controllato viene cifrato con la chiave del di
 1. Copia del file scelto in una cartella temporanea dell'app (con `startAccessingSecurityScopedResource` se serve). Se il file è protetto si chiede la password e lo si decifra; con una password errata si può riprovare.
 2. **Validazione** del file copiato, aperto in sola lettura:
    - è un database SQLite valido, `PRAGMA integrity_check` restituisce `ok` e `foreign_key_check` non trova errori;
-   - contiene le tabelle attese e `app_metadata`. Un file con la sola migrazione `v1` non ha `transfer`, uno fino alla `v2` non ha `asset` e `asset_trade`: sono accettati, e le migrazioni mancanti si eseguono dopo l'import;
+   - contiene le tabelle attese e `app_metadata`; un file esportato prima del consolidamento dello schema (§ 6.2) è rifiutato;
    - ogni trasferimento ha conti di origine e destinazione diversi;
-   - ogni movimento di asset ha tipo, quantità e importo validi; ogni trasferimento di asset collega asset esistenti di conti diversi con la stessa valuta; in un file della `v5` o successivo, strumenti e prezzi sono leggibili e i prezzi non negativi; un file più vecchio viene unito in strumenti dalla `v5` dopo l'import; ripercorrendo tutti gli asset insieme, nessuna vendita o trasferimento supera le quote possedute in quel momento;
+   - ogni movimento di asset ha tipo, quantità e importo validi; ogni trasferimento di asset collega asset esistenti di conti diversi con la stessa valuta; strumenti e prezzi sono leggibili e i prezzi non negativi; ripercorrendo tutti gli asset insieme, nessuna vendita o trasferimento supera le quote possedute in quel momento;
    - il file non è attendibile: si rifiuta se contiene trigger o viste, che eseguirebbero codice del file, se le migrazioni applicate non sono una sequenza iniziale di quelle dell'app, se lo schema è diverso da quello che l'app crea con le stesse migrazioni, o se una riga non è leggibile;
    - versione dello schema:
      - **uguale o precedente** → accettato; le migrazioni si eseguono dopo l'import;
@@ -948,11 +928,12 @@ Con la cifratura (§ 5.7) il file controllato viene cifrato con la chiave del di
 - vendita parziale → prezzo medio invariato, realizzato corretto, entrata nel mese;
 - trasferimento di parte delle quote su un altro conto, con "Nuovo asset", copia di quello di origine, → stesso prezzo medio nei due conti, liquidità e totali del mese invariati → presente nello Storico per entrambi i conti, senza importo;
 - eliminazione di un trasferimento le cui quote sono già state vendute → rifiutata con la spiegazione;
-- prima apertura dopo l'aggiornamento con asset su più conti → uno strumento per nome e simbolo, prezzi, quote e saldi invariati;
 - Conti › Strumenti › Aggiorna prezzo → stesso prezzo in tutti i conti che hanno lo strumento; un prezzo manuale tolto → torna quello dell'ultimo acquisto del giorno;
 - Compra in un conto senza lo strumento → "Altri strumenti" con il prezzo attuale → nasce la posizione;
 - nuovo strumento con nome e simbolo già presenti → rifiutato nell'anagrafica, riusato in Compra con l'avviso;
-- import di un file esportato prima della `v5` → strumenti uniti come all'aggiornamento;
+- installazione da zero su iPhone, iPad e Mac dopo il consolidamento del database: onboarding, conti, operazioni, strumenti e asset;
+- due conti o due categorie dello stesso tipo con lo stesso nome → rifiutati con il messaggio;
+- import di un file esportato prima del consolidamento → rifiutato, dati invariati;
 - VoiceOver e dimensioni di accessibilità sulle righe degli asset e nel loro dettaglio.
 
 **Prove manuali per piattaforma:** iPhone (compatto), iPad (regolare + Split View/Stage Manager), Mac (finestra ridimensionata al minimo).
@@ -973,6 +954,10 @@ Con la cifratura (§ 5.7) il file controllato viene cifrato con la chiave del di
 | 7 | Accessibilità, localizzazione, rifinitura Mac (menu, scorciatoie), UI test | Release candidate |
 
 Dopo la v1: **conti e trasferimenti**, in 8 step, descritti in [PIANO-CONTI-TRASFERIMENTI.md](PIANO-CONTI-TRASFERIMENTI.md).
+
+**Prima del primo rilascio:**
+- togliere `eraseDatabaseOnSchemaChange` da `AppDatabase.migrator` (PIANO-CONSOLIDAMENTO-DB, decisione 6): dopo il rilascio un cambio di schema non deve mai cancellare dati;
+- da lì in poi, nessuna modifica alla migrazione `v1`: ogni cambiamento con una migrazione nuova (§ 6.2).
 
 ---
 

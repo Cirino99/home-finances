@@ -3,6 +3,7 @@
 > Evoluzione prevista dal § 13 delle [specifiche](SPECIFICHE.md); i rimandi `§` puntano lì.
 > Versione 1.1 — 15 novembre 2026: step 0–7 completati. Restano le prove manuali (§ 4.6) e i controlli prima della pubblicazione (§ 4.5).
 > Versione 1.0 — 14 novembre 2026: tutte le decisioni del § 5 sono confermate. L'integrazione esatta di SQLCipher (§ 3.1) si sceglie allo step 1.
+> Nota — 7 dicembre 2026: prima del rilascio la migrazione dei dati di prima della cifratura, lo sblocco con il vecchio token di Face ID e il PIN senza chiave avvolta sono stati tolti, perché nessuna installazione li aveva ([PIANO-CONSOLIDAMENTO-DB.md](PIANO-CONSOLIDAMENTO-DB.md)). Le parti che li descrivono restano come storia.
 
 ---
 
