@@ -4,8 +4,9 @@
 
 > Documento base per lo sviluppo. Raccoglie le decisioni prese su piattaforme, stack, sicurezza, modello dati, navigazione e schermate.
 > Le voci marcate **[DA CONFERMARE]** sono proposte non ancora approvate.
-> Versione 1.24 — 7 dicembre 2026
+> Versione 1.25 — 7 dicembre 2026
 > **Modifiche:**
+> - 1.25 — backup di sistema esclusi di default: l'utente li include nelle Impostazioni. Le installazioni di prima restano incluse (§ 5.5, decisione 7).
 > - 1.24 — Statistiche: entrate e uscite di un mese o di un anno per categoria, con grafico a ciambella e quote, aperte dalla toolbar dello Storico, di un mese o di un anno (§ 8.3, § 8.10).
 > - 1.23 — database consolidato prima del rilascio: una sola migrazione `v1` con lo schema finale, nomi unici per conti e categorie, simbolo obbligatorio, date controllate e indice per i saldi (§ 6.2). Copia di sicurezza prima di ogni migrazione futura (§ 6.2). Tolti la migrazione dei database di prima della cifratura e lo sblocco con il vecchio token di Face ID (§ 5.7), e l'import dei file delle versioni di sviluppo (§ 10.4). Analisi in [ANALISI-DB.md](ANALISI-DB.md), piano in [PIANO-CONSOLIDAMENTO-DB.md](PIANO-CONSOLIDAMENTO-DB.md).
 > - 1.22 — anagrafica degli asset: ogni strumento (VWCE, BTC…) esiste una volta sola, con nome e simbolo obbligatori e unici insieme, e uno storico dei prezzi che vale per tutti i conti. L'asset diventa la posizione di uno strumento in un conto. Migrazioni `v5` (con l'unione dei dati esistenti) e `v6` (§ 6.2), prezzo attuale (§ 6.4), schermata Strumenti nel tab Conti (§ 7.1, § 8.7, § 8.9), editor (§ 8.9), import (§ 10.4) e prove (§ 11). Piano e decisioni in [PIANO-ANAGRAFICA-ASSET.md](PIANO-ANAGRAFICA-ASSET.md).
@@ -192,7 +193,7 @@ Il database si apre solo dopo lo sblocco e si chiude al blocco, che cancella la 
 
 - **Posizione del file:** `Application Support/<bundle-id>/homefinances.sqlite`, con WAL attivo (`DatabasePool`).
 - **iOS/iPadOS:** classe Data Protection di default (`completeUntilFirstUserAuthentication`).
-- **Backup di sistema** (iCloud/Finder su iOS, Time Machine su Mac): il database è incluso di default, e l'utente può escluderlo nelle Impostazioni. L'esclusione vale per l'intera cartella del database, comprese le copie di sicurezza, e non tocca i backup già fatti. Nei backup il database è cifrato, e la chiave non c'è: resta sul dispositivo (§ 5.7).
+- **Backup di sistema** (iCloud/Finder su iOS, Time Machine su Mac): il database è escluso di default, e l'utente può includerlo nelle Impostazioni. La cartella del database nasce esclusa alla prima apertura dell'app; una cartella che esiste già tiene la scelta fatta, e le installazioni di prima di questa regola restano incluse. Cancellare i dati (§ 5.2) non cambia la scelta. L'esclusione vale per l'intera cartella del database, comprese le copie di sicurezza, e non tocca i backup già fatti. Nei backup il database è cifrato, e la chiave non c'è: resta sul dispositivo (§ 5.7).
 - **Ripristino su un nuovo dispositivo:**
   - le voci del Keychain sono `ThisDeviceOnly` e quindi non vengono ripristinate;
   - se l'app trova un database ma nessun PIN, chiede di autenticarsi con il codice del dispositivo (`.deviceOwnerAuthentication`), poi fa impostare un nuovo PIN;
@@ -998,7 +999,7 @@ Dopo la v1: **conti e trasferimenti**, in 8 step, descritti in [PIANO-CONTI-TRAS
 | 4 | Multi-finestra su Mac | No in v1 |
 | 5 | ~~Ultime 3 operazioni in Home: assolute o del mese selezionato~~ | **Decisa:** assolute |
 | 6 | ~~Libreria di accesso dati~~ | **Decisa:** SQLite + GRDB diretto |
-| 7 | ~~Database incluso nel backup di sistema~~ | **Decisa:** a scelta dell'utente nelle Impostazioni, incluso di default |
+| 7 | ~~Database incluso nel backup di sistema~~ | **Decisa:** a scelta dell'utente nelle Impostazioni, escluso di default (fino alla 1.24 era incluso) |
 | 8 | ~~Trasferimenti tra conti e tab Conti~~ | **Decise** il 7 novembre 2026: le 10 scelte sono in [PIANO-CONTI-TRASFERIMENTI.md § 4](PIANO-CONTI-TRASFERIMENTI.md#4-decisioni) |
 | 9 | ~~Cifratura del database~~ | **Decisa** il 14 novembre 2026: SQLCipher, chiave protetta da PIN, Secure Enclave e biometria; le 7 scelte sono in [PIANO-CIFRATURA.md § 5](PIANO-CIFRATURA.md#5-decisioni) |
 | 10 | ~~Asset nei conti~~ | **Decisi** il 5 dicembre 2026: prezzo inserito a mano, acquisti e vendite nelle entrate e uscite, costo medio; le 14 scelte sono in [PIANO-ASSET.md § 4](PIANO-ASSET.md#4-decisioni), le 9 sul trasferimento di asset nel § 5.6 |

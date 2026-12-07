@@ -19,7 +19,8 @@ public final class DatabaseStore: DataTransferring {
     public private(set) var generation = 0
     public private(set) var hasBackup = false
     /// Se i dati finiscono nei backup di sistema: iCloud, Finder, Time Machine (§ 5.5).
-    public private(set) var isIncludedInSystemBackup = true
+    /// Esclusi di default: l'utente li include nelle Impostazioni.
+    public private(set) var isIncludedInSystemBackup = false
 
     private static let maxBackups = 3
 
@@ -52,8 +53,16 @@ public final class DatabaseStore: DataTransferring {
         try? FileManager.default.removeItem(at: temporaryDirectory)
         removeLeftoverStagedFiles()
         hasBackup = !existingBackups().isEmpty
-        if let excluded = try? databaseDirectory?.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup {
-            isIncludedInSystemBackup = !excluded
+        // Installazione nuova: la cartella non c'è ancora, e nasce esclusa dai backup di sistema (§ 5.5).
+        // Una cartella che esiste già tiene la scelta fatta: anche "includi", che è l'assenza dell'esclusione.
+        // Cancellare i dati lascia la cartella, quindi anche la scelta.
+        if let directory = databaseDirectory, !FileManager.default.fileExists(atPath: directory.path) {
+            try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            try? setIncludedInSystemBackup(false)
+        }
+        // Senza l'attributo la cartella è inclusa: lo è per il sistema.
+        if let values = try? databaseDirectory?.resourceValues(forKeys: [.isExcludedFromBackupKey]) {
+            isIncludedInSystemBackup = !(values.isExcludedFromBackup ?? false)
         }
     }
 

@@ -635,9 +635,29 @@ final class DatabaseStoreTests {
         return try url.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup
     }
 
-    @Test func includedInSystemBackupByDefault() async throws {
+    @Test func excludedFromSystemBackupByDefault() async throws {
         let store = try await makeStore("a")
+        #expect(!store.isIncludedInSystemBackup)
+        #expect(try isExcluded(databaseURL("a").deletingLastPathComponent()) == true)
+    }
+
+    /// Una cartella di prima, senza l'attributo, resta inclusa: era la scelta di default di allora.
+    @Test func existingFolderKeepsBeingIncluded() async throws {
+        let folder = databaseURL("a").deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+
+        let store = DatabaseStore(url: databaseURL("a"), deviceName: "Test")
         #expect(store.isIncludedInSystemBackup)
+        #expect(try isExcluded(folder) == false)
+    }
+
+    @Test func inclusionSurvivesRestartAndErase() async throws {
+        let store = try await makeStore("a", operations: 1)
+        try store.setIncludedInSystemBackup(true)
+        try store.eraseAllData()
+
+        let restarted = DatabaseStore(url: databaseURL("a"), deviceName: "Test")
+        #expect(restarted.isIncludedInSystemBackup)
     }
 
     @Test func excludesAndIncludesTheDatabaseFolder() async throws {

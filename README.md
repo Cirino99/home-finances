@@ -19,7 +19,7 @@ I dati restano sul dispositivo: nessun server, nessun account.
 
 ## Privacy e sicurezza
 
-- Nessun dato lascia il dispositivo, salvo i backup di sistema, che puoi disattivare nelle Impostazioni, e i file che esporti tu.
+- Nessun dato lascia il dispositivo, salvo i file che esporti tu e i backup di sistema, se li attivi nelle Impostazioni.
 - **Il database è cifrato** con SQLCipher (AES-256), comprese le copie di sicurezza degli import. Si apre solo dopo lo sblocco e si chiude al blocco.
 - La chiave del database è casuale e resta nel Keychain del dispositivo, avvolta da una chiave derivata dal PIN (PBKDF2, 600.000 iterazioni) e da una chiave del Secure Enclave: il PIN non si può provare fuori dal dispositivo. Face ID e Touch ID ne custodiscono una copia, che il sistema cancella se cambiano le biometrie registrate.
 - Il PIN non viene mai salvato, nemmeno come hash.
