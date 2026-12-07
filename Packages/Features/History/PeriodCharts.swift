@@ -44,7 +44,7 @@ struct MonthsChart: View {
             if let selected {
                 RuleMark(x: .value("Mese", label(selected)))
                     .foregroundStyle(.secondary.opacity(0.3))
-                    .annotation(position: .top, overflowResolution: .init(x: .fit, y: .disabled)) {
+                    .annotation(position: .top, overflowResolution: .init(x: .fit(to: .chart), y: .fit(to: .chart))) {
                         tooltip(selected)
                     }
             }
@@ -73,8 +73,7 @@ struct MonthsChart: View {
         }
         .font(.caption)
         .monospacedDigit()
-        .padding(8)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: DesignMetrics.cornerRadius))
+        .chartTooltip()
     }
 }
 
@@ -104,12 +103,11 @@ struct YearsChart: View {
             if let selected {
                 RuleMark(x: .value("Anno", String(selected.year)))
                     .foregroundStyle(.secondary.opacity(0.3))
-                    .annotation(position: .top, overflowResolution: .init(x: .fit, y: .disabled)) {
+                    .annotation(position: .top, overflowResolution: .init(x: .fit(to: .chart), y: .fit(to: .chart))) {
                         Text(MoneyFormat.string(minorUnits: selected.totals.balance, currency: currency, signed: true))
                             .font(.caption)
                             .monospacedDigit()
-                            .padding(8)
-                            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: DesignMetrics.cornerRadius))
+                            .chartTooltip()
                     }
             }
         }
