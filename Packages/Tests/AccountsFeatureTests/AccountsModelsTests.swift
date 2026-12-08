@@ -107,7 +107,7 @@ struct AccountsModelsTests {
 
     // MARK: Dettaglio del conto
 
-    @Test func detailShowsBalanceAndLastFiveMovementsOfTheAccount() async throws {
+    @Test func detailShowsTheBalanceOfTheAccount() async throws {
         let savings = try await addAccount("Risparmi", initialBalance: 50_000)
         for day in 1...4 {
             try await spend(100, on: String(format: "2026-11-%02d", day), from: savings)
@@ -118,19 +118,13 @@ struct AccountsModelsTests {
 
         let model = AccountDetailModel(accountID: savings.id, movements: database.movements)
         let balanceTask = Task { await model.observeBalance() }
-        let recentTask = Task { await model.observeRecent() }
-        defer {
-            balanceTask.cancel()
-            recentTask.cancel()
-        }
-        try await waitUntil { model.hasLoadedBalance && model.hasLoadedRecent }
+        defer { balanceTask.cancel() }
+        try await waitUntil { model.hasLoadedBalance }
 
         // Valore atteso con un tipo esplicito: dentro `#expect`, un'espressione aritmetica confrontata
         // con un opzionale non viene letta come `Int64`, e il confronto fallisce anche a valori uguali.
         let expectedBalance: Int64 = 50_000 - 400 - 1_000 + 2_000
         #expect(model.balance?.balance == expectedBalance)
-        #expect(model.recent.count == AccountDetailModel.recentLimit)
-        #expect(model.recent.map { $0.signedAmount(for: savings.id) } == [2_000, -1_000, -100, -100, -100])
         #expect(model.showsTransferButton)
         #expect(model.canTransfer)
     }
@@ -323,5 +317,157 @@ struct AccountsModelsTests {
 
         router.resetNavigation()
         #expect(router.accountsPath.isEmpty)
+    }
+}
+
+/// Movimenti del conto dentro Conti (MIGLIORIE-GRAFICHE C1).
+extension AccountsModelsTests {
+    func loaded(_ model: AccountMovementsModel, expecting count: Int) async throws -> Task<Void, Never> {
+        let task = Task { await model.observe() }
+        try await waitUntil { model.hasLoaded && model.items.count == count }
+        return task
+    }
+
+    @Test func accountMovementsAreOnlyTheAccountsAndGroupedByMonth() async throws {
+        let savings = try await addAccount("Risparmi", initialBalance: 50_000)
+        try await spend(100, on: "2026-10-20", from: savings)
+        try await spend(200, on: "2026-11-02", from: savings)
+        try await spend(999, on: "2026-11-03", from: main)
+        try await transfer(300, on: "2026-11-04", from: savings, to: main)
+
+        let model = AccountMovementsModel(accountID: savings.id, movements: database.movements)
+        let task = try await loaded(model, expecting: 3)
+        defer { task.cancel() }
+
+        #expect(model.sections.map(\.key) == [try #require(YearMonth(year: 2026, month: 11)), try #require(YearMonth(year: 2026, month: 10))])
+        #expect(model.sections.map(\.items.count) == [2, 1])
+        #expect(model.items.map { $0.signedAmount(for: savings.id) } == [-300, -200, -100])
+    }
+
+    @Test func accountMovementsFilters() async throws {
+        let savings = try await addAccount("Risparmi", initialBalance: 50_000)
+        try await spend(100, on: "2026-11-02", from: savings)
+        try await transfer(300, on: "2026-11-04", from: savings, to: main)
+        try await transfer(50, on: "2026-11-05", from: main, to: savings)
+
+        let model = AccountMovementsModel(accountID: savings.id, filter: .transfers, movements: database.movements)
+        #expect(model.query.kind == .transfer)
+        #expect(model.query.accountID == savings.id)
+        let task = try await loaded(model, expecting: 2)
+        defer { task.cancel() }
+        #expect(model.items.map { $0.signedAmount(for: savings.id) } == [50, -300])
+
+        model.filter = .expense
+        #expect(model.query.kind == .expense)
+        model.filter = .all
+        #expect(model.query.kind == nil)
+        #expect(AccountMovementsModel.Filter(.transfer) == .transfers)
+        #expect(AccountMovementsModel.Filter(nil) == .all)
+    }
+
+    @Test func detailShowsTheLastTenAndPagesInShowAll() async throws {
+        let savings = try await addAccount("Risparmi", initialBalance: 50_000)
+        for day in 1...12 {
+            try await spend(10, on: String(format: "2026-11-%02d", day), from: savings)
+        }
+
+        let detail = AccountMovementsModel(
+            accountID: savings.id, movements: database.movements, pageSize: AccountMovementsModel.detailLimit
+        )
+        let task = try await loaded(detail, expecting: AccountMovementsModel.detailLimit)
+        defer { task.cancel() }
+        #expect(detail.hasMore, "\"Mostra tutti\" compare se ce ne sono altri")
+
+        let all = AccountMovementsModel(accountID: savings.id, movements: database.movements)
+        let allTask = try await loaded(all, expecting: 12)
+        defer { allTask.cancel() }
+        #expect(!all.hasMore)
+    }
+
+    @Test func transferTitlesAreSeenFromTheAccount() async throws {
+        let savings = try await addAccount("Risparmi", initialBalance: 50_000)
+        try await transfer(300, on: "2026-11-04", from: main, to: savings)
+
+        let model = AccountMovementsModel(accountID: main.id, movements: database.movements)
+        let task = try await loaded(model, expecting: 1)
+        defer { task.cancel() }
+        guard case .transfer(let item) = try #require(model.items.first) else {
+            Issue.record("Atteso un trasferimento")
+            return
+        }
+        #expect(item.title(for: main.id) == "Verso Risparmi")
+        #expect(item.title(for: savings.id) == "Da \(main.name)")
+        #expect(item.title(for: nil) == "\(main.name) → Risparmi")
+    }
+}
+
+/// Sezione Investimenti nell'elenco dei conti (MIGLIORIE-GRAFICHE C4).
+extension AccountsModelsTests {
+    @Test func investmentsShowGainAndInstrumentCount() async throws {
+        // 10 quote già possedute, pagate 1.000,00 €; poi il prezzo sale a 110,00 €.
+        let asset = try await addAsset("ETF", to: main, .opening, quantity: 10, amount: 100_000)
+        try await database.instruments.setPrice(
+            asset.instrumentID, price: 110 * AssetUnits.perUnit, date: try #require(Day(string: "2026-12-02"))
+        )
+
+        let model = AccountsModel(movements: database.movements, instruments: database.instruments)
+        let task = Task { await model.observeInstruments() }
+        defer { task.cancel() }
+        try await waitUntil { model.instrumentCount == 1 && model.investmentGain != 0 }
+
+        #expect(model.investmentGain == 10_000)
+        #expect(model.investmentGainFraction == 0.1)
+    }
+
+    @Test func withoutInstrumentsThereIsNoGain() async throws {
+        let model = AccountsModel(movements: database.movements, instruments: database.instruments)
+        #expect(model.instrumentCount == 0)
+        #expect(model.investmentGain == 0)
+        #expect(model.investmentGainFraction == nil)
+    }
+}
+
+/// Il pager comune a Storico e Conti, con il filtro per conto (MIGLIORIE-GRAFICHE C1).
+extension AccountsModelsTests {
+    @Test func pagerFiltersByAccountAndLoadsMorePages() async throws {
+        let savings = try await addAccount("Risparmi", initialBalance: 50_000)
+        for day in 1...5 {
+            try await spend(10, on: String(format: "2026-11-%02d", day), from: savings)
+        }
+        try await spend(999, on: "2026-11-06", from: main)
+
+        let pager = MovementPager(filter: MovementQuery(accountID: savings.id), movements: database.movements, pageSize: 2)
+        #expect(pager.query.limit == 2)
+        let first = Task { await pager.observe() }
+        try await waitUntil { pager.items.count == 2 }
+        first.cancel()
+        #expect(pager.hasMore)
+
+        pager.loadMore()
+        #expect(pager.query.limit == 4)
+        let second = Task { await pager.observe() }
+        defer { second.cancel() }
+        try await waitUntil { pager.items.count == 4 }
+        #expect(pager.items.allSatisfy { $0.signedAmount(for: savings.id) == -10 }, "Solo i movimenti del conto")
+
+        // Un filtro diverso riparte dalla prima pagina; lo stesso filtro no.
+        pager.filter = MovementQuery(accountID: savings.id)
+        #expect(pager.query.limit == 4)
+        pager.filter = MovementQuery(kind: .expense, accountID: savings.id)
+        #expect(pager.query.limit == 2)
+    }
+
+    @Test func sectionsGroupConsecutiveItems() async throws {
+        let savings = try await addAccount("Risparmi", initialBalance: 50_000)
+        try await spend(10, on: "2026-11-02", from: savings)
+        try await spend(10, on: "2026-11-02", from: savings)
+        try await spend(10, on: "2026-10-30", from: savings)
+
+        let pager = MovementPager(filter: MovementQuery(accountID: savings.id), movements: database.movements)
+        let task = Task { await pager.observe() }
+        defer { task.cancel() }
+        try await waitUntil { pager.items.count == 3 }
+        #expect(pager.items.sections(by: \.date).map(\.items.count) == [2, 1])
+        #expect(pager.items.sections(by: \.date.yearMonth).count == 2)
     }
 }

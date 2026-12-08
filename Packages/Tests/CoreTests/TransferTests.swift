@@ -222,31 +222,6 @@ struct AccountBalanceTests {
     }
 }
 
-@MainActor
-struct AppRouterAccountFilterTests {
-    @Test func showHistoryOpensOperationsFilteredOnAccount() {
-        let router = AppRouter()
-        let account = AccountID()
-        router.selectedTab = .home
-        router.historySegment = .months
-        router.historyPath = [.year(2026)]
-
-        router.showHistory(account: account)
-
-        #expect(router.selectedTab == .history)
-        #expect(router.historySegment == .operations)
-        #expect(router.historyPath.isEmpty)
-        #expect(router.pendingHistoryAccountFilter == account)
-    }
-
-    @Test func resetNavigationClearsPendingFilter() {
-        let router = AppRouter()
-        router.showHistory(account: AccountID())
-        router.resetNavigation()
-        #expect(router.pendingHistoryAccountFilter == nil)
-    }
-}
-
 struct MovementRouteTests {
     @Test func routesAndEditorFollowTheMovementKind() {
         let operation = OperationID()

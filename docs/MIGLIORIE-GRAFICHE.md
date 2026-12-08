@@ -9,7 +9,7 @@
 >
 > I mockup dello stato attuale sono ricostruiti dal codice: possono differire in qualche dettaglio da ciò che si vede sul dispositivo. Importi e nomi dei movimenti sono esempi inventati.
 >
-> Stato — 8 dicembre 2026: passi 1–4 del § 6 sviluppati (G1, G5, S1, S4, G3, G2, S2, S3). Dettagli e decisioni nel § 7.
+> Stato — 8 dicembre 2026: passi 1–5 del § 6 sviluppati (G1, G5, S1, S4, G3, G2, S2, S3, C1, C4). Dettagli e decisioni nel § 7.
 > Regole collegate: [CONFRONTO-MEDIA.md](CONFRONTO-MEDIA.md) (confronto con la media degli ultimi 3 mesi, sostituisce il confronto col periodo precedente in G2, S2 e S3) e [HOME-CATEGORIE.md](HOME-CATEGORIE.md) (righe di "Spese per categoria" in Home).
 
 ## Sintesi
@@ -411,8 +411,9 @@ Ogni punto va provato in chiaro e in scuro, con le dimensioni di testo per l'acc
 | 1 | G1, G5 | fatto | `bba794e` |
 | 2 | S1, S4 | fatto | `6a1ca12` |
 | 3 | G3 | fatto | `54afa53` |
-| 4 | G2, S2, S3 | fatto, da provare sul dispositivo | – |
-| 5–9 | C1, C4, M3, M1, M2, M5, M6, C2, C3, S5, G4, M4 | da fare | – |
+| 4 | G2, S2, S3 | fatto | `1f96806` |
+| 5 | C1, C4 | fatto, da provare sul dispositivo | – |
+| 6–9 | M3, M1, M2, M5, M6, C2, C3, S5, G4, M4 | da fare | – |
 
 ### 7.1 Decisioni prese durante lo sviluppo
 
@@ -444,3 +445,11 @@ Ogni punto va provato in chiaro e in scuro, con le dimensioni di testo per l'acc
 - Le Statistiche usano solo le barre ordinate: la ciambella non resta come vista alternativa.
 - Una categoria delle Statistiche apre i suoi movimenti nel periodo ("Spesa · Dicembre 2026"), anche per un anno: il filtro dei movimenti accetta un mese o un anno (`MovementQuery.period`).
 - Gli ultimi movimenti in Home sono 2.
+
+**C1 e C4 – Conti**
+- I movimenti del conto stanno dentro Conti: nel dettaglio gli ultimi 10 del filtro scelto (Tutti, Entrate, Uscite, Trasferimenti), raggruppati per mese, e "Mostra tutti" apre l'elenco completo a pagine nello stesso stack, con lo stesso filtro. "Vedi tutti nello Storico" non c'è più, e con lui il filtro per conto passato dal router allo Storico.
+- Non si riusa `OperationListView`: apre i dettagli nel percorso dello Storico e legherebbe Conti a quel modulo. La parte comune, filtri, ricerca e pagine, è in `MovementPager` (Core), usato sia dallo Storico sia da Conti; le righe sono `MovementRow` del DesignSystem.
+- Nei movimenti di un conto i trasferimenti hanno titolo e segno visti dal conto: "Verso Risparmi −200,00 €", "Da Conto principale +200,00 €". Nello Storico, anche filtrato per conto, il titolo resta "Conto A → Conto B".
+- Filtri a pillola: componente `FilterPills` del DesignSystem, con fondo tinto, bordo e grassetto per quello attivo, e area toccabile di 44 punti. Servirà anche allo Storico (G4).
+- Toolbar del dettaglio su iPhone: "Trasferisci" e, per i conti attivi, un menu "…" con Compra asset e Aggiungi asset posseduto. Su iPad e Mac resta il "+".
+- Sezione Investimenti solo con almeno un asset: valore, profitto non realizzato in euro e in percentuale, "Strumenti" con il numero. Senza asset resta la riga "Strumenti finanziari". Il riquadro del patrimonio in alto cambia con C2.

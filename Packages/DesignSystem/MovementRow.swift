@@ -6,18 +6,21 @@ public struct TransferRow: View {
     private let item: TransferListItem
     private let today: Day
     private let account: AccountID?
+    private let titleRelativeToAccount: Bool
 
     /// `account` è il conto di riferimento, per esempio quello filtrato: l'importo prende il segno
-    /// rispetto a quel conto. Senza, il trasferimento non ha segno (§ 8.3).
-    public init(item: TransferListItem, today: Day, account: AccountID? = nil) {
+    /// rispetto a quel conto. Senza, il trasferimento non ha segno (§ 8.3). Con `titleRelativeToAccount`
+    /// anche il titolo è visto da quel conto: "Verso Risparmi", "Da Conto principale" (MIGLIORIE-GRAFICHE C1).
+    public init(item: TransferListItem, today: Day, account: AccountID? = nil, titleRelativeToAccount: Bool = false) {
         self.item = item
         self.today = today
         self.account = account
+        self.titleRelativeToAccount = titleRelativeToAccount
     }
 
     public var body: some View {
         MovementRowLayout(
-            title: item.title,
+            title: titleRelativeToAccount ? item.title(for: account) : item.title,
             subtitle: item.transfer.note,
             value: amountText,
             valueColor: .transfer,
@@ -162,12 +165,15 @@ public struct MovementRow: View {
     private let item: MovementListItem
     private let today: Day
     private let account: AccountID?
+    private let titleRelativeToAccount: Bool
 
-    /// `account`: conto di riferimento per il segno dei trasferimenti, vedi `TransferRow`.
-    public init(item: MovementListItem, today: Day, account: AccountID? = nil) {
+    /// `account`: conto di riferimento per il segno dei trasferimenti, vedi `TransferRow`. Con
+    /// `titleRelativeToAccount` anche il titolo dei trasferimenti è visto da quel conto, come nel tab Conti.
+    public init(item: MovementListItem, today: Day, account: AccountID? = nil, titleRelativeToAccount: Bool = false) {
         self.item = item
         self.today = today
         self.account = account
+        self.titleRelativeToAccount = titleRelativeToAccount
     }
 
     public var body: some View {
@@ -175,7 +181,7 @@ public struct MovementRow: View {
         case .operation(let operation):
             OperationRow(item: operation, today: today)
         case .transfer(let transfer):
-            TransferRow(item: transfer, today: today, account: account)
+            TransferRow(item: transfer, today: today, account: account, titleRelativeToAccount: titleRelativeToAccount)
         case .assetTrade(let trade):
             AssetTradeMovementRow(item: trade, today: today)
         case .assetTransfer(let transfer):

@@ -131,9 +131,12 @@ public struct HomeView: View {
         } label: {
             HStack(spacing: 4) {
                 Text(DayFormat.monthTitle(model.month))
+                // Su Mac il menu disegna già la sua freccia.
+                #if os(iOS)
                 Image(systemName: "chevron.down")
                     .font(.footnote.weight(.semibold))
                     .accessibilityHidden(true)
+                #endif
             }
         }
         .accessibilityLabel("Mese")
@@ -284,6 +287,7 @@ private struct MonthSummary: View {
     let averageSpending: Int64?
     let currency: String
     @ScaledMetric(relativeTo: .body) private var barHeight: CGFloat = 10
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -300,15 +304,18 @@ private struct MonthSummary: View {
             }
             .accessibilityElement(children: .combine)
             bar
-            ViewThatFits(in: .horizontal) {
+            // Affiancate; una sotto l'altra con le dimensioni di testo per l'accessibilità. Non `ViewThatFits`:
+            // nelle righe di un elenco del Mac prova più misure e la riga può restare schiacciata.
+            if dynamicTypeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 8) {
+                    amount("Entrate", totals.income, color: .income, alignment: .leading)
+                    amount("Uscite", totals.expense, color: .expense, alignment: .leading)
+                }
+            } else {
                 HStack(alignment: .top) {
                     amount("Entrate", totals.income, color: .income, alignment: .leading)
                     Spacer()
                     amount("Uscite", totals.expense, color: .expense, alignment: .trailing)
-                }
-                VStack(alignment: .leading, spacing: 8) {
-                    amount("Entrate", totals.income, color: .income, alignment: .leading)
-                    amount("Uscite", totals.expense, color: .expense, alignment: .leading)
                 }
             }
             // Senza storico prima del mese il confronto non si mostra.
@@ -326,19 +333,13 @@ private struct MonthSummary: View {
 
     /// Uscite sulle entrate: rossa la parte spesa, verde quella che resta. Tutta rossa se si è speso di più.
     private var bar: some View {
-        GeometryReader { proxy in
-            HStack(spacing: 0) {
-                Rectangle()
-                    .fill(Color.expense)
-                    .frame(width: proxy.size.width * spentShare)
-                Rectangle()
-                    .fill(totals.income > 0 ? Color.income : Color.clear)
-            }
-        }
-        .frame(height: barHeight)
-        .background(.quaternary)
-        .clipShape(Capsule())
-        .accessibilityHidden(true)
+        ProportionBar(
+            [
+                ProportionBar.Segment(fraction: spentShare, color: .expense),
+                ProportionBar.Segment(fraction: totals.income > 0 ? 1 - spentShare : 0, color: .income),
+            ],
+            height: barHeight
+        )
     }
 
     private var spentShare: Double {
@@ -390,17 +391,7 @@ private struct CategorySpendingRow<Icon: View>: View {
                         .lineLimit(1)
                 }
                 HStack(spacing: 8) {
-                    GeometryReader { proxy in
-                        Capsule()
-                            .fill(.quaternary)
-                            .overlay(alignment: .leading) {
-                                Capsule()
-                                    .fill(color)
-                                    .frame(width: max(barHeight, proxy.size.width * barLength))
-                            }
-                    }
-                    .frame(height: barHeight)
-                    .accessibilityHidden(true)
+                    ProportionBar([ProportionBar.Segment(fraction: barLength, color: color)], height: barHeight)
                     // A destra della barra, testo breve: "↑ 12%", "= media", "nuova".
                     if let change, let comparison {
                         Text(ComparisonText.badge(change, comparison: comparison))

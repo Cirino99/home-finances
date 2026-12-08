@@ -112,6 +112,18 @@ public struct TransferListItem: Identifiable, Equatable, Sendable {
     public var title: String {
         "\(fromAccountName) → \(toAccountName)"
     }
+
+    /// Il titolo visto da un conto (MIGLIORIE-GRAFICHE C1): "Verso Risparmi" se i soldi escono, "Da Conto principale"
+    /// se entrano. "Conto A → Conto B" se il conto non c'entra o non è indicato.
+    public func title(for account: AccountID?) -> String {
+        if account == transfer.fromAccountID {
+            String(localized: "Verso \(toAccountName)")
+        } else if account == transfer.toAccountID {
+            String(localized: "Da \(fromAccountName)")
+        } else {
+            title
+        }
+    }
 }
 
 // MARK: Movimenti

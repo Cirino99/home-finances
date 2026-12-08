@@ -262,21 +262,6 @@ struct HistoryModelsTests {
         #expect(model.items.map { $0.signedAmount(for: model.accountID) } == [-200, 500])
     }
 
-    @Test func showAccountReplacesOtherFiltersAndSearch() async throws {
-        let savings = try await addSavings()
-        let model = OperationListModel(month: nil, repositories: repositories)
-        model.searchText = "caffè"
-        model.kind = .expense
-        model.categoryID = expense.id
-
-        model.show(account: savings.id)
-        #expect(model.accountID == savings.id)
-        #expect(model.searchText.isEmpty)
-        #expect(model.kind == nil)
-        #expect(model.categoryID == nil)
-        #expect(model.query == MovementQuery(searchText: "", accountID: savings.id, limit: MovementQuery.defaultPageSize))
-    }
-
     @Test func filteredAccountIsShownAndAccountFilterAvailable() async throws {
         let model = OperationListModel(month: nil, repositories: repositories)
         let task = Task { await model.observeAccounts() }

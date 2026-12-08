@@ -42,6 +42,8 @@ public struct AccountsView: View {
         switch route {
         case .account(let id):
             AccountDetailView(accountID: id, repositories: repositories)
+        case .movements(let id, let kind):
+            AccountMovementsView(accountID: id, kind: kind, repositories: repositories)
         case .instruments:
             InstrumentsView(instruments: repositories.instruments)
         case .instrument(let id):
@@ -121,7 +123,7 @@ struct AccountsListView: View {
 
     init(repositories: AccountsRepositories, selection: Binding<AccountsRoute?>?) {
         self.selection = selection
-        _model = State(initialValue: AccountsModel(movements: repositories.movements))
+        _model = State(initialValue: AccountsModel(movements: repositories.movements, instruments: repositories.instruments))
     }
 
     var body: some View {
@@ -144,11 +146,16 @@ struct AccountsListView: View {
                     }
                 }
             }
-            if model.currency != nil {
-                // L'anagrafica degli strumenti, con i prezzi che valgono per tutti i conti (PIANO-ANAGRAFICA-ASSET § 2.5).
-                Section {
-                    AccountsRouteRow(route: .instruments, isSelectable: selection != nil) {
-                        Label("Strumenti finanziari", systemImage: "chart.line.uptrend.xyaxis")
+            if let currency = model.currency {
+                if model.hasAssets {
+                    investmentsSection(currency: currency)
+                } else {
+                    // L'anagrafica degli strumenti, con i prezzi che valgono per tutti i conti (PIANO-ANAGRAFICA-ASSET § 2.5).
+                    // Senza asset resta raggiungibile da sola, per creare strumenti prima del primo acquisto.
+                    Section {
+                        AccountsRouteRow(route: .instruments, isSelectable: selection != nil) {
+                            Label("Strumenti finanziari", systemImage: "chart.line.uptrend.xyaxis")
+                        }
                     }
                 }
             }
@@ -214,6 +221,35 @@ struct AccountsListView: View {
         }
         .tooFewAccountsAlert(isPresented: $isShowingTooFewAccounts)
         .task { await model.observeBalances() }
+        .task { await model.observeInstruments() }
+    }
+
+    /// Valore, profitto e strumenti (MIGLIORIE-GRAFICHE C4): solo con almeno un asset.
+    private func investmentsSection(currency: String) -> some View {
+        Section("Investimenti") {
+            AmountRow(title: "Valore", amount: model.totalAssets, currency: currency, signed: false)
+            LabeledContent("Profitto") {
+                Text(gainText(currency: currency))
+                    .monospacedDigit()
+                    // Il segno c'è sempre: il colore non è l'unica informazione (§ 9).
+                    .foregroundStyle(model.investmentGain < 0 ? Color.expense : model.investmentGain > 0 ? Color.income : Color.primary)
+            }
+            AccountsRouteRow(route: .instruments, isSelectable: selection != nil) {
+                LabeledContent {
+                    Text(model.instrumentCount, format: .number)
+                } label: {
+                    Label("Strumenti", systemImage: "chart.line.uptrend.xyaxis")
+                }
+            }
+        }
+    }
+
+    /// "+962,00 € · +9,4%".
+    private func gainText(currency: String) -> String {
+        let amount = MoneyFormat.string(minorUnits: model.investmentGain, currency: currency, signed: true)
+        guard let fraction = model.investmentGainFraction else { return amount }
+        let percent = fraction.formatted(.percent.precision(.fractionLength(1)).sign(strategy: .always()))
+        return "\(amount) · \(percent)"
     }
 
     /// Con elenco e dettaglio affiancati (iPad e Mac) le toolbar si vedono insieme, e su Mac sono
@@ -232,19 +268,26 @@ struct AccountsListView: View {
 
 // MARK: Dettaglio del conto
 
-/// Saldo del conto, ultime 5 movimentazioni e collegamento allo Storico filtrato (§ 8.7).
+/// Saldo del conto, asset e movimenti del conto: gli ultimi 10 con i filtri a pillola, e "Mostra tutti" nello
+/// stesso stack di Conti (§ 8.7, MIGLIORIE-GRAFICHE C1).
 struct AccountDetailView: View {
     @State private var model: AccountDetailModel
+    @State private var movements: AccountMovementsModel
     @State private var isShowingTooFewAccounts = false
     @State private var pendingDeletion: MovementID?
     @State private var deleteError: String?
     @Environment(AppRouter.self) private var router
+    /// Su iPhone "Nuovo movimento" sta sotto il contenuto: la toolbar non ripete il "+" (G1).
+    @Environment(\.isNewItemInTabAccessory) private var isNewItemInTabAccessory
     private let deleter: MovementDeleter
 
     init(accountID: AccountID, repositories: AccountsRepositories) {
         deleter = repositories.deleter
         _model = State(initialValue: AccountDetailModel(
             accountID: accountID, movements: repositories.movements, assets: repositories.assets
+        ))
+        _movements = State(initialValue: AccountMovementsModel(
+            accountID: accountID, movements: repositories.movements, pageSize: AccountMovementsModel.detailLimit
         ))
     }
 
@@ -272,25 +315,11 @@ struct AccountDetailView: View {
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
-        .toolbar {
-            // Lo stesso "+" delle altre sezioni (PIANO-GRAFICA § 2.2), con in più gli asset di questo conto.
-            // Solo per un conto attivo: gli editor propongono solo conti attivi.
-            if model.showsTransferButton {
-                ToolbarItem(placement: .primaryAction) {
-                    NewItemMenu(account: model.accountID, showsAssetActions: model.showsAssetActions) {
-                        if model.canTransfer {
-                            router.newTransfer(from: model.accountID)
-                        } else {
-                            isShowingTooFewAccounts = true
-                        }
-                    }
-                }
-            }
-        }
+        .toolbar { toolbarContent }
         .tooFewAccountsAlert(isPresented: $isShowingTooFewAccounts)
         .movementDeletionAlert($deleteError)
         .task { await model.observeBalance() }
-        .task { await model.observeRecent() }
+        .task(id: movements.query) { await movements.observe() }
         .task { await model.observeHoldings() }
     }
 
@@ -315,39 +344,67 @@ struct AccountDetailView: View {
             if !model.holdings.isEmpty {
                 assetsSection
             }
-            Section("Ultimi movimenti") {
-                if model.hasLoadedRecent, model.recent.isEmpty {
-                    Text("Nessun movimento su questo conto.")
-                        .foregroundStyle(.secondary)
-                }
-                ForEach(model.recent) { item in
-                    AccountsRouteRow(route: AccountsRoute(item.id), isSelectable: false) {
-                        MovementRow(item: item, today: today, account: model.accountID)
+            AccountMovementSections(
+                model: movements,
+                pendingDeletion: $pendingDeletion,
+                deleter: deleter,
+                deleteError: $deleteError
+            )
+            if movements.hasMore {
+                Section {
+                    Button {
+                        router.accountsPath.append(.movements(model.accountID, movements.filter.kind))
+                    } label: {
+                        Text("Mostra tutti")
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .contentShape(Rectangle())
                     }
-                    .movementActions(item.id, pendingDeletion: $pendingDeletion) {
-                        deleteMovement(item.id, deleter: deleter, router: router) { deleteError = $0 }
-                    }
+                    .buttonStyle(.borderless)
                 }
-            }
-            Section {
-                Button {
-                    router.showHistory(account: model.accountID)
-                } label: {
-                    Text("Vedi tutti nello Storico")
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 4)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.borderless)
             }
         }
     }
 
-    private var today: Day {
-        Day(containing: Date())
+    /// Su iPhone (G1): "Trasferisci" da questo conto e, se il conto può avere asset, un menu con gli acquisti.
+    /// "Nuovo movimento" sta sotto il contenuto. Su iPad e Mac il "+" delle altre sezioni, con gli asset del conto.
+    /// Solo per un conto attivo: gli editor propongono solo conti attivi.
+    @ToolbarContentBuilder
+    private var toolbarContent: some ToolbarContent {
+        if model.showsTransferButton {
+            if isNewItemInTabAccessory {
+                ToolbarItem(placement: .primaryAction) {
+                    Button("Trasferisci", systemImage: "arrow.left.arrow.right", action: transfer)
+                }
+                if model.showsAssetActions {
+                    ToolbarItem(placement: .primaryAction) {
+                        Menu("Altre azioni", systemImage: "ellipsis") {
+                            Button("Compra asset", systemImage: AssetTradeKind.buy.symbolName) {
+                                router.newTrade(.buy, account: model.accountID)
+                            }
+                            Button("Aggiungi asset posseduto", systemImage: AssetTradeKind.opening.symbolName) {
+                                router.newTrade(.opening, account: model.accountID)
+                            }
+                        }
+                    }
+                }
+            } else {
+                ToolbarItem(placement: .primaryAction) {
+                    NewItemMenu(account: model.accountID, showsAssetActions: model.showsAssetActions, onNewTransfer: transfer)
+                }
+            }
+        }
     }
 
-    /// Asset posseduti; quelli chiusi o archiviati dietro "Mostra chiusi" (§ 8.9).
+    /// Da questo conto; con meno di due conti attivi propone di aggiungerne uno (§ 8.7).
+    private func transfer() {
+        if model.canTransfer {
+            router.newTransfer(from: model.accountID)
+        } else {
+            isShowingTooFewAccounts = true
+        }
+    }
+
+    /// Asset posseduti); quelli chiusi o archiviati dietro "Mostra chiusi" (§ 8.9).
     private var assetsSection: some View {
         Section {
             ForEach(model.openHoldings) { holding in

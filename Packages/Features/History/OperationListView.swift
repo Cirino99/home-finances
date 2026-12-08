@@ -127,8 +127,10 @@ struct OperationListView: View {
         .overlay { emptyState }
         .modifier(CategoryViewTitle(title: categoryViewTitle))
         #if os(macOS)
-        .searchable(text: $model.searchText, prompt: "Nota, categoria o conto")
-        .searchFocused($isSearchFocused)
+        // I movimenti di una categoria si aprono nel dettaglio anche con il segmento Operazioni nella colonna
+        // accanto, che ha già la sua ricerca: due `.searchable` nella stessa toolbar fanno chiudere l'app
+        // ("already contains an item with the identifier com.apple.SwiftUI.search").
+        .modifier(MacSearch(isEnabled: !model.isCategoryView, text: $model.searchText, isFocused: $isSearchFocused))
         #else
         // Non `.searchable`: starebbe sopra il picker dei segmenti e lo sposterebbe a ogni cambio di segmento.
         .modifier(OwnSearchBar(isEnabled: searchText == nil, text: $model.searchText, isFocused: $isSearchFocused))
@@ -139,12 +141,8 @@ struct OperationListView: View {
         }
         .scrollDismissesKeyboard(.interactively)
         #endif
-        .onAppear {
-            focusSearchIfPending()
-            applyPendingAccountFilter()
-        }
+        .onAppear(perform: focusSearchIfPending)
         .onChange(of: router.isSearchPending) { focusSearchIfPending() }
-        .onChange(of: router.pendingHistoryAccountFilter) { applyPendingAccountFilter() }
         .toolbar {
             ToolbarItem(placement: .automatic) {
                 filterMenu
@@ -190,15 +188,6 @@ struct OperationListView: View {
         guard router.isSearchPending, model.period == nil, searchText == nil else { return }
         router.isSearchPending = false
         isSearchFocused = true
-    }
-
-    /// "Vedi tutti nello Storico" da un conto (§ 8.7). Come la ricerca, vale per l'elenco completo.
-    private func applyPendingAccountFilter() {
-        guard model.period == nil, let account = router.pendingHistoryAccountFilter else { return }
-        router.pendingHistoryAccountFilter = nil
-        // Anche il campo della barra comune: altrimenti mostrerebbe un testo che non filtra più nulla.
-        searchText?.wrappedValue = ""
-        model.show(account: account)
     }
 
     private func row(_ item: MovementListItem) -> some View {
@@ -319,3 +308,22 @@ private struct CategoryViewTitle: ViewModifier {
         }
     }
 }
+
+#if os(macOS)
+/// La ricerca nella toolbar della finestra, solo dove non c'è già: una finestra del Mac ne accetta una.
+private struct MacSearch: ViewModifier {
+    let isEnabled: Bool
+    @Binding var text: String
+    let isFocused: FocusState<Bool>.Binding
+
+    func body(content: Content) -> some View {
+        if isEnabled {
+            content
+                .searchable(text: $text, prompt: "Nota, categoria o conto")
+                .searchFocused(isFocused)
+        } else {
+            content
+        }
+    }
+}
+#endif

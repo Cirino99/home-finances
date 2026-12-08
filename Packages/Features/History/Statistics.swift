@@ -287,6 +287,7 @@ final class StatisticsModel {
 
 struct StatisticsView: View {
     @State private var model: StatisticsModel
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     /// Quarta vista dello Storico (S1), e non aperta da un mese o da un anno: una categoria apre i suoi movimenti
     /// al posto della selezione, e un periodo chiesto da fuori si applica qui.
     private let isHistoryRoot: Bool
@@ -361,18 +362,22 @@ struct StatisticsView: View {
 
     // MARK: Controlli
 
-    /// Periodo e tipo sulla stessa riga (S2); uno sotto l'altro se non ci stanno, per esempio con testo grande.
+    /// Periodo e tipo sulla stessa riga (S2); uno sotto l'altro con le dimensioni di testo per l'accessibilità.
+    /// Non `ViewThatFits`: nelle righe di un elenco del Mac prova più misure e può bloccare l'elenco.
     private var controls: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 12) {
-                periodMenu
-                Spacer(minLength: 0)
-                kindPicker
-                    .fixedSize()
-            }
-            VStack(alignment: .leading, spacing: 8) {
-                periodMenu
-                kindPicker
+        Group {
+            if dynamicTypeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 8) {
+                    periodMenu
+                    kindPicker
+                }
+            } else {
+                HStack(spacing: 12) {
+                    periodMenu
+                    Spacer(minLength: 0)
+                    kindPicker
+                        .fixedSize()
+                }
             }
         }
         .listRowSeparator(.hidden)
@@ -417,9 +422,12 @@ struct StatisticsView: View {
             HStack(spacing: 4) {
                 Text(model.title)
                     .font(.headline)
+                // Su Mac il menu disegna già la sua freccia.
+                #if os(iOS)
                 Image(systemName: "chevron.down")
                     .font(.footnote.weight(.semibold))
                     .accessibilityHidden(true)
+                #endif
             }
             .foregroundStyle(Color.primary)
             .frame(minHeight: 44)
@@ -574,17 +582,7 @@ private struct CategoryBarRow: View {
     }
 
     private var bar: some View {
-        GeometryReader { proxy in
-            Capsule()
-                .fill(.quaternary)
-                .overlay(alignment: .leading) {
-                    Capsule()
-                        .fill(row.color)
-                        .frame(width: max(barHeight, proxy.size.width * barLength))
-                }
-        }
-        .frame(height: barHeight)
-        .accessibilityHidden(true)
+        ProportionBar([ProportionBar.Segment(fraction: barLength, color: row.color)], height: barHeight)
     }
 
     private var accessibilityValue: String {

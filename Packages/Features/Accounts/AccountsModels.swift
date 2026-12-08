@@ -20,13 +20,17 @@ struct AccountsRepositories {
 @Observable
 final class AccountsModel {
     private(set) var balances: [AccountBalance] = []
+    /// L'anagrafica degli strumenti, per la sezione Investimenti (MIGLIORIE-GRAFICHE C4).
+    private(set) var instrumentSummaries: [InstrumentSummary] = []
     private(set) var hasLoaded = false
     private(set) var loadFailed = false
 
     private let movements: any MovementRepository
+    private let instruments: (any InstrumentRepository)?
 
-    init(movements: any MovementRepository) {
+    init(movements: any MovementRepository, instruments: (any InstrumentRepository)? = nil) {
         self.movements = movements
+        self.instruments = instruments
     }
 
     /// Conti attivi, nell'ordine scelto in Gestisci conti.
@@ -63,6 +67,30 @@ final class AccountsModel {
         balances.first?.account.currency
     }
 
+    // MARK: Investimenti (C4)
+
+    /// Strumenti dell'anagrafica non archiviati: il numero accanto a "Strumenti".
+    var instrumentCount: Int {
+        instrumentSummaries.count { !$0.instrument.isArchived }
+    }
+
+    /// Gli strumenti posseduti, archiviati compresi: le loro quote restano nel patrimonio.
+    private var ownedInstruments: [InstrumentSummary] {
+        instrumentSummaries.filter(\.isOpen)
+    }
+
+    /// Profitto o perdita non realizzati: valore attuale meno costo di carico. Uno strumento senza prezzo
+    /// vale il suo costo e non sposta il risultato.
+    var investmentGain: Int64 {
+        ownedInstruments.reduce(0) { $0 + $1.value - $1.costBasisMinorUnits }
+    }
+
+    /// Lo stesso sul costo di carico: 0,094 per +9,4%. `nil` senza costo.
+    var investmentGainFraction: Double? {
+        let cost = ownedInstruments.reduce(0) { $0 + $1.costBasisMinorUnits }
+        return cost > 0 ? Double(investmentGain) / Double(cost) : nil
+    }
+
     /// Servono almeno due conti attivi (§ 8.7).
     var canTransfer: Bool {
         activeBalances.count >= 2
@@ -78,20 +106,27 @@ final class AccountsModel {
             loadFailed = true
         }
     }
+
+    func observeInstruments() async {
+        guard let instruments else { return }
+        do {
+            for try await value in instruments.observeInstruments(includingArchived: true) {
+                instrumentSummaries = value
+            }
+        } catch {
+            loadFailed = true
+        }
+    }
 }
 
-/// Dettaglio di un conto: liquidità, asset e ultime movimentazioni (§ 8.7).
+/// Dettaglio di un conto: liquidità e asset (§ 8.7). I movimenti sono in `AccountMovementsModel`.
 @MainActor
 @Observable
 final class AccountDetailModel {
-    static let recentLimit = 5
-
     let accountID: AccountID
     private(set) var balance: AccountBalance?
-    private(set) var recent: [MovementListItem] = []
     private(set) var holdings: [AssetHolding] = []
     private(set) var hasLoadedBalance = false
-    private(set) var hasLoadedRecent = false
     private(set) var hasLoadedHoldings = false
     private(set) var loadFailed = false
     private var activeAccountCount = 0
@@ -157,15 +192,97 @@ final class AccountDetailModel {
             loadFailed = true
         }
     }
+}
 
-    func observeRecent() async {
-        do {
-            for try await value in movements.observeRecentMovements(limit: Self.recentLimit, account: accountID) {
-                recent = value
-                hasLoadedRecent = true
+/// I movimenti di un conto (MIGLIORIE-GRAFICHE C1): nel dettaglio gli ultimi `detailLimit` del filtro scelto,
+/// in "Mostra tutti" tutti, a pagine. Raggruppati per mese, dal più recente.
+@MainActor
+@Observable
+final class AccountMovementsModel {
+    /// I filtri a pillola: Tutti, Entrate, Uscite, Trasferimenti.
+    enum Filter: Hashable, CaseIterable {
+        case all
+        case income
+        case expense
+        case transfers
+
+        init(_ kind: MovementKind?) {
+            switch kind {
+            case .income: self = .income
+            case .expense: self = .expense
+            case .transfer: self = .transfers
+            case .investment, nil: self = .all
             }
-        } catch {
-            loadFailed = true
         }
+
+        /// Il tipo da passare alla lettura; `nil` per tutti, acquisti e vendite di asset compresi.
+        var kind: MovementKind? {
+            switch self {
+            case .all: nil
+            case .income: .income
+            case .expense: .expense
+            case .transfers: .transfer
+            }
+        }
+    }
+
+    /// Movimenti mostrati nel dettaglio del conto, prima di "Mostra tutti".
+    static let detailLimit = 10
+
+    let accountID: AccountID
+    var filter: Filter {
+        didSet { pager.filter = Self.query(account: accountID, filter: filter) }
+    }
+
+    /// Pagine e lettura, in comune con lo Storico.
+    private let pager: MovementPager
+
+    init(
+        accountID: AccountID,
+        filter: Filter = .all,
+        movements: any MovementRepository,
+        pageSize: Int = MovementQuery.defaultPageSize
+    ) {
+        self.accountID = accountID
+        self.filter = filter
+        pager = MovementPager(filter: Self.query(account: accountID, filter: filter), movements: movements, pageSize: pageSize)
+    }
+
+    private static func query(account: AccountID, filter: Filter) -> MovementQuery {
+        MovementQuery(kind: filter.kind, accountID: account)
+    }
+
+    /// La vista riavvia la lettura quando cambia: filtro o numero di pagine.
+    var query: MovementQuery {
+        pager.query
+    }
+
+    var items: [MovementListItem] {
+        pager.items
+    }
+
+    var hasLoaded: Bool {
+        pager.hasLoaded
+    }
+
+    var loadFailed: Bool {
+        pager.loadFailed
+    }
+
+    /// Una sezione per mese: "Dicembre 2026".
+    var sections: [MovementSection<YearMonth>] {
+        items.sections(by: \.date.yearMonth)
+    }
+
+    var hasMore: Bool {
+        pager.hasMore
+    }
+
+    func loadMore() {
+        pager.loadMore()
+    }
+
+    func observe() async {
+        await pager.observe()
     }
 }

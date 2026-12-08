@@ -82,10 +82,12 @@ public enum HomeRoute: Hashable, Sendable {
     case assetTransfer(AssetTransferID)
 }
 
-/// Percorso del tab Conti (§ 8.7): un conto, e da lì un suo movimento o un suo asset (§ 8.9);
+/// Percorso del tab Conti (§ 8.7): un conto, e da lì i suoi movimenti, un suo movimento o un suo asset (§ 8.9);
 /// oppure l'anagrafica degli strumenti, e da lì uno strumento (PIANO-ANAGRAFICA-ASSET § 2.5).
 public enum AccountsRoute: Hashable, Sendable {
     case account(AccountID)
+    /// Tutti i movimenti di un conto, con il filtro scelto nel dettaglio (MIGLIORIE-GRAFICHE C1).
+    case movements(AccountID, MovementKind?)
     case instruments
     case instrument(InstrumentID)
     case operation(OperationID)
@@ -118,9 +120,6 @@ public final class AppRouter {
     public var homePath: [HomeRoute] = []
     public var historySegment: HistorySegment = .operations
     public var historyPath: [HistoryRoute] = []
-    /// Filtro per conto chiesto da fuori dallo Storico, per esempio dal dettaglio di un conto (§ 7.3).
-    /// L'elenco lo legge, lo applica come gli altri filtri e lo azzera.
-    public var pendingHistoryAccountFilter: AccountID?
     /// Periodo chiesto alle Statistiche dello Storico da fuori, per esempio da "Tutte" in Home (G2).
     /// Le Statistiche lo leggono, lo applicano e lo azzerano.
     public var pendingStatisticsPeriod: StatisticsPeriod?
@@ -182,12 +181,6 @@ public final class AppRouter {
         historyPath = [.category(category, period)]
     }
 
-    /// "Vedi tutti nello Storico" dal dettaglio di un conto (§ 8.7).
-    public func showHistory(account: AccountID) {
-        showAllOperations()
-        pendingHistoryAccountFilter = account
-    }
-
     /// Al blocco si chiude ciò che è aperto sopra il contenuto (§ 5.4). Tab e percorso restano,
     /// così dopo lo sblocco l'utente ritrova la stessa posizione.
     public func dismissPresentations() {
@@ -204,7 +197,6 @@ public final class AppRouter {
         homePath = []
         historyPath = []
         accountsPath = []
-        pendingHistoryAccountFilter = nil
         pendingStatisticsPeriod = nil
     }
 }

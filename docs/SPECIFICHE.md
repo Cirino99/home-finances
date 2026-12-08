@@ -4,8 +4,9 @@
 
 > Documento base per lo sviluppo. Raccoglie le decisioni prese su piattaforme, stack, sicurezza, modello dati, navigazione e schermate.
 > Le voci marcate **[DA CONFERMARE]** sono proposte non ancora approvate.
-> Versione 1.27 — 8 dicembre 2026
+> Versione 1.28 — 8 dicembre 2026
 > **Modifiche:**
+> - 1.28 — migliorie grafiche, passo 5 di [MIGLIORIE-GRAFICHE.md](MIGLIORIE-GRAFICHE.md): movimenti del conto dentro Conti, con filtri a pillola, raggruppati per mese e "Mostra tutti" nello stesso stack, al posto di "Vedi tutti nello Storico"; "Trasferisci" nel dettaglio del conto su iPhone; sezione Investimenti con valore, profitto e strumenti (§ 7.1, § 7.3, § 8.7).
 > - 1.27 — migliorie grafiche, passi 1–4 di [MIGLIORIE-GRAFICHE.md](MIGLIORIE-GRAFICHE.md):
 >   - "Nuovo movimento" nell'accessorio della tab bar, icone su fondo tinto, colori per "Aumenta contrasto" (§ 7.2, § 9);
 >   - Statistiche come quarto segmento dello Storico, investimenti esclusi di default (§ 8.3, § 8.10, § 10.5);
@@ -486,9 +487,9 @@ App
      │    ├── Card: Patrimonio totale (liquidità e investimenti)
      │    ├── Conti attivi con liquidità e asset → Dettaglio conto
      │    │      ├── Asset → Dettaglio asset → Movimenti dell'asset
-     │    │      ├── Ultime 5 movimentazioni → Dettaglio
-     │    │      ├── "Vedi tutti nello Storico" → Storico filtrato sul conto
-     │    │      └── "+": Nuova operazione · Nuovo trasferimento · Compra asset · Aggiungi asset posseduto
+     │    │      ├── Ultimi 10 movimenti per mese, con filtri → Dettaglio
+     │    │      ├── "Mostra tutti" → Movimenti del conto (stack di Conti) → Dettaglio
+     │    │      └── iPhone: Trasferisci · "…" (asset); iPad e Mac: "+" con anche gli asset
      │    ├── Strumenti → Dettaglio strumento → Posizioni nei conti → Dettaglio asset
      │    ├── Conti archiviati con saldo diverso da zero
      │    └── Toolbar: Gestisci conti · "+"
@@ -524,9 +525,9 @@ Il trasferimento sta nello stesso menu "+": dal dettaglio di un conto parte già
   - `historyPath: [HistoryRoute]`;
   - `accountsPath: [AccountsRoute]`.
 - `HistoryRoute`: `.operation(OperationID)`, `.transfer(TransferID)`, `.month(YearMonth)`, `.year(Int)`.
-- `AccountsRoute`: `.account(AccountID)`, `.operation(OperationID)`, `.transfer(TransferID)`.
+- `AccountsRoute`: `.account(AccountID)`, `.movements(AccountID, MovementKind?)` (tutti i movimenti del conto, C1), `.operation(OperationID)`, `.transfer(TransferID)`.
 - `DataTransferRequest` indica export e import del database (§ 10), per non confonderlo con i trasferimenti tra conti.
-- **"Vedi tutti nello Storico"** dal dettaglio di un conto: `selectedTab = .history`, segmento Operazioni, `historyPath = []` e filtro sul conto, passato dal router al modello dell'elenco.
+- **Movimenti a pagine** (`MovementPager`, in Core): filtri, ricerca e pagine, in comune tra lo Storico e i movimenti di un conto. Nessuno dei due conosce il percorso dell'altro.
 - **Lo sheet dell'editor è presentato dalla radice**, una sola volta, così ogni punto dell'app lo apre impostando `router.editor`.
 - **"Vedi tutti"** in Home: `selectedTab = .history`, segmento Operazioni, `historyPath = []`.
 - **Storico:**
@@ -686,17 +687,20 @@ Il database viene aperto e migrato all'avvio. Il passo della valuta compare finc
 
 - **Card del patrimonio totale**, con il segno esplicito, e sotto liquidità e investimenti (senza segno). Senza asset resta il saldo totale di prima.
 - **Elenco dei conti attivi**, nell'ordine scelto in Gestisci conti: nome e liquidità; sotto, se il conto ha asset, "Investimenti" con il loro valore. Tap → dettaglio del conto.
-- **Strumenti:** riga che apre l'anagrafica (§ 8.9).
-- **Conti archiviati** con saldo diverso da zero, in una sezione a parte comprimibile.
+- **Investimenti** (MIGLIORIE-GRAFICHE C4), solo con almeno un asset: **Valore** degli asset, **Profitto** non realizzato in euro e in percentuale sul costo di carico ("+962,00 € · +9,4%", sempre con il segno), e la riga **Strumenti** con il numero degli strumenti non archiviati, che apre l'anagrafica (§ 8.9). Il profitto viene dall'anagrafica: valore attuale meno costo di carico degli strumenti posseduti; uno strumento senza prezzo vale il suo costo.
+- **Strumenti finanziari:** senza asset resta una riga da sola che apre l'anagrafica, per creare strumenti prima del primo acquisto.
+- **Conti archiviati** con saldo diverso da zero, in fondo, in una sezione a parte comprimibile.
 - **Toolbar:** **Gestisci conti** (la stessa schermata delle Impostazioni) · menu **"+"** (§ 7.2). Con meno di due conti attivi, "Nuovo trasferimento" propone di aggiungerne uno.
 - Con un solo conto attivo, "Nuovo trasferimento" apre l'avviso "Serve un altro conto", con il pulsante "Aggiungi un conto". Lo stesso titolo hanno gli editor dei trasferimenti senza un altro conto.
 
 **Dettaglio conto:**
 - come nell'elenco dei conti: con asset, il patrimonio grande e sotto liquidità e investimenti; senza, il saldo;
 - **sezione Asset** (§ 8.9), con "Mostra chiusi" per gli asset a quantità zero;
-- **ultimi 5 movimenti** del conto, nella sezione "Ultimi movimenti", con il segno relativo al conto anche per i trasferimenti → dettaglio;
-- **"Vedi tutti nello Storico"** → Storico › Operazioni filtrato sul conto;
-- toolbar: menu **"+"** (§ 7.2) con **Nuova operazione**, **Nuovo trasferimento** (dal conto) e **Compra asset** · **Aggiungi asset posseduto**. Non c'è nel dettaglio di un conto archiviato, perché gli editor propongono solo conti attivi.
+- **Movimenti** (MIGLIORIE-GRAFICHE C1): filtri a pillola **Tutti · Entrate · Uscite · Trasferimenti**, poi gli **ultimi 10** movimenti del filtro scelto, raggruppati per mese ("Dicembre 2026") → dettaglio. I trasferimenti hanno titolo e segno visti dal conto: "Verso Risparmi −200,00 €", "Da Conto principale +200,00 €";
+- **"Mostra tutti"**, se i movimenti sono più di 10 → **Movimenti** del conto nello stesso stack di Conti, con lo stesso filtro: tutti i movimenti, a pagine, raggruppati per mese. "Indietro" riporta al conto. Non si passa più dallo Storico;
+- toolbar, solo per un conto attivo, perché gli editor propongono solo conti attivi:
+  - su iPhone (con "Nuovo movimento" nell'accessorio della tab bar, § 7.2): **Trasferisci**, che parte dal conto, e un menu **"…"** con **Compra asset** · **Aggiungi asset posseduto**;
+  - su iPad e Mac: menu **"+"** (§ 7.2) con **Nuova operazione**, **Nuovo trasferimento** (dal conto) e **Compra asset** · **Aggiungi asset posseduto**.
 
 ### 8.8 Trasferimento
 
@@ -964,7 +968,7 @@ Con la cifratura (§ 5.7) il file controllato viene cifrato con la chiave del di
 - blocco al ritorno dal background, anche con aperti l'editor di trasferimento o Gestisci conti;
 - trasferimento dal tab Conti → saldi aggiornati nei due conti → presente nello Storico e tra le ultime operazioni della Home;
 - filtro per conto nello Storico: segno giusto sui trasferimenti in entrata e in uscita, etichetta "Conto: …" che si chiude con la ×;
-- "Vedi tutti nello Storico" dal dettaglio di un conto → Storico già filtrato → togliendo il filtro compare tutto;
+- dettaglio di un conto → filtri a pillola → "Mostra tutti" con lo stesso filtro → dettaglio di un movimento → "Indietro" fino al conto; trasferimenti con "Verso …" e "Da …" e il segno giusto;
 - "Trasferisci" con un solo conto attivo → avviso e "Aggiungi un conto";
 - rimozione di un conto con saldo → avviso, "Trasferisci" e "Rimuovi comunque", anche dalla finestra delle Impostazioni su Mac;
 - su Mac e iPad un solo "Trasferisci" con un conto selezionato, e ⇧⌘N / ⌘3 da tastiera;

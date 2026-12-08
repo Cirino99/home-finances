@@ -38,11 +38,11 @@ final class OperationListModel {
     }
 
     var searchText = "" {
-        didSet { pages = 1 }
+        didSet { updateFilter() }
     }
     var kind: MovementKind? {
         didSet {
-            pages = 1
+            updateFilter()
             // Una categoria dell'altro tipo, o una qualsiasi con i trasferimenti, escluderebbe tutto.
             if let categoryID, !visibleCategories.contains(where: { $0.id == categoryID }) {
                 self.categoryID = nil
@@ -50,29 +50,23 @@ final class OperationListModel {
         }
     }
     var categoryID: CategoryID? {
-        didSet { pages = 1 }
+        didSet { updateFilter() }
     }
     var accountID: AccountID? {
-        didSet { pages = 1 }
+        didSet { updateFilter() }
     }
 
-    private(set) var items: [MovementListItem] = []
+    /// Pagine e ricerca, in comune con i movimenti di un conto (MIGLIORIE-GRAFICHE C1).
+    private let pager: MovementPager
     private(set) var totals = PeriodTotals()
     private(set) var categories: [OperationCategory] = []
     private(set) var accounts: [Account] = []
-    private(set) var hasLoaded = false
-    private(set) var loadFailed = false
+    /// Le letture fuori dal pager: totali, categorie, conti.
+    private var otherLoadFailed = false
     /// Il testo dell'avviso dopo un'eliminazione non riuscita (PIANO-GRAFICA § 2.5).
     private(set) var deleteError: String?
-    private var pages = 1
 
     private let repositories: HistoryRepositories
-    private let pageSize: Int
-    /// Quanto aspettare dall'ultima lettera prima di cercare (ANALISI-DB § 4.1): la ricerca scorre tutti
-    /// i movimenti, e ripeterla a ogni lettera si sentirebbe su un iPhone meno recente.
-    private let searchDelay: Duration
-    /// Il testo dell'ultima ricerca eseguita: cambiare filtri o pagine con lo stesso testo non fa aspettare.
-    private var searchedText = ""
 
     convenience init(
         month: YearMonth?,
@@ -94,41 +88,49 @@ final class OperationListModel {
         isCategoryView = category != nil
         categoryID = category
         self.repositories = repositories
-        self.pageSize = pageSize
-        self.searchDelay = searchDelay
+        pager = MovementPager(
+            filter: MovementQuery(period: period, searchText: "", categoryID: category),
+            movements: repositories.movements,
+            pageSize: pageSize,
+            searchDelay: searchDelay
+        )
     }
 
-    /// La vista riavvia la lettura quando cambia: ricerca, filtri o numero di pagine.
-    var query: MovementQuery {
-        MovementQuery(
+    /// I filtri e la ricerca passano al pager, che riparte dalla prima pagina quando cambiano.
+    private func updateFilter() {
+        pager.filter = MovementQuery(
             period: period,
             searchText: searchText,
             kind: kind,
             categoryID: categoryID,
-            accountID: accountID,
-            limit: pageSize * pages
+            accountID: accountID
         )
     }
 
+    /// La vista riavvia la lettura quando cambia: ricerca, filtri o numero di pagine.
+    var query: MovementQuery {
+        pager.query
+    }
+
+    var items: [MovementListItem] {
+        pager.items
+    }
+
+    var hasLoaded: Bool {
+        pager.hasLoaded
+    }
+
+    var loadFailed: Bool {
+        pager.loadFailed || otherLoadFailed
+    }
+
     var sections: [DaySection] {
-        var sections: [DaySection] = []
-        var current: [MovementListItem] = []
-        for item in items {
-            if let last = current.last, last.date != item.date {
-                sections.append(DaySection(day: last.date, items: current))
-                current = []
-            }
-            current.append(item)
-        }
-        if let last = current.last {
-            sections.append(DaySection(day: last.date, items: current))
-        }
-        return sections
+        items.sections(by: \.date).map { DaySection(day: $0.key, items: $0.items) }
     }
 
     /// Una pagina piena può averne un'altra dopo; una incompleta è l'ultima.
     var hasMore: Bool {
-        items.count >= query.limit
+        pager.hasMore
     }
 
     var isFiltering: Bool {
@@ -160,23 +162,13 @@ final class OperationListModel {
     }
 
     func loadMore() {
-        if hasMore {
-            pages += 1
-        }
+        pager.loadMore()
     }
 
     func clearFilters() {
         kind = nil
         categoryID = nil
         accountID = nil
-    }
-
-    /// "Vedi tutti nello Storico" da un conto (§ 8.7): solo i movimenti di quel conto,
-    /// senza altri filtri o ricerche rimasti da prima.
-    func show(account: AccountID) {
-        searchText = ""
-        clearFilters()
-        accountID = account
     }
 
     var deleteFailed: Bool {
@@ -198,24 +190,7 @@ final class OperationListModel {
     // MARK: Letture
 
     func observeItems() async {
-        let text = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !text.isEmpty, text != searchedText {
-            // Una lettera nuova cambia `query`: la vista riavvia questo task, e l'attesa si interrompe.
-            do {
-                try await Task.sleep(for: searchDelay)
-            } catch {
-                return
-            }
-        }
-        searchedText = text
-        do {
-            for try await value in repositories.movements.observeMovements(query) {
-                items = value
-                hasLoaded = true
-            }
-        } catch {
-            loadFailed = true
-        }
+        await pager.observe()
     }
 
     /// Riepilogo in testa a "Operazioni del mese": entrate e uscite, senza i trasferimenti (§ 6.4).
@@ -226,7 +201,7 @@ final class OperationListModel {
                 totals = value
             }
         } catch {
-            loadFailed = true
+            otherLoadFailed = true
         }
     }
 
@@ -236,7 +211,7 @@ final class OperationListModel {
                 categories = value
             }
         } catch {
-            loadFailed = true
+            otherLoadFailed = true
         }
     }
 
@@ -246,7 +221,7 @@ final class OperationListModel {
                 accounts = value
             }
         } catch {
-            loadFailed = true
+            otherLoadFailed = true
         }
     }
 }
