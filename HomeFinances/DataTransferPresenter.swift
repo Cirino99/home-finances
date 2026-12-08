@@ -159,9 +159,9 @@ struct DataTransferPresenter: ViewModifier {
             run {
                 exportedFile = ExportedFile(url: try await store.exportCSV())
             }
-        case .exportReport(let period):
+        case .exportReport(let period, let includesInvestments):
             run {
-                exportedFile = ExportedFile(url: try await store.exportReport(for: period))
+                exportedFile = ExportedFile(url: try await store.exportReport(for: period, includesInvestments: includesInvestments))
             }
         case .undoImport:
             run {

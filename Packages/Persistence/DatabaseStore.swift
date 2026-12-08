@@ -251,7 +251,7 @@ public final class DatabaseStore: DataTransferring {
     }
 
     /// `Home Finances 2026-12.csv` o `Home Finances 2026.csv`.
-    public func exportReport(for period: StatisticsPeriod) async throws -> URL {
+    public func exportReport(for period: StatisticsPeriod, includesInvestments: Bool = true) async throws -> URL {
         let database = try currentDatabase()
         let totals = try await database.operations.observeCategoryTotals(for: period).currentValue()
         let movements = try await database.movements.allMovements().filter { period.contains($0.date) }
@@ -265,7 +265,8 @@ public final class DatabaseStore: DataTransferring {
             period: period,
             currency: accounts.first?.currency ?? "",
             totals: totals,
-            movements: movements
+            movements: movements,
+            includesInvestments: includesInvestments
         )
         try data.write(to: destination, options: .atomic)
         return destination

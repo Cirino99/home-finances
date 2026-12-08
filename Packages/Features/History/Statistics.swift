@@ -18,6 +18,9 @@ final class StatisticsModel {
     private(set) var month: YearMonth
     var granularity: Granularity
     var kind: OperationKind = .expense
+    /// Acquisti e vendite di asset tra le categorie: spento di default, perché non sono spese né guadagni
+    /// (MIGLIORIE-GRAFICHE S4). La vista lo tiene allineato alla preferenza salvata.
+    var includesInvestments = false
     private(set) var totals: [CategoryTotal] = []
     private(set) var currency: String?
     private(set) var hasLoaded = false
@@ -56,9 +59,15 @@ final class StatisticsModel {
         }
     }
 
-    /// Le righe del tipo scelto, dalla più alta.
+    /// Le righe del tipo scelto, dalla più alta. Senza investimenti, se esclusi.
     var rows: [CategoryTotal] {
-        totals.filter { $0.kind == kind }
+        totals.filter { $0.kind == kind && (includesInvestments || !$0.isInvestment) }
+    }
+
+    /// Acquisti (tra le uscite) o vendite (tra le entrate) di asset del periodo: l'importo che l'interruttore
+    /// aggiunge o toglie. Zero se non ce ne sono, e allora l'interruttore non serve.
+    var investmentAmount: Int64 {
+        totals.filter { $0.kind == kind && $0.isInvestment }.reduce(0) { $0 + $1.amount }
     }
 
     var total: Int64 {
@@ -142,6 +151,8 @@ final class StatisticsModel {
 struct StatisticsView: View {
     @State private var model: StatisticsModel
     @Environment(AppRouter.self) private var router
+    /// Ricordata tra un'apertura e l'altra, e uguale per mesi, anni e report CSV (S4).
+    @AppStorage("statisticsIncludesInvestments") private var includesInvestments = false
 
     init(period: StatisticsPeriod, repositories: HistoryRepositories) {
         _model = State(initialValue: StatisticsModel(period: period, repositories: repositories))
@@ -165,6 +176,9 @@ struct StatisticsView: View {
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
+                if let currency = model.currency, model.investmentAmount > 0 {
+                    investmentsToggle(currency: currency)
+                }
             }
 
             if let currency = model.currency, !model.rows.isEmpty {
@@ -192,18 +206,33 @@ struct StatisticsView: View {
             }
         }
         .appListStyle()
-        .navigationTitle("Statistiche")
         .toolbar {
             // Lo esegue la radice dell'app, come gli altri export (§ 10.5).
             ToolbarItem(placement: .primaryAction) {
                 Button("Esporta CSV", systemImage: "square.and.arrow.up") {
-                    router.dataTransferRequest = .exportReport(model.period)
+                    router.dataTransferRequest = .exportReport(model.period, includesInvestments: model.includesInvestments)
                 }
                 .disabled(model.totals.isEmpty)
             }
         }
+        .onChange(of: includesInvestments, initial: true) {
+            model.includesInvestments = includesInvestments
+        }
         .task(id: model.period) { await model.observeTotals() }
         .task { await model.observeCurrency() }
+    }
+
+    /// "Includi investimenti", con l'importo che aggiunge: acquisti tra le uscite, vendite tra le entrate (S4).
+    private func investmentsToggle(currency: String) -> some View {
+        Toggle(isOn: $includesInvestments) {
+            Text("Includi investimenti")
+            Text(model.kind == .expense ? "Acquisti di asset: \(amount(currency))" : "Vendite di asset: \(amount(currency))")
+        }
+        .tint(.investment)
+    }
+
+    private func amount(_ currency: String) -> String {
+        MoneyFormat.string(minorUnits: model.investmentAmount, currency: currency)
     }
 
     /// Come il selettore del mese in Home (§ 8.2): il titolo riporta al periodo corrente.

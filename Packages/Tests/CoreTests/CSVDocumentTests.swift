@@ -124,6 +124,29 @@ struct CSVDocumentTests {
         ])
     }
 
+    /// Investimenti esclusi (MIGLIORIE-GRAFICHE S4): fuori dalle categorie e dai totali, dentro il saldo.
+    @Test func reportCanExcludeInvestments() throws {
+        let groceries = try makeItem(kind: .expense, amount: 3_000, category: "Spesa")
+        let totals = [
+            CategoryTotal(category: groceries.category, kind: .expense, amount: 3_000, count: 2),
+            CategoryTotal(category: nil, kind: .expense, amount: 1_000, count: 1),
+            CategoryTotal(category: nil, kind: .income, amount: 500, count: 1),
+        ]
+        let rows = try lines(CSVDocument.report(
+            period: .month(try #require(YearMonth(year: 2026, month: 10))),
+            currency: "EUR",
+            totals: totals,
+            movements: [],
+            includesInvestments: false
+        ))
+        #expect(rows.contains("Spesa;2;30,00;100"))
+        #expect(rows.contains("Totale uscite;2;30,00;100"))
+        #expect(rows.contains("Acquisti di asset (esclusi);1;10,00;"))
+        #expect(rows.contains("Totale entrate;0;0,00;"))
+        #expect(rows.contains("Vendite di asset (esclusi);1;5,00;"))
+        #expect(rows.contains("Saldo;;-35,00"))
+    }
+
     @Test func reportOfAYearAndNegativeBalance() throws {
         let data = CSVDocument.report(
             period: .year(2025),

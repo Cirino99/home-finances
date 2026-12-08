@@ -68,3 +68,36 @@ extension HistoryModelsTests {
         #expect(model.rows.first?.category == income)
     }
 }
+
+/// Investimenti esclusi di default (MIGLIORIE-GRAFICHE S4).
+extension HistoryModelsTests {
+    @Test func statisticsExcludeInvestmentsUnlessAsked() async throws {
+        // Senza liquidità sul conto l'acquisto non si può registrare.
+        try await add(.income, amount: 1_000, on: "2026-12-01")
+        try await add(.expense, amount: 300, on: "2026-12-01")
+        try await database.assets.createAsset(
+            AssetDraft(name: "ETF", symbol: "ETF", kind: .etf),
+            in: account.id,
+            firstTrade: AssetTradeDraft(
+                kind: .buy, quantity: 2 * AssetUnits.perUnit, amount: 200, date: try #require(Day(string: "2026-12-02"))
+            )
+        )
+
+        let model = try statisticsModel(.month(try month(2026, 12)))
+        let task = Task { await model.observeTotals() }
+        defer { task.cancel() }
+        try await waitUntil { model.hasLoaded && model.investmentAmount > 0 }
+
+        #expect(!model.includesInvestments)
+        #expect(model.rows.map(\.amount) == [300])
+        #expect(model.total == 300)
+        #expect(model.investmentAmount == 200)
+
+        model.includesInvestments = true
+        #expect(model.rows.map(\.amount) == [300, 200])
+        #expect(model.total == 500)
+
+        model.kind = .income
+        #expect(model.investmentAmount == 0)
+    }
+}

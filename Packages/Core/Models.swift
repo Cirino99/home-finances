@@ -224,6 +224,11 @@ public struct CategoryTotal: Equatable, Sendable {
         self.count = count
     }
 
+    /// Acquisti o vendite di asset: non hanno una categoria (§ 8.10).
+    public var isInvestment: Bool {
+        category == nil
+    }
+
     /// Il nome della categoria, o "Acquisti di asset" / "Vendite di asset".
     public var name: String {
         category?.name ?? (kind == .expense ? "Acquisti di asset" : "Vendite di asset")

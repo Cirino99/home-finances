@@ -92,8 +92,9 @@ public protocol DataTransferring: AnyObject {
     /// Crea un CSV temporaneo. Va eliminato con `removeTemporaryFile`.
     func exportCSV() async throws -> URL
     /// Report CSV di un mese o di un anno (§ 10.5): riepilogo per categoria e movimenti del periodo.
+    /// Con `includesInvestments` falso acquisti e vendite di asset non entrano nelle categorie (S4).
     /// Va eliminato con `removeTemporaryFile`.
-    func exportReport(for period: StatisticsPeriod) async throws -> URL
+    func exportReport(for period: StatisticsPeriod, includesInvestments: Bool) async throws -> URL
     func removeTemporaryFile(_ url: URL)
     /// Copia e controlla il file scelto, senza toccare i dati. Se è protetto e manca la password
     /// lancia `DataTransferError.passwordRequired`; se è sbagliata, `.wrongPassword`.
@@ -124,11 +125,16 @@ public enum CSVDocument {
     /// Report di un periodo (§ 10.5): in testa il periodo e la valuta, poi uscite ed entrate per categoria con
     /// i totali e il saldo, infine i movimenti del periodo con le colonne dell'export completo.
     /// `totals` come li dà `observeCategoryTotals(for:)`, `movements` già limitati al periodo.
+    ///
+    /// Con `includesInvestments` falso acquisti e vendite di asset escono dalle categorie e dai totali per tipo,
+    /// e compaiono in una riga "esclusi" sotto il totale (MIGLIORIE-GRAFICHE S4). Il saldo li conta sempre:
+    /// la liquidità cambia comunque, come nel saldo del mese in Home.
     public static func report(
         period: StatisticsPeriod,
         currency: String,
         totals: [CategoryTotal],
-        movements: [MovementListItem]
+        movements: [MovementListItem],
+        includesInvestments: Bool = true
     ) -> Data {
         let title = switch period {
         case .month(let month): DayFormat.monthTitle(month, locale: Locale(identifier: "it_IT"))
@@ -142,9 +148,12 @@ public enum CSVDocument {
         ]
         var periodTotals = PeriodTotals()
         for kind in [OperationKind.expense, .income] {
-            let rows = totals.filter { $0.kind == kind }
+            let all = totals.filter { $0.kind == kind }
+            let rows = includesInvestments ? all : all.filter { !$0.isInvestment }
+            let excluded = includesInvestments ? [] : all.filter(\.isInvestment)
             let total = rows.reduce(0) { $0 + $1.amount }
-            if kind == .expense { periodTotals.expense = total } else { periodTotals.income = total }
+            let cashTotal = all.reduce(0) { $0 + $1.amount }
+            if kind == .expense { periodTotals.expense = cashTotal } else { periodTotals.income = cashTotal }
             lines += [
                 "",
                 kind == .expense ? "Uscite per categoria" : "Entrate per categoria",
@@ -160,6 +169,9 @@ public enum CSVDocument {
                 amountText(total),
                 total > 0 ? "100" : "",
             ].joined(separator: ";"))
+            lines += excluded.map { row in
+                [escaped("\(row.name) (esclusi)"), String(row.count), amountText(row.amount), ""].joined(separator: ";")
+            }
         }
         lines += ["", "Saldo;;\(amountText(periodTotals.balance))", "", "Movimenti", header]
         lines += rows(forMovements: movements)

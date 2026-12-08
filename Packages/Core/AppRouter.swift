@@ -57,6 +57,8 @@ public enum HistorySegment: String, CaseIterable, Sendable {
     case operations
     case months
     case years
+    /// Statistiche per categoria come quarta vista (MIGLIORIE-GRAFICHE S1).
+    case statistics
 }
 
 public enum HistoryRoute: Hashable, Sendable {
@@ -97,8 +99,9 @@ public enum DataTransferRequest: Equatable, Sendable {
     case exportDatabase
     case importDatabase
     case exportCSV
-    /// Report CSV di un periodo, dalle Statistiche (§ 8.10, § 10.5).
-    case exportReport(StatisticsPeriod)
+    /// Report CSV di un periodo, dalle Statistiche (§ 8.10, § 10.5). Con `includesInvestments` falso acquisti e
+    /// vendite di asset restano fuori dalle categorie, come nelle Statistiche (MIGLIORIE-GRAFICHE S4).
+    case exportReport(StatisticsPeriod, includesInvestments: Bool)
     case undoImport
 }
 
