@@ -97,6 +97,15 @@ public enum AccountsRoute: Hashable, Sendable {
     case assetTransfer(AssetTransferID)
 }
 
+/// Modifica o rimozione di un conto chieste fuori da Gestisci conti (MIGLIORIE-GRAFICHE M5): l'inspector del conto,
+/// il menu Conto e la sidebar del Mac. Le esegue la radice dell'app, con lo stesso foglio e lo stesso avviso.
+public enum AccountAction: Hashable, Sendable, Identifiable {
+    case edit(AccountID)
+    case remove(AccountID)
+
+    public var id: Self { self }
+}
+
 /// Azioni sui dati chieste dalle Impostazioni o dal menu del Mac (§ 10). Le esegue la radice dell'app:
 /// un pannello non si può aprire mentre si sta chiudendo lo sheet delle Impostazioni.
 public enum DataTransferRequest: Equatable, Sendable {
@@ -135,6 +144,8 @@ public final class AppRouter {
     /// Come `historyPath`: su iPad e Mac il primo elemento è il conto selezionato.
     public var accountsPath: [AccountsRoute] = []
     public var isSettingsPresented = false
+    /// Vedi `AccountAction`.
+    public var accountAction: AccountAction?
     /// "Gestisci conti" dal tab Conti (§ 8.7): la stessa schermata delle Impostazioni.
     public var isAccountManagementPresented = false
     public var dataTransferRequest: DataTransferRequest?
@@ -198,6 +209,7 @@ public final class AppRouter {
     /// così dopo lo sblocco l'utente ritrova la stessa posizione.
     public func dismissPresentations() {
         editor = nil
+        accountAction = nil
         isSettingsPresented = false
         isAccountManagementPresented = false
         dataTransferRequest = nil

@@ -1,4 +1,5 @@
 import Core
+import DesignSystem
 import Foundation
 import Observation
 
@@ -284,5 +285,103 @@ final class AccountMovementsModel {
 
     func observe() async {
         await pager.observe()
+    }
+}
+
+/// L'estratto conto del Mac (MIGLIORIE-GRAFICHE M5): i movimenti del conto a pagine, con la ricerca nel conto e il
+/// saldo dopo ogni movimento; la liquidità a fine mese degli ultimi 12 mesi; entrate e uscite del mese; quanti
+/// movimenti ha il conto.
+@MainActor
+@Observable
+final class AccountLedgerModel {
+    static let pageSize = 200
+    static let chartMonthCount = 12
+
+    let accountID: AccountID
+    let today: Day
+    var searchText = "" {
+        didSet { pager.filter = Self.query(account: accountID, searchText: searchText) }
+    }
+    private(set) var history: BalanceHistory?
+    private(set) var monthTotals: MovementTotals?
+    private(set) var movementCount = 0
+    private(set) var otherLoadFailed = false
+
+    private let pager: MovementPager
+    private let movements: any MovementRepository
+
+    init(
+        accountID: AccountID,
+        movements: any MovementRepository,
+        now: Date = Date(),
+        calendar: Calendar = .current,
+        pageSize: Int = AccountLedgerModel.pageSize,
+        searchDelay: Duration = .milliseconds(300)
+    ) {
+        self.accountID = accountID
+        self.movements = movements
+        today = Day(containing: now, calendar: calendar)
+        pager = MovementPager(
+            filter: Self.query(account: accountID, searchText: ""),
+            movements: movements,
+            pageSize: pageSize,
+            searchDelay: searchDelay
+        )
+    }
+
+    private static func query(account: AccountID, searchText: String) -> MovementQuery {
+        MovementQuery(searchText: searchText, accountID: account)
+    }
+
+    var query: MovementQuery { pager.query }
+    var items: [MovementListItem] { pager.items }
+    var hasLoaded: Bool { pager.hasLoaded }
+    var hasMore: Bool { pager.hasMore }
+    var loadFailed: Bool { pager.loadFailed || otherLoadFailed }
+
+    func loadMore() {
+        pager.loadMore()
+    }
+
+    var isSearching: Bool {
+        !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// La colonna Saldo: il saldo subito dopo il movimento; `nil` per uno che non cambia la liquidità.
+    func balance(after movement: MovementID) -> Int64? {
+        history?.balance(after: movement)
+    }
+
+    /// I punti del grafico: la liquidità a fine mese degli ultimi 12 mesi, fino al mese in corso.
+    var chartPoints: [MonthBalance] {
+        history?.monthEndBalances(count: Self.chartMonthCount, through: today.yearMonth) ?? []
+    }
+
+    // MARK: Letture
+
+    func observeItems() async {
+        await pager.observe()
+    }
+
+    func observeHistory() async {
+        do {
+            for try await value in movements.observeBalanceHistory(account: accountID) {
+                history = value
+            }
+        } catch {
+            otherLoadFailed = true
+        }
+    }
+
+    /// Entrate e uscite del mese in corso e il numero di movimenti del conto, da una sola lettura.
+    func observeSummary() async {
+        do {
+            for try await value in movements.observeMovements(MovementQuery(accountID: accountID, limit: .max)) {
+                movementCount = value.count
+                monthTotals = MovementTotals(value.filter { $0.date.yearMonth == today.yearMonth })
+            }
+        } catch {
+            otherLoadFailed = true
+        }
     }
 }

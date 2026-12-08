@@ -74,6 +74,12 @@ private struct AppCommands: Commands {
         appLock.phase != .unlocked
     }
 
+    /// Il conto aperto dalla sidebar del Mac, se c'è.
+    private var selectedAccount: AccountID? {
+        guard router.selectedTab == .accounts, case .account(let id)? = router.accountsPath.first else { return nil }
+        return id
+    }
+
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
             Button("Nuova operazione") { router.newOperation() }
@@ -108,6 +114,18 @@ private struct AppCommands: Commands {
                 .disabled(isLocked)
             Divider()
         }
+        #if os(macOS)
+        // Le azioni del conto scelto nella sidebar (MIGLIORIE-GRAFICHE M5), come nel suo menu contestuale e nell'inspector.
+        CommandMenu("Conto") {
+            Button("Modifica conto…") { if let selectedAccount { router.accountAction = .edit(selectedAccount) } }
+                .disabled(isLocked || selectedAccount == nil)
+            Button("Trasferisci…") { if let selectedAccount { router.newTransfer(from: selectedAccount) } }
+                .disabled(isLocked || selectedAccount == nil)
+            Divider()
+            Button("Rimuovi conto…") { if let selectedAccount { router.accountAction = .remove(selectedAccount) } }
+                .disabled(isLocked || selectedAccount == nil)
+        }
+        #endif
         #if os(macOS)
         // Versione e licenze nella finestra standard "Informazioni su Home Finances" (M3).
         CommandGroup(replacing: .appInfo) {

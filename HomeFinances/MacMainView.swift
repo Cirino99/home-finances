@@ -76,7 +76,12 @@ struct MacMainView: View {
         }
         .listStyle(.sidebar)
         .contextMenu(forSelectionType: MacSection.self) { sections in
-            if sections.contains(where: { if case .account = $0 { true } else { false } }) {
+            // Le stesse azioni del menu Conto e dell'inspector del conto (M5).
+            if sections.count == 1, case .account(let id)? = sections.first {
+                Button("Modifica conto…") { router.accountAction = .edit(id) }
+                Button("Trasferisci…") { router.newTransfer(from: id) }
+                Button("Rimuovi conto…", role: .destructive) { router.accountAction = .remove(id) }
+                Divider()
                 Button("Gestisci conti…") { router.isAccountManagementPresented = true }
             }
         }

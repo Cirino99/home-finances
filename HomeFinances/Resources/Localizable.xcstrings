@@ -25,6 +25,9 @@
     "Conti" : {
 
     },
+    "Conto" : {
+
+    },
     "Dati" : {
 
     },
@@ -85,6 +88,9 @@
     "Investimenti" : {
 
     },
+    "Modifica conto…" : {
+
+    },
     "Movimenti" : {
 
     },
@@ -115,6 +121,9 @@
     "Riepilogo" : {
 
     },
+    "Rimuovi conto…" : {
+
+    },
     "Riprova" : {
 
     },
@@ -134,6 +143,9 @@
 
     },
     "Strumenti" : {
+
+    },
+    "Trasferisci…" : {
 
     }
   },

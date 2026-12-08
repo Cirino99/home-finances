@@ -70,6 +70,8 @@ struct RootTabView: View {
             .environment(router)
             .privacyCover(appLock.isPrivacyCovered)
         }
+        // Modifica e rimozione di un conto dall'inspector, dal menu Conto e dalla sidebar del Mac (MIGLIORIE-GRAFICHE M5).
+        .accountActions($router.accountAction, repository: database.accounts, transfers: database.transfers, movements: database.movements)
         .modifier(DataTransferPresenter(database: database, store: store, appLock: appLock, router: router))
         .onAppear {
             router.selectedTab = storedTab

@@ -77,12 +77,12 @@ let package = Package(
         ),
         .testTarget(
             name: "HistoryFeatureTests",
-            dependencies: ["Core", "HistoryFeature", "Persistence"],
+            dependencies: ["Core", "DesignSystem", "HistoryFeature", "Persistence"],
             path: "Tests/HistoryFeatureTests"
         ),
         .testTarget(
             name: "AccountsFeatureTests",
-            dependencies: ["Core", "AccountsFeature", "Persistence"],
+            dependencies: ["Core", "DesignSystem", "AccountsFeature", "Persistence"],
             path: "Tests/AccountsFeatureTests"
         ),
     ]

@@ -84,6 +84,9 @@ struct AccountsDestination: View {
 public struct MacAccountsView: View {
     private let repositories: AccountsRepositories
     @Environment(AppRouter.self) private var router
+    /// Le pagine lasciate con ‹, da riaprire con › (M5): si svuota quando se ne apre una nuova.
+    @State private var forward: [AccountsRoute] = []
+    @State private var isMovingThroughHistory = false
 
     public init(
         operations: any OperationRepository,
@@ -100,15 +103,59 @@ public struct MacAccountsView: View {
     public var body: some View {
         if let root = router.accountsPath.first {
             NavigationStack(path: stackPath) {
-                AccountsDestination(route: root, repositories: repositories)
+                page(root)
                     .navigationDestination(for: AccountsRoute.self) { route in
-                        AccountsDestination(route: route, repositories: repositories)
+                        page(route)
                     }
             }
             .id(root)
+            .onChange(of: router.accountsPath) {
+                // Una pagina aperta da un clic, e non con le frecce, cancella le pagine da riaprire.
+                if isMovingThroughHistory {
+                    isMovingThroughHistory = false
+                } else {
+                    forward = []
+                }
+            }
         } else {
             ContentUnavailableView("Seleziona un conto", systemImage: "building.columns")
         }
+    }
+
+    /// Il conto nella sua vista del Mac (M5); il resto come nel tab Conti. Niente "Indietro" con il testo: le frecce
+    /// di cronologia ‹ ›, come nel Finder, con ⌘[ e ⌘].
+    @ViewBuilder
+    private func page(_ route: AccountsRoute) -> some View {
+        Group {
+            if case .account(let id) = route {
+                MacAccountView(accountID: id, repositories: repositories)
+            } else {
+                AccountsDestination(route: route, repositories: repositories)
+            }
+        }
+        .navigationBarBackButtonHidden(true)
+        .toolbar {
+            ToolbarItemGroup(placement: .navigation) {
+                Button("Indietro", systemImage: "chevron.left", action: goBack)
+                    .keyboardShortcut("[", modifiers: .command)
+                    .disabled(router.accountsPath.count < 2)
+                Button("Avanti", systemImage: "chevron.right", action: goForward)
+                    .keyboardShortcut("]", modifiers: .command)
+                    .disabled(forward.isEmpty)
+            }
+        }
+    }
+
+    private func goBack() {
+        guard router.accountsPath.count > 1 else { return }
+        isMovingThroughHistory = true
+        forward.append(router.accountsPath.removeLast())
+    }
+
+    private func goForward() {
+        guard let next = forward.popLast() else { return }
+        isMovingThroughHistory = true
+        router.accountsPath.append(next)
     }
 
     /// Ciò che si è aperto sopra la voce della sidebar.

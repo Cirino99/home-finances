@@ -225,34 +225,6 @@ public struct AccountsCatalogView: View {
         let id: AccountID
     }
 
-    /// Conto da rimuovere che ha ancora liquidità o asset, letti al momento della richiesta.
-    private struct PendingRemoval: Identifiable {
-        let account: Account
-        let balance: Int64
-        /// Valore degli asset posseduti; `nil` se il conto non ne ha (§ 8.9).
-        let assetsValue: Int64?
-
-        var id: AccountID { account.id }
-
-        /// Con asset il conto si archivia: il repository non cancella un conto che ne ha (§ 6.1).
-        var title: LocalizedStringKey {
-            assetsValue == nil ? "Il conto ha ancora un saldo" : "Il conto ha ancora degli asset"
-        }
-
-        var message: String {
-            let currency = account.currency
-            let amount = MoneyFormat.string(minorUnits: balance, currency: currency)
-            guard let assetsValue else {
-                return String(localized: "Su questo conto restano \(amount). Prima di rimuoverlo puoi trasferirli su un altro conto.")
-            }
-            let assets = MoneyFormat.string(minorUnits: assetsValue, currency: currency)
-            if balance == 0 {
-                return String(localized: "Su questo conto ci sono asset per \(assets). Il conto verrà archiviato e il loro valore resta nel patrimonio.")
-            }
-            return String(localized: "Su questo conto restano \(amount) e asset per \(assets). Puoi trasferire la liquidità su un altro conto; il conto verrà archiviato e gli asset restano nel patrimonio.")
-        }
-    }
-
     private let repository: any AccountRepository
     private let transfers: any TransferRepository
     private let movements: any MovementRepository
@@ -260,7 +232,7 @@ public struct AccountsCatalogView: View {
     @State private var accounts: [Account] = []
     @State private var balances: [AccountID: Int64] = [:]
     @State private var editing: Editing?
-    @State private var pendingRemoval: PendingRemoval?
+    @State private var pendingRemoval: AccountRemoval?
     @State private var transferSource: TransferSource?
     @State private var errorMessage: String?
     #if os(macOS)
@@ -384,7 +356,7 @@ public struct AccountsCatalogView: View {
                         Button("Ripristina") { restore(account) }
                     } else {
                         Button("Modifica…") { editing = .existing(account) }
-                        Button("Rimuovi", role: .destructive) { remove(account) }
+                        Button("Rimuovi conto…", role: .destructive) { remove(account) }
                     }
                 }
             } primaryAction: { ids in
@@ -393,7 +365,7 @@ public struct AccountsCatalogView: View {
                 }
             }
             AddRemoveBar(
-                removeTitle: "Rimuovi il conto",
+                removeTitle: "Rimuovi conto…",
                 isRemoveDisabled: selectedActiveAccount == nil,
                 onRemove: { if let account = selectedActiveAccount { remove(account) } }
             ) {
@@ -486,7 +458,7 @@ public struct AccountsCatalogView: View {
 
     /// Le scelte prima di rimuovere un conto con un saldo o con asset: trasferire la liquidità o rimuoverlo comunque.
     @ViewBuilder
-    private func removalActions(_ removal: PendingRemoval) -> some View {
+    private func removalActions(_ removal: AccountRemoval) -> some View {
         if removal.balance != 0, canTransfer(from: removal.account) {
             Button("Trasferisci") { transferSource = TransferSource(id: removal.account.id) }
         }
@@ -527,17 +499,11 @@ public struct AccountsCatalogView: View {
         .accessibilityElement(children: .combine)
     }
 
-    /// Con un saldo diverso da zero o con asset posseduti si avvisa prima e, per la liquidità, si propone
-    /// di trasferirla (§ 8.6, § 8.9). Il saldo si legge adesso: quello osservato per le righe potrebbe non
-    /// essere ancora arrivato.
+    /// Con un saldo diverso da zero o con asset posseduti si avvisa prima (`AccountRemoval`).
     private func remove(_ account: Account) {
         perform {
-            let current = try await movements.observeBalances().currentValue()
-            let found = current.first { $0.account.id == account.id }
-            let balance = found?.balance ?? 0
-            let assetsValue = found.flatMap { $0.hasAssets ? $0.assetsValue : nil }
-            if balance != 0 || assetsValue != nil {
-                pendingRemoval = PendingRemoval(account: account, balance: balance, assetsValue: assetsValue)
+            if let removal = try await AccountRemoval.check(account, movements: movements) {
+                pendingRemoval = removal
             } else {
                 _ = try await repository.remove(account.id)
             }
@@ -548,10 +514,8 @@ public struct AccountsCatalogView: View {
         Task {
             do {
                 try await action()
-            } catch RepositoryError.lastActiveAccount {
-                errorMessage = "Serve almeno un conto attivo: aggiungine un altro prima di rimuovere questo."
             } catch {
-                errorMessage = "Operazione non riuscita."
+                errorMessage = AccountRemoval.failureMessage(for: error)
             }
         }
     }
@@ -707,7 +671,7 @@ private struct CategoryEditor: View {
     }
 }
 
-private struct AccountEditor: View {
+struct AccountEditor: View {
     @State private var name: String
     @State private var balanceText: String
     private let initial: (name: String, balanceText: String)
@@ -880,3 +844,51 @@ private struct AddRemoveBar<AddButton: View>: View {
     }
 }
 #endif
+
+/// La rimozione di un conto con ancora liquidità o asset, letti al momento della richiesta (§ 8.6, § 8.9). La stessa
+/// in Gestisci conti e, sul Mac, nell'inspector del conto, nel menu Conto e nella sidebar (MIGLIORIE-GRAFICHE M5).
+struct AccountRemoval: Identifiable {
+    let account: Account
+    let balance: Int64
+    /// Valore degli asset posseduti; `nil` se il conto non ne ha (§ 8.9).
+    let assetsValue: Int64?
+
+    var id: AccountID { account.id }
+
+    /// Con asset il conto si archivia: il repository non cancella un conto che ne ha (§ 6.1).
+    var title: LocalizedStringKey {
+        assetsValue == nil ? "Il conto ha ancora un saldo" : "Il conto ha ancora degli asset"
+    }
+
+    var message: String {
+        let currency = account.currency
+        let amount = MoneyFormat.string(minorUnits: balance, currency: currency)
+        guard let assetsValue else {
+            return String(localized: "Su questo conto restano \(amount). Prima di rimuoverlo puoi trasferirli su un altro conto.")
+        }
+        let assets = MoneyFormat.string(minorUnits: assetsValue, currency: currency)
+        if balance == 0 {
+            return String(localized: "Su questo conto ci sono asset per \(assets). Il conto verrà archiviato e il loro valore resta nel patrimonio.")
+        }
+        return String(localized: "Su questo conto restano \(amount) e asset per \(assets). Puoi trasferire la liquidità su un altro conto; il conto verrà archiviato e gli asset restano nel patrimonio.")
+    }
+
+    /// Con un saldo diverso da zero o con asset posseduti serve un avviso prima, e per la liquidità si propone di
+    /// trasferirla; `nil` se si può rimuovere subito. Il saldo si legge adesso: quello già mostrato potrebbe non
+    /// essere ancora arrivato.
+    static func check(_ account: Account, movements: any MovementRepository) async throws -> AccountRemoval? {
+        let current = try await movements.observeBalances().currentValue()
+        let found = current.first { $0.account.id == account.id }
+        let balance = found?.balance ?? 0
+        let assetsValue = found.flatMap { $0.hasAssets ? $0.assetsValue : nil }
+        guard balance != 0 || assetsValue != nil else { return nil }
+        return AccountRemoval(account: account, balance: balance, assetsValue: assetsValue)
+    }
+
+    static func failureMessage(for error: any Error) -> String {
+        if case RepositoryError.lastActiveAccount = error {
+            return String(localized: "Serve almeno un conto attivo: aggiungine un altro prima di rimuovere questo.")
+        }
+        return String(localized: "Operazione non riuscita.")
+    }
+}

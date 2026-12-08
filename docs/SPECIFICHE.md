@@ -4,8 +4,9 @@
 
 > Documento base per lo sviluppo. Raccoglie le decisioni prese su piattaforme, stack, sicurezza, modello dati, navigazione e schermate.
 > Le voci marcate **[DA CONFERMARE]** sono proposte non ancora approvate.
-> Versione 1.30 — 8 dicembre 2026
+> Versione 1.31 — 8 dicembre 2026
 > **Modifiche:**
+> - 1.31 — migliorie grafiche, passo 7c (M5): conto del Mac come estratto conto con grafico, colonna Saldo, tabella degli asset e inspector; menu Conto; azioni del conto condivise con Gestisci conti (§ 7.4, § 8.7).
 > - 1.30 — migliorie grafiche, passi 7a e 7b (M1, M2): finestra del Mac con sidebar (Riepilogo, Movimenti, Statistiche, conti, Strumenti, patrimonio); Movimenti in tabella con ricerca su tutti i periodi e inspector; dettagli dei movimenti in un contenitore comune; categoria dalla Home sempre sulle Statistiche (§ 7.4, § 8.3).
 > - 1.29 — migliorie grafiche, passo 6 (M3): Impostazioni del Mac nella scena `Settings` con i riquadri Generale, Sicurezza, Dati, Conti e Categorie; conti e categorie con + e −; versione e licenze in "Informazioni su Home Finances" (§ 7.4, § 8.6).
 > - 1.28 — migliorie grafiche, passo 5 di [MIGLIORIE-GRAFICHE.md](MIGLIORIE-GRAFICHE.md): movimenti del conto dentro Conti, con filtri a pillola, raggruppati per mese e "Mostra tutti" nello stesso stack, al posto di "Vedi tutti nello Storico"; "Trasferisci" nel dettaglio del conto su iPhone; sezione Investimenti con valore, profitto e strumenti (§ 7.1, § 7.3, § 8.7).
@@ -544,7 +545,7 @@ Il trasferimento sta nello stesso menu "+": dal dettaglio di un conto parte già
 |---|---|---|---|
 | Navigazione principale | Tab bar in basso | Tab bar in alto, comprimibile in sidebar | `NavigationSplitView` (MIGLIORIE-GRAFICHE M1): sidebar con Riepilogo, Movimenti, Statistiche, i conti con il saldo, gli archiviati con un saldo (richiudibili), Strumenti, e il patrimonio in fondo; al centro la voce scelta. "Gestisci conti…" dal menu contestuale di un conto |
 | Storico | Stack: elenco → dettaglio | `NavigationSplitView` | Movimenti (M2): segmenti Operazioni, Mesi, Anni nella toolbar, senza Statistiche (voce della sidebar). Operazioni è una tabella di un mese alla volta con l'inspector a destra; Mesi e Anni aprono il periodo nello stesso stack |
-| Conti | Stack: elenco → dettaglio conto | `NavigationSplitView` | Il conto scelto nella sidebar al centro, con quello che apre nello stesso stack e "Indietro" (M1) |
+| Conti | Stack: elenco → dettaglio conto | `NavigationSplitView` | Il conto scelto nella sidebar al centro come estratto conto, con l'inspector (M5, § 8.7); le pagine che apre si sfogliano con le frecce ‹ › (⌘[ ⌘]) |
 | Editor | Sheet `.large` | Sheet `.formSheet` | Sheet sulla finestra, di due sole misure minime: modulo (460 × 560) e modulo breve (420 × 320) |
 | Impostazioni | Ingranaggio in toolbar Home → sheet | Come iPhone | Scena `Settings` (⌘,) con i riquadri a schede, senza navigazione (MIGLIORIE-GRAFICHE M3, § 8.6) |
 | Blocco | Overlay a tutto schermo | Overlay a tutto schermo | Overlay sulla finestra + ⌃⌘L |
@@ -724,6 +725,16 @@ Versione e licenze stanno nella finestra standard **"Informazioni su Home Financ
 - toolbar, solo per un conto attivo, perché gli editor propongono solo conti attivi:
   - su iPhone (con "Nuovo movimento" nell'accessorio della tab bar, § 7.2): **Trasferisci**, che parte dal conto, e un menu **"…"** con **Compra asset** · **Aggiungi asset posseduto**;
   - su iPad e Mac: menu **"+"** (§ 7.2) con **Nuova operazione**, **Nuovo trasferimento** (dal conto) e **Compra asset** · **Aggiungi asset posseduto**.
+
+**Sul Mac** (MIGLIORIE-GRAFICHE M5) il conto scelto nella sidebar è un estratto conto (`MacAccountView`):
+- in testa il saldo (con gli asset, il valore totale e accanto la liquidità), le entrate e le uscite del mese in corso; sotto il grafico della liquidità a fine mese degli ultimi 12 mesi ("Saldo negli ultimi 12 mesi", o "Liquidità negli ultimi 12 mesi" per i conti con asset);
+- la tabella dei movimenti del conto con Data, Descrizione, Categoria, Importo e **Saldo**, il saldo dopo ogni movimento come in un estratto conto; i trasferimenti hanno titolo e segno visti dal conto. Ricerca "Cerca nel conto" in tutti i periodi; doppio clic modifica, ⌫ elimina;
+- per i conti con asset, "Movimenti | Asset" nella toolbar, ricordato per conto: Asset è una tabella con Nome, Quote, Prezzo medio, Valore, Profitto (€ e %) e "Mostra chiusi". Un clic mostra l'asset nell'inspector; doppio clic o Invio apre la sua pagina al posto della tabella;
+- le pagine aperte da qui si sfogliano con le frecce di cronologia ‹ › nella toolbar, con ⌘[ e ⌘], come nel Finder;
+- inspector, con in cima "Movimento", "Asset" o "Conto": il movimento o l'asset scelto, altrimenti valuta, saldo iniziale, numero di movimenti, **Modifica conto…** e **Rimuovi conto…**. Esc o un clic nello spazio vuoto della tabella tolgono la selezione;
+- toolbar: Trasferisci… dal conto, "+" con il conto già scelto e gli acquisti di asset.
+
+Le azioni del conto (**Modifica conto…**, **Trasferisci…**, **Rimuovi conto…**) sono anche nel menu contestuale del conto nella sidebar e nel menu **Conto** della barra dei menu. Modifica e rimozione usano lo stesso editor e lo stesso avviso di Gestisci conti (`AccountRemoval`), con lo stesso nome; la rimozione archivia il conto se ha movimenti o asset. Il saldo dopo ogni movimento e i saldi a fine mese vengono da `MovementRepository.observeBalanceHistory(account:)` (una somma progressiva in SQL), che C2 completerà con il valore degli asset.
 
 ### 8.8 Trasferimento
 

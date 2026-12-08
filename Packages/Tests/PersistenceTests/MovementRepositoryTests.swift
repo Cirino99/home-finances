@@ -184,3 +184,30 @@ struct MovementRepositoryTests {
         #expect(AccountBalance.total(of: balances) == 400)
     }
 }
+
+/// La liquidità di un conto movimento per movimento (MIGLIORIE-GRAFICHE M5).
+extension MovementRepositoryTests {
+    @Test func balanceHistoryAddsMovementsInOrder() async throws {
+        let fixture = try await Fixture()
+        let savings = try await fixture.addAccount(initialBalance: 1_000)
+        let salary = try await fixture.addOperation(.income, amount: 500, on: "2026-11-01", account: savings)
+        fixture.clock.advance(by: 1)
+        let rent = try await fixture.addOperation(.expense, amount: 300, on: "2026-11-02", account: savings)
+        fixture.clock.advance(by: 1)
+        let out = try await fixture.addTransfer(amount: 100, on: "2026-11-03", from: savings, to: fixture.account)
+        // Un movimento di un altro conto non conta.
+        try await fixture.addOperation(.expense, amount: 999, on: "2026-11-04")
+
+        let history = try #require(try await fixture.database.movements.observeBalanceHistory(account: savings.id).firstValue() ?? nil)
+        #expect(history.initialBalance == 1_000)
+        #expect(history.steps.map(\.movement) == [.operation(salary.id), .operation(rent.id), .transfer(out.id)])
+        #expect(history.steps.map(\.balance) == [1_500, 1_200, 1_100])
+        #expect(history.balance(after: .operation(rent.id)) == 1_200)
+    }
+
+    @Test func balanceHistoryOfAMissingAccountIsNil() async throws {
+        let fixture = try await Fixture()
+        let value = try await fixture.database.movements.observeBalanceHistory(account: AccountID()).firstValue()
+        #expect(value == .some(nil))
+    }
+}

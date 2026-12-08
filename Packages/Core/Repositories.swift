@@ -148,6 +148,9 @@ public protocol MovementRepository: Sendable {
     /// Il giorno del primo movimento registrato, di qualunque tipo; `nil` senza movimenti. Da lì parte lo
     /// storico per la media del confronto (MIGLIORIE-GRAFICHE, `docs/CONFRONTO-MEDIA.md`).
     func observeFirstMovementDay() -> AsyncThrowingStream<Day?, any Error>
+    /// La liquidità di un conto movimento per movimento, per la colonna Saldo e per i saldi a fine mese
+    /// (MIGLIORIE-GRAFICHE M5). `nil` se il conto non c'è.
+    func observeBalanceHistory(account: AccountID) -> AsyncThrowingStream<BalanceHistory?, any Error>
 }
 
 public extension MovementRepository {

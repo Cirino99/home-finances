@@ -415,8 +415,9 @@ Ogni punto va provato in chiaro e in scuro, con le dimensioni di testo per l'acc
 | 5 | C1, C4 | fatto | `97f0a95` |
 | 6 | M3 | fatto | `039c84a` |
 | 7a | M1: sidebar e colonne del Mac | fatto | `fb2825b` |
-| 7b | M2: Movimenti in tabella, inspector | fatto, da provare sul Mac | – |
-| 7c–7d | M5, M6 | da fare | – |
+| 7b | M2: Movimenti in tabella, inspector | fatto | `3b3a361` |
+| 7c | M5: conti del Mac | fatto, da provare sul Mac | – |
+| 7d | M6, e via Mesi e Anni dai Movimenti del Mac | da fare | – |
 | 8–9 | C2, C3, S5, G4, M4 | da fare | – |
 
 ### 7.1 Decisioni prese durante lo sviluppo
@@ -482,3 +483,10 @@ Ogni punto va provato in chiaro e in scuro, con le dimensioni di testo per l'acc
 - Inspector con il dettaglio del movimento. I quattro dettagli (operazione, trasferimento, acquisto o vendita, trasferimento di asset) usano un contenitore comune, `MovementDetail` (PULIZIA-CODICE § 2.1), con lo stile pagina per iPhone, iPad e gli stack del Mac, e lo stile inspector: niente titolo né toolbar, testata compatta, Modifica… ed Elimina in fondo.
 - Più righe selezionate: eliminazione con una conferma ed export CSV della selezione (`DataTransferRequest.exportMovements`).
 - `SplitNavigation` serve solo a iPhone e iPad; `ColumnResizeHandle` è eliminato.
+
+**7c – Conti del Mac**
+- Il conto scelto nella sidebar è un estratto conto (`MacAccountView`): testata con saldo (o valore totale e liquidità), entrate e uscite del mese; grafico della liquidità a fine mese degli ultimi 12 mesi; tabella dei movimenti con la colonna Saldo. Il grafico disegna solo la liquidità: il valore degli asset nel tempo arriva con C2, che aggiungerà la valutazione a `observeBalanceHistory(account:)`.
+- Per i conti con asset, "Movimenti | Asset" nella toolbar, ricordato per conto. Le pagine aperte (un asset, uno strumento) si sfogliano con le frecce ‹ › e ⌘[ ⌘], senza "Indietro" con il testo.
+- Inspector: il movimento o l'asset scelto, altrimenti il conto con Modifica conto… e Rimuovi conto…; Esc toglie la selezione.
+- Le azioni del conto passano dal router (`AccountAction`) e le esegue la radice con lo stesso editor e la stessa rimozione di Gestisci conti (`AccountRemoval`, estratto da `CatalogViews.swift`). Le stesse voci sono nel menu contestuale della sidebar e nel menu Conto.
+- `MovementTableRow` e `MovementTotals` sono passati nel DesignSystem: li usano la tabella dei Movimenti e quella del conto, che vede i trasferimenti dal conto.

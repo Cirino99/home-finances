@@ -127,7 +127,7 @@ struct MacMovementsView: View {
     // MARK: Tabella
 
     private var rows: [MovementTableRow] {
-        model.items.map(MovementTableRow.init).sorted(using: sortOrder)
+        model.items.map { MovementTableRow($0) }.sorted(using: sortOrder)
     }
 
     private var table: some View {

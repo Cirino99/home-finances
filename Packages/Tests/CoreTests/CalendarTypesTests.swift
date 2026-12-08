@@ -221,3 +221,29 @@ struct ComparisonTotalsTests {
         #expect(totals.average(of: .expense, includingInvestments: true) == 300)
     }
 }
+
+/// Saldi a fine mese per il grafico del conto (MIGLIORIE-GRAFICHE M5).
+struct BalanceHistoryTests {
+    func day(_ text: String) throws -> Day {
+        try #require(Day(string: text))
+    }
+
+    @Test func monthEndBalancesCarryOverEmptyMonths() throws {
+        let history = BalanceHistory(initialBalance: 100, steps: [
+            BalanceStep(movement: .operation(OperationID()), date: try day("2026-09-10"), balance: 150),
+            BalanceStep(movement: .operation(OperationID()), date: try day("2026-11-05"), balance: 120),
+            BalanceStep(movement: .operation(OperationID()), date: try day("2026-11-25"), balance: 200),
+        ])
+        let points = history.monthEndBalances(count: 4, through: try #require(YearMonth(year: 2026, month: 12)))
+        #expect(points.map(\.month.month) == [9, 10, 11, 12])
+        #expect(points.map(\.balance) == [150, 150, 200, 200])
+    }
+
+    @Test func beforeTheFirstMovementTheBalanceIsTheInitialOne() throws {
+        let history = BalanceHistory(initialBalance: 100, steps: [
+            BalanceStep(movement: .operation(OperationID()), date: try day("2026-11-05"), balance: 120),
+        ])
+        #expect(history.balance(atEndOf: try day("2026-10-31")) == 100)
+        #expect(history.balance(atEndOf: try day("2026-11-05")) == 120)
+    }
+}

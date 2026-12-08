@@ -471,3 +471,46 @@ extension AccountsModelsTests {
         #expect(pager.items.sections(by: \.date.yearMonth).count == 2)
     }
 }
+
+/// L'estratto conto del Mac (MIGLIORIE-GRAFICHE M5).
+extension AccountsModelsTests {
+    @Test func ledgerHasBalanceAfterEachMovementAndTheMonthSummary() async throws {
+        let savings = try await addAccount("Risparmi", initialBalance: 1_000)
+        try await spend(100, on: "2026-11-02", from: savings)
+        try await transfer(300, on: "2026-12-03", from: main, to: savings)
+        let groceries = try await spend(50, on: "2026-12-05", from: savings)
+
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try #require(TimeZone(identifier: "Europe/Rome"))
+        let now = try #require(calendar.date(from: DateComponents(year: 2026, month: 12, day: 15, hour: 12)))
+        let model = AccountLedgerModel(accountID: savings.id, movements: database.movements, now: now, calendar: calendar)
+        let tasks = [
+            Task { await model.observeItems() },
+            Task { await model.observeHistory() },
+            Task { await model.observeSummary() },
+        ]
+        defer { tasks.forEach { $0.cancel() } }
+        try await waitUntil { model.items.count == 3 && model.history != nil && model.movementCount == 3 }
+
+        // Valore atteso con un tipo esplicito, come in `detailShowsTheBalanceOfTheAccount`: dentro `#expect`
+        // un'espressione aritmetica confrontata con un opzionale non viene letta come `Int64`.
+        let expectedBalance: Int64 = 1_000 - 100 + 300 - 50
+        #expect(model.balance(after: .operation(groceries.id)) == expectedBalance)
+        // Il mese in corso: l'uscita conta, il trasferimento no.
+        #expect(model.monthTotals?.expense == 50)
+        #expect(model.monthTotals?.income == 0)
+        #expect(model.chartPoints.count == AccountLedgerModel.chartMonthCount)
+        #expect(model.chartPoints.last?.balance == 1_150)
+        #expect(model.chartPoints.dropLast().last?.balance == 900)
+    }
+
+    @Test func ledgerSearchStaysInTheAccount() async throws {
+        let savings = try await addAccount("Risparmi", initialBalance: 1_000)
+        let model = AccountLedgerModel(accountID: savings.id, movements: database.movements)
+        model.searchText = "spesa"
+        #expect(model.query.accountID == savings.id)
+        #expect(model.query.searchText == "spesa")
+        #expect(model.query.period == nil, "Nel conto si cerca in tutti i periodi")
+        #expect(model.isSearching)
+    }
+}

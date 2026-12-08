@@ -1,4 +1,5 @@
 import Core
+import DesignSystem
 import Foundation
 import Testing
 @testable import HistoryFeature
@@ -96,7 +97,7 @@ extension HistoryModelsTests {
 
         let model = try tableModel()
         try await loadTable(model, expecting: 3)
-        let rows = model.items.map(MovementTableRow.init)
+        let rows = model.items.map { MovementTableRow($0) }
 
         let groceries = try #require(rows.first { $0.description == "Esselunga" })
         #expect(groceries.amount == -100)

@@ -19,6 +19,48 @@ struct GRDBMovementRepository: MovementRepository {
         }
     }
 
+    func observeBalanceHistory(account: AccountID) -> AsyncThrowingStream<BalanceHistory?, any Error> {
+        database.observe { db in
+            let id = account.databaseValue
+            guard let initial = try Int64.fetchOne(db, sql: "SELECT initial_balance FROM account WHERE id = ?", arguments: [id]) else {
+                return nil
+            }
+            // Un movimento per riga con il suo effetto sulla liquidità del conto, poi la somma progressiva
+            // nell'ordine degli elenchi: data, creazione, id (M5).
+            let sql = """
+                WITH flow(type, id, date, created_at, delta) AS (
+                    SELECT 'operation', id, date, created_at, CASE kind WHEN 'income' THEN amount ELSE -amount END
+                    FROM operation WHERE account_id = ?
+                    UNION ALL
+                    SELECT 'transfer', id, date, created_at, -amount FROM transfer WHERE from_account_id = ?
+                    UNION ALL
+                    SELECT 'transfer', id, date, created_at, amount FROM transfer WHERE to_account_id = ?
+                    UNION ALL
+                    SELECT 'trade', t.id, t.date, t.created_at, CASE t.kind WHEN 'sell' THEN t.amount ELSE -t.amount END
+                    FROM asset_trade t JOIN asset s ON s.id = t.asset_id
+                    WHERE s.account_id = ? AND t.kind IN ('buy', 'sell')
+                )
+                SELECT type, id, date,
+                       SUM(delta) OVER (ORDER BY date, created_at, id ROWS UNBOUNDED PRECEDING) AS total
+                FROM flow
+                ORDER BY date, created_at, id
+                """
+            let steps = try Row.fetchAll(db, sql: sql, arguments: [id, id, id, id]).map { row -> BalanceStep in
+                let type: String = row["type"]
+                let movement: MovementID = switch type {
+                case "operation": .operation(try row.entityID("id"))
+                case "transfer": .transfer(try row.entityID("id"))
+                default: .assetTrade(try row.entityID("id"))
+                }
+                let dateText: String = row["date"]
+                guard let date = Day(string: dateText) else { throw PersistenceError.corruptedValue(column: "date") }
+                let total: Int64 = row["total"]
+                return BalanceStep(movement: movement, date: date, balance: initial + total)
+            }
+            return BalanceHistory(initialBalance: initial, steps: steps)
+        }
+    }
+
     func observeFirstMovementDay() -> AsyncThrowingStream<Day?, any Error> {
         database.observe { db in
             let sql = """
