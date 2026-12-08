@@ -7,6 +7,9 @@
     "App bloccata" : {
 
     },
+    "Archiviati" : {
+
+    },
     "Blocca" : {
 
     },
@@ -46,6 +49,9 @@
     "Fine" : {
 
     },
+    "Gestisci conti…" : {
+
+    },
     "Home" : {
 
     },
@@ -76,6 +82,12 @@
     "Inserisci la password scelta quando il file è stato esportato." : {
 
     },
+    "Investimenti" : {
+
+    },
+    "Movimenti" : {
+
+    },
     "Non è stato possibile confermare la tua identità o cancellare i file. Riprova." : {
 
     },
@@ -94,16 +106,34 @@
     "Password errata" : {
 
     },
+    "Patrimonio" : {
+
+    },
     "Ricomincia da zero" : {
+
+    },
+    "Riepilogo" : {
 
     },
     "Riprova" : {
 
     },
+    "Saldo totale" : {
+
+    },
     "Sblocca Home Finances per vedere le impostazioni." : {
 
     },
+    "Seleziona una voce" : {
+
+    },
+    "Statistiche" : {
+
+    },
     "Storico" : {
+
+    },
+    "Strumenti" : {
 
     }
   },

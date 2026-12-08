@@ -413,8 +413,10 @@ Ogni punto va provato in chiaro e in scuro, con le dimensioni di testo per l'acc
 | 3 | G3 | fatto | `54afa53` |
 | 4 | G2, S2, S3 | fatto | `1f96806` |
 | 5 | C1, C4 | fatto | `97f0a95` |
-| 6 | M3 | fatto, da provare sul Mac | – |
-| 7–9 | M1, M2, M5, M6, C2, C3, S5, G4, M4 | da fare | – |
+| 6 | M3 | fatto | `039c84a` |
+| 7a | M1: sidebar e colonne del Mac | fatto, da provare sul Mac | – |
+| 7b–7d | M2, M5, M6 (con l'inspector di M1) | da fare | – |
+| 8–9 | C2, C3, S5, G4, M4 | da fare | – |
 
 ### 7.1 Decisioni prese durante lo sviluppo
 
@@ -461,3 +463,14 @@ Ogni punto va provato in chiaro e in scuro, con le dimensioni di testo per l'acc
 - Generale ha solo Valuta e la nota sulla privacy. Versione e licenze sono nella finestra standard "Informazioni su Home Finances", con le licenze nei Crediti (`ThirdPartyCredits`). Su iPhone e iPad le Impostazioni non cambiano.
 - Conti e Categorie su Mac: elenco con selezione, + e − sotto, doppio clic o "Modifica…" per l'editor in un foglio, ⌫ per rimuovere. Il + delle categorie chiede il tipo. La stessa forma vale per "Gestisci conti" aperto dal tab Conti sul Mac.
 - "Cambia PIN…" apre un foglio con "Annulla".
+
+**Passo 7 – Mac (M1, M2, M5, M6), in quattro sotto-passi**
+- 7a struttura, 7b Movimenti in tabella, 7c Conti, 7d Statistiche; prova sul Mac dopo ognuno.
+- Statistiche su Mac: riepilogo con la sola media di 3 mesi, in percentuale e in euro ([CONFRONTO-MEDIA.md](CONFRONTO-MEDIA.md)); niente media di 12 mesi.
+- Inspector aperto di default e ricordato tra i riavvii. Nella tabella dei movimenti, con più righe selezionate si può eliminare (una conferma) ed esportare la selezione in CSV.
+
+**7a – Sidebar e colonne**
+- `NavigationSplitView` con la sidebar al posto dei tab, solo sul Mac (`MacMainView`): Riepilogo (la Home), Movimenti (lo Storico), Statistiche, i conti attivi con il saldo, gli archiviati con un saldo in una sezione richiudibile, Strumenti, e il patrimonio (o il saldo totale, senza asset) in fondo.
+- La voce scelta non ha uno stato suo: è il router (tab, segmento dello Storico, percorso di Conti). Così ⌘1/⌘2/⌘3, "Tutte" e le categorie in Home, "Mostra tutti" portano alla voce giusta senza codice in più.
+- Le destinazioni di Storico e Conti sono viste comuni (`HistoryDestination`, `AccountsDestination`), usate dai tab e dal Mac. Sul Mac un conto o gli strumenti si aprono in `MacAccountsView`, le Statistiche in `MacStatisticsView`, entrambe con il proprio stack e "Indietro".
+- Lo Storico sul Mac non ha più il segmento Statistiche. In 7a i Movimenti sono ancora lo Storico a due colonne; tabella e inspector arrivano con 7b, e con loro sparisce `ColumnResizeHandle`.

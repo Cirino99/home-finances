@@ -39,12 +39,19 @@ public struct HistoryView: View {
         ) { selection in
             HistoryRoot(repositories: repositories, selection: selection)
         } destination: { route in
-            destination(route)
+            HistoryDestination(route: route, repositories: repositories)
         }
     }
+}
 
-    @ViewBuilder
-    private func destination(_ route: HistoryRoute) -> some View {
+/// Ciò che apre una route dello Storico: un movimento, un mese, un anno, le Statistiche o i movimenti di una
+/// categoria. La stessa nello Storico e nelle Statistiche del Mac (MIGLIORIE-GRAFICHE M1).
+struct HistoryDestination: View {
+    let route: HistoryRoute
+    let repositories: HistoryRepositories
+    @Environment(AppRouter.self) private var router
+
+    var body: some View {
         switch route {
         case .operation(let id):
             OperationDetailView(id: id, operations: repositories.operations) {
@@ -79,6 +86,44 @@ public struct HistoryView: View {
         }
     }
 }
+
+#if os(macOS)
+/// Le Statistiche come voce della sidebar del Mac (MIGLIORIE-GRAFICHE M1, M6): una categoria apre i suoi movimenti
+/// nello stesso stack, e "Indietro" riporta alle Statistiche.
+public struct MacStatisticsView: View {
+    private let repositories: HistoryRepositories
+    @Environment(AppRouter.self) private var router
+
+    public init(
+        operations: any OperationRepository,
+        transfers: any TransferRepository,
+        movements: any MovementRepository,
+        categories: any CategoryRepository,
+        accounts: any AccountRepository,
+        assets: any AssetRepository
+    ) {
+        repositories = HistoryRepositories(
+            operations: operations,
+            transfers: transfers,
+            movements: movements,
+            categories: categories,
+            accounts: accounts,
+            assets: assets
+        )
+    }
+
+    public var body: some View {
+        @Bindable var router = router
+        NavigationStack(path: $router.historyPath) {
+            StatisticsView(period: .month(YearMonth(containing: Date())), repositories: repositories, isHistoryRoot: true)
+                .navigationTitle("Statistiche")
+                .navigationDestination(for: HistoryRoute.self) { route in
+                    HistoryDestination(route: route, repositories: repositories)
+                }
+        }
+    }
+}
+#endif
 
 /// Apre le Statistiche di un mese o di un anno (§ 8.10): si aggiungono al percorso, e "indietro" riporta lì.
 /// Le Statistiche del periodo corrente sono la quarta vista dello Storico (MIGLIORIE-GRAFICHE S1).
@@ -157,10 +202,6 @@ private struct HistoryRoot: View {
             // Azione, non sezione: sta nella toolbar, o nell'accessorio della tab bar su iPhone (§ 7.2, G1).
             NewItemToolbarItem()
         }
-        // Le righe di un altro segmento non possono restare selezionate.
-        .onChange(of: router.historySegment) {
-            router.historyPath = []
-        }
     }
 
     #if os(iOS)
@@ -177,7 +218,10 @@ private struct HistoryRoot: View {
             Text("Operazioni").tag(HistorySegment.operations)
             Text("Mesi").tag(HistorySegment.months)
             Text("Anni").tag(HistorySegment.years)
+            #if os(iOS)
+            // Sul Mac le Statistiche sono una voce della sidebar (MIGLIORIE-GRAFICHE M1, M6).
             Text("Statistiche").tag(HistorySegment.statistics)
+            #endif
         }
         .pickerStyle(.segmented)
         .labelsHidden()

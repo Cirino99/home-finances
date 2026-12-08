@@ -33,12 +33,19 @@ public struct AccountsView: View {
         ) { selection in
             AccountsListView(repositories: repositories, selection: selection)
         } destination: { route in
-            destination(route)
+            AccountsDestination(route: route, repositories: repositories)
         }
     }
+}
 
-    @ViewBuilder
-    private func destination(_ route: AccountsRoute) -> some View {
+/// Ciò che apre una route di Conti: un conto, i suoi movimenti, un movimento, un asset, l'anagrafica degli
+/// strumenti. La stessa nel tab Conti e nella finestra del Mac (MIGLIORIE-GRAFICHE M1).
+struct AccountsDestination: View {
+    let route: AccountsRoute
+    let repositories: AccountsRepositories
+    @Environment(AppRouter.self) private var router
+
+    var body: some View {
         switch route {
         case .account(let id):
             AccountDetailView(accountID: id, repositories: repositories)
@@ -73,6 +80,53 @@ public struct AccountsView: View {
         }
     }
 }
+
+#if os(macOS)
+/// Un conto, o l'anagrafica degli strumenti, scelto nella sidebar del Mac (MIGLIORIE-GRAFICHE M1): il primo elemento
+/// di `router.accountsPath` è la voce della sidebar, il resto si apre nello stesso stack con "Indietro".
+public struct MacAccountsView: View {
+    private let repositories: AccountsRepositories
+    @Environment(AppRouter.self) private var router
+
+    public init(
+        operations: any OperationRepository,
+        transfers: any TransferRepository,
+        movements: any MovementRepository,
+        assets: any AssetRepository,
+        instruments: any InstrumentRepository
+    ) {
+        repositories = AccountsRepositories(
+            operations: operations, transfers: transfers, movements: movements, assets: assets, instruments: instruments
+        )
+    }
+
+    public var body: some View {
+        if let root = router.accountsPath.first {
+            NavigationStack(path: stackPath) {
+                AccountsDestination(route: root, repositories: repositories)
+                    .navigationDestination(for: AccountsRoute.self) { route in
+                        AccountsDestination(route: route, repositories: repositories)
+                    }
+            }
+            .id(root)
+        } else {
+            ContentUnavailableView("Seleziona un conto", systemImage: "building.columns")
+        }
+    }
+
+    /// Ciò che si è aperto sopra la voce della sidebar.
+    private var stackPath: Binding<[AccountsRoute]> {
+        Binding(
+            get: { Array(router.accountsPath.dropFirst()) },
+            set: { newPath in
+                if let root = router.accountsPath.first {
+                    router.accountsPath = [root] + newPath
+                }
+            }
+        )
+    }
+}
+#endif
 
 /// Elimina un movimento da un elenco del tab Conti (PIANO-GRAFICA § 2.5): come nello Storico, chiude prima
 /// il suo dettaglio, se è aperto, perché non avrebbe più nulla da mostrare.

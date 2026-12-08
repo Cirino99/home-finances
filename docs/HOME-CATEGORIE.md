@@ -24,7 +24,7 @@
 ## Interazioni
 
 - **"Tutte"** in alto a destra apre le Statistiche del mese con l'elenco completo.
-- **Tocco su una categoria**: apre i movimenti di quella categoria nel mese.
+- **Tocco su una categoria**: apre i movimenti di quella categoria nel mese, sopra le Statistiche dello stesso mese: "Indietro" riporta alle Statistiche, qualunque fosse l'ultima vista dello Storico.
 - **Tocco su "Altre N categorie"**: apre le Statistiche del mese, come "Tutte".
 
 ## Casi limite
@@ -42,5 +42,5 @@
 ## Note di realizzazione
 
 - **iPad in verticale:** le regole non lo nominano; mostra 4 righe, come iPhone. L'orientamento si ricava dalla forma dell'elenco (più largo che alto).
-- **Tocco su una categoria:** apre i movimenti nel tab Storico (`AppRouter.showCategory(_:in:)`), nella vista "Spesa · Dicembre 2026". La Home non dipende dal modulo dello Storico, che contiene l'elenco dei movimenti.
+- **Tocco su una categoria:** apre nello Storico le Statistiche del mese e sopra i movimenti della categoria ("Spesa · Dicembre 2026"), con `AppRouter.showCategory(_:in:)`. Sempre lì, qualunque fosse l'ultima vista dello Storico: sul Mac la vista resta al centro. La Home non dipende dal modulo dello Storico, che contiene l'elenco dei movimenti.
 - **"Tutte" e "Altre":** aprono il segmento Statistiche dello Storico sul mese mostrato in Home (`AppRouter.showStatistics(_:)`).

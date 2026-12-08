@@ -541,9 +541,9 @@ Il trasferimento sta nello stesso menu "+": dal dettaglio di un conto parte già
 
 | | iPhone | iPad | Mac |
 |---|---|---|---|
-| Navigazione principale | Tab bar in basso | Tab bar in alto, comprimibile in sidebar | Sidebar |
-| Storico | Stack: elenco → dettaglio | `NavigationSplitView` | Due colonne ridimensionabili (§ 7.3) |
-| Conti | Stack: elenco → dettaglio conto | `NavigationSplitView` | Due colonne ridimensionabili, come lo Storico |
+| Navigazione principale | Tab bar in basso | Tab bar in alto, comprimibile in sidebar | `NavigationSplitView` (MIGLIORIE-GRAFICHE M1): sidebar con Riepilogo, Movimenti, Statistiche, i conti con il saldo, gli archiviati con un saldo (richiudibili), Strumenti, e il patrimonio in fondo; al centro la voce scelta. "Gestisci conti…" dal menu contestuale di un conto |
+| Storico | Stack: elenco → dettaglio | `NavigationSplitView` | Movimenti: due colonne ridimensionabili (§ 7.3), senza il segmento Statistiche, che è una voce della sidebar (M1) |
+| Conti | Stack: elenco → dettaglio conto | `NavigationSplitView` | Il conto scelto nella sidebar al centro, con quello che apre nello stesso stack e "Indietro" (M1) |
 | Editor | Sheet `.large` | Sheet `.formSheet` | Sheet sulla finestra, di due sole misure minime: modulo (460 × 560) e modulo breve (420 × 320) |
 | Impostazioni | Ingranaggio in toolbar Home → sheet | Come iPhone | Scena `Settings` (⌘,) con i riquadri a schede, senza navigazione (MIGLIORIE-GRAFICHE M3, § 8.6) |
 | Blocco | Overlay a tutto schermo | Overlay a tutto schermo | Overlay sulla finestra + ⌃⌘L |

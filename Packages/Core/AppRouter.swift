@@ -118,7 +118,14 @@ public final class AppRouter {
     public var editor: EditorRequest?
     /// Dettagli aperti dalla Home (§ 8.2).
     public var homePath: [HomeRoute] = []
-    public var historySegment: HistorySegment = .operations
+    /// Cambiando segmento il percorso si svuota: le righe di un altro segmento non possono restare selezionate.
+    /// Qui e non nella vista: chi cambia segmento e percorso insieme, come `showCategory`, li ritrova come li ha
+    /// lasciati, invece di vedersi svuotare il percorso dopo.
+    public var historySegment: HistorySegment = .operations {
+        didSet {
+            if historySegment != oldValue { historyPath = [] }
+        }
+    }
     public var historyPath: [HistoryRoute] = []
     /// Periodo chiesto alle Statistiche dello Storico da fuori, per esempio da "Tutte" in Home (G2).
     /// Le Statistiche lo leggono, lo applicano e lo azzerano.
@@ -175,9 +182,13 @@ public final class AppRouter {
         pendingStatisticsPeriod = period
     }
 
-    /// Una categoria delle spese in Home (G2): i suoi movimenti nel mese, nello Storico.
+    /// Una categoria delle spese in Home (G2): le Statistiche dello stesso mese e sopra i movimenti della categoria.
+    /// Sempre lì, qualunque fosse l'ultima vista dello Storico; "Indietro" riporta alle Statistiche, come da una riga
+    /// delle Statistiche stesse.
     public func showCategory(_ category: CategoryID, in period: StatisticsPeriod) {
         selectedTab = .history
+        historySegment = .statistics
+        pendingStatisticsPeriod = period
         historyPath = [.category(category, period)]
     }
 

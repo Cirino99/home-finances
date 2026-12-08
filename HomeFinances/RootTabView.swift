@@ -33,7 +33,53 @@ struct RootTabView: View {
         #endif
     }
 
+    /// Su iPhone e iPad i tab; sul Mac la finestra a colonne con la sidebar (MIGLIORIE-GRAFICHE M1).
     var body: some View {
+        Group {
+            #if os(macOS)
+            MacMainView(database: database, router: router)
+            #else
+            tabs
+            #endif
+        }
+        .environment(\.isNewItemInTabAccessory, showsNewItemAccessory)
+        .environment(router)
+        .sensoryFeedback(.success, trigger: savedCount)
+        .sheet(item: $router.editor) { request in
+            editor(for: request)
+                .presentationSizing(.form)
+                // L'overlay della radice non copre gli sheet (§ 9).
+                .privacyCover(appLock.isPrivacyCovered)
+        }
+        // "Gestisci conti" dal tab Conti: la stessa schermata delle Impostazioni (§ 8.7).
+        .sheet(isPresented: $router.isAccountManagementPresented) {
+            NavigationStack {
+                AccountsCatalogView(
+                    repository: database.accounts,
+                    transfers: database.transfers,
+                    movements: database.movements
+                )
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Fine") { router.isAccountManagementPresented = false }
+                    }
+                }
+            }
+            .sheetFrame()
+            // Lo sheet è presentato da qui: non eredita l'ambiente impostato sul contenuto.
+            .environment(router)
+            .privacyCover(appLock.isPrivacyCovered)
+        }
+        .modifier(DataTransferPresenter(database: database, store: store, appLock: appLock, router: router))
+        .onAppear {
+            router.selectedTab = storedTab
+            router.historySegment = storedSegment
+        }
+        .onChange(of: router.selectedTab) { _, tab in storedTab = tab }
+        .onChange(of: router.historySegment) { _, segment in storedSegment = segment }
+    }
+
+    private var tabs: some View {
         TabView(selection: $router.selectedTab) {
             Tab("Home", systemImage: "house", value: AppTab.home) {
                 NavigationStack(path: $router.homePath) {
@@ -85,41 +131,6 @@ struct RootTabView: View {
             NewItemAccessory()
         }
         #endif
-        .environment(\.isNewItemInTabAccessory, showsNewItemAccessory)
-        .environment(router)
-        .sensoryFeedback(.success, trigger: savedCount)
-        .sheet(item: $router.editor) { request in
-            editor(for: request)
-                .presentationSizing(.form)
-                // L'overlay della radice non copre gli sheet (§ 9).
-                .privacyCover(appLock.isPrivacyCovered)
-        }
-        // "Gestisci conti" dal tab Conti: la stessa schermata delle Impostazioni (§ 8.7).
-        .sheet(isPresented: $router.isAccountManagementPresented) {
-            NavigationStack {
-                AccountsCatalogView(
-                    repository: database.accounts,
-                    transfers: database.transfers,
-                    movements: database.movements
-                )
-                .toolbar {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Fine") { router.isAccountManagementPresented = false }
-                    }
-                }
-            }
-            .sheetFrame()
-            // Lo sheet è presentato da qui: non eredita l'ambiente impostato sul contenuto.
-            .environment(router)
-            .privacyCover(appLock.isPrivacyCovered)
-        }
-        .modifier(DataTransferPresenter(database: database, store: store, appLock: appLock, router: router))
-        .onAppear {
-            router.selectedTab = storedTab
-            router.historySegment = storedSegment
-        }
-        .onChange(of: router.selectedTab) { _, tab in storedTab = tab }
-        .onChange(of: router.historySegment) { _, segment in storedSegment = segment }
     }
 
     /// Un solo sheet per tutti gli editor (§ 7.3): la richiesta dice quale mostrare.
