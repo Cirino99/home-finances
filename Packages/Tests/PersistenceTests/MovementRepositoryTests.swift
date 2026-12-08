@@ -249,3 +249,56 @@ extension MovementRepositoryTests {
         #expect(main.monthEndNetWorth(count: 1, through: november).first?.investments == 0)
     }
 }
+
+/// Totale netto di ogni giorno e mesi con movimenti, per lo Storico (MIGLIORIE-GRAFICHE G4).
+extension MovementRepositoryTests {
+    @Test func dayTotalsFollowTheFilters() async throws {
+        let fixture = try await Fixture()
+        let savings = try await fixture.addAccount(initialBalance: 1_000)
+        try await fixture.addOperation(.income, amount: 500, on: "2026-11-01")
+        try await fixture.addOperation(.expense, amount: 120, on: "2026-11-01")
+        try await fixture.addOperation(.expense, amount: 30, on: "2026-11-02", account: savings)
+        try await fixture.addTransfer(amount: 200, on: "2026-11-02", from: savings, to: fixture.account)
+        _ = try await fixture.database.assets.createAsset(
+            AssetDraft(name: "ETF", symbol: "ETF", kind: .etf),
+            in: savings.id,
+            firstTrade: AssetTradeDraft(
+                kind: .buy, quantity: AssetUnits.perUnit, amount: 100, date: try #require(Day(string: "2026-11-02"))
+            )
+        )
+        let first = try #require(Day(string: "2026-11-01"))
+        let second = try #require(Day(string: "2026-11-02"))
+        let movements = fixture.database.movements
+
+        // Tutti i conti: i trasferimenti non contano, gli acquisti sì.
+        let all = try #require(try await movements.observeDayTotals(MovementQuery()).firstValue())
+        #expect(all[first] == 380)
+        // Valori attesi con un tipo esplicito: dentro `#expect` un'espressione confrontata con un opzionale non
+        // viene letta come `Int64`.
+        let allSecond: Int64 = -30 - 100
+        #expect(all[second] == allSecond)
+
+        // Un conto: il trasferimento conta con il segno visto dal conto.
+        let account = try #require(try await movements.observeDayTotals(MovementQuery(accountID: savings.id)).firstValue())
+        let accountSecond: Int64 = -30 - 200 - 100
+        #expect(account[second] == accountSecond)
+        #expect(account[first] == nil)
+
+        // Gli stessi filtri dell'elenco, senza pagine.
+        let expenses = try #require(
+            try await movements.observeDayTotals(MovementQuery(kind: .expense, limit: 1)).firstValue()
+        )
+        #expect(expenses[first] == -120)
+        #expect(expenses[second] == -30)
+    }
+
+    @Test func movementMonthsComeFromEveryKindOfMovement() async throws {
+        let fixture = try await Fixture()
+        let savings = try await fixture.addAccount(initialBalance: 1_000)
+        try await fixture.addOperation(.expense, amount: 10, on: "2026-11-05")
+        try await fixture.addTransfer(amount: 10, on: "2025-03-02", from: savings, to: fixture.account)
+
+        let months = try #require(try await fixture.database.movements.observeMovementMonths().firstValue())
+        #expect(months == [YearMonth(year: 2026, month: 11), YearMonth(year: 2025, month: 3)].compactMap(\.self))
+    }
+}

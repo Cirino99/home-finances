@@ -4,8 +4,9 @@
 
 > Documento base per lo sviluppo. Raccoglie le decisioni prese su piattaforme, stack, sicurezza, modello dati, navigazione e schermate.
 > Le voci marcate **[DA CONFERMARE]** sono proposte non ancora approvate.
-> Versione 1.34 — 8 dicembre 2026
+> Versione 1.35 — 8 dicembre 2026
 > **Modifiche:**
+> - 1.35 — migliorie grafiche, passo 9a (G4): Storico con ricerca sempre in vista, filtro Periodo (mese o anno qualsiasi con movimenti) e totale netto di ogni giorno; filtri nel menu su iPhone e iPad, a pillola sul Mac, anche nei Movimenti (§ 8.3).
 > - 1.34 — migliorie grafiche, passo 8b (C2): patrimonio con l'andamento a fine mese (6 mesi su iPhone e iPad, 12 sul Mac), asset valutati con l'ultimo prezzo noto o al costo di carico; riquadro Patrimonio nel Riepilogo del Mac, aperto dal totale in fondo alla sidebar; grafico del conto del Mac con il valore degli asset (§ 6.4, § 8.2, § 8.7).
 > - 1.33 — migliorie grafiche, passo 8a (C3, S5): tipo e colore del conto con la migrazione `v2`, icona del tipo nelle righe dei conti, negli editor e nei trasferimenti; colori delle categorie predefinite (§ 6.2, § 8.6, § 8.7, § 10.4).
 > - 1.32 — migliorie grafiche, passo 7d (M6): Statistiche del Mac con riepilogo, barre, andamento di 12 mesi e tabella delle categorie; nella vista Anno le tabelle dei mesi e degli anni; Movimenti del Mac senza i segmenti Mesi e Anni (§ 7.4, § 8.10).
@@ -609,13 +610,16 @@ Il database viene aperto e migrato all'avvio. Il passo della valuta compare finc
 **Toolbar:** titolo "Storico" + `Picker` a segmenti **Operazioni | Mesi | Anni | Statistiche** (default: Operazioni). Il segmento Statistiche (§ 8.10) parte dal mese corrente (MIGLIORIE-GRAFICHE S1). Anche le viste di un mese e di un anno hanno il pulsante **Statistiche**, che parte da quel periodo. Su iOS il titolo è grande ma fisso nella barra (`.inlineLarge`): con il selettore e la ricerca fissati sotto, un titolo che si comprime si alternava con quello piccolo nel rimbalzo in cima.
 
 **Segmento Operazioni:**
-- elenco di tutte le operazioni e dei trasferimenti, raggruppati per giorno con intestazioni ("Oggi", "Ieri", "Lunedì 26 ottobre");
+- elenco di tutte le operazioni e dei trasferimenti, raggruppati per giorno con intestazioni ("Oggi", "Ieri", "Lunedì 26 ottobre") e a destra il **totale netto del giorno** (MIGLIORIE-GRAFICHE G4): entrate − uscite delle righe con i filtri attivi, acquisti e vendite di asset compresi; i trasferimenti solo con il filtro per conto, con il segno visto dal conto. Con i soli trasferimenti e nessun conto non c'è totale. Il totale viene da una lettura raggruppata per giorno con gli stessi filtri, quindi è completo anche se il giorno continua nella pagina dopo;
 - `.searchable`: ricerca su nota, nome della categoria e nome del conto (per un trasferimento, dei due conti), nome e simbolo dell'asset. Parte 300 ms dopo l'ultima lettera, non a ogni lettera: scorre tutti i movimenti (ANALISI-DB § 4.1);
-- menu filtri in toolbar: tipo (Tutte/Entrate/Uscite/Trasferimenti/Investimenti), categoria, conto;
+- campo di ricerca sempre in vista sotto il selettore dei segmenti (G4);
+- **filtri** (G4): **Tipo** (Tutte/Entrate/Uscite/Trasferimenti/Investimenti), **Categoria** (non con trasferimenti e investimenti), **Conto** (con più di un conto) e **Periodo**: Tutti, gli ultimi 4 mesi, "Scegli mese…" e "Scegli anno…" tra tutti i mesi e gli anni con movimenti. In "Operazioni del mese" il periodo è quello della vista e il filtro Periodo non c'è;
+  - su iPhone e iPad nel menu **Filtri** della toolbar: una riga per filtro, con l'icona e sotto il valore scelto ("Categoria · Tutte"), che apre le sue scelte (le categorie con il loro simbolo, i conti con l'icona del tipo); in fondo "Togli i filtri". Sul pulsante, accanto all'icona, il numero dei filtri attivi.. Nessuna etichetta dei filtri sopra l'elenco: i filtri attivi si vedono dal numero sul pulsante e dai valori nel menu;
+  - sul Mac, nei movimenti di una categoria, come pillole in cima all'elenco: spenta la pillola mostra il nome con la freccia ("Categoria ▾"); accesa è piena, con il valore e la ✕ ("Luglio 2026 ✕"). Il titolo segue categoria e periodo scelti;
   - una categoria scelta esclude trasferimenti e investimenti, che non ne hanno;
   - "Investimenti" mostra acquisti, vendite e trasferimenti di asset; un trasferimento non ha importo né effetto sui totali, e con il filtro per conto compare per entrambi i conti; i carichi di asset già posseduti non sono movimenti di liquidità e compaiono solo nel dettaglio dell'asset;
   - il filtro per conto mostra i trasferimenti in cui il conto è origine o destinazione, con "−" se escono da quel conto e "+" se ci entrano. Senza filtro un trasferimento non ha segno;
-  - il filtro per conto attivo compare anche come etichetta sopra l'elenco, chiudibile con una ×;
+  - il filtro per conto attivo si vede nel menu Filtri, o sul Mac nella sua pillola, chiudibile con la ✕;
 - swipe a sinistra → **Elimina**, con conferma;
 - swipe a destra → **Modifica**;
 - menu contestuale con le stesse azioni (pressione prolungata su iPhone e iPad, clic secondario su Mac); su Mac anche selezione con tastiera e ⌫ per eliminare;
@@ -1021,7 +1025,7 @@ Con la cifratura (§ 5.7) il file controllato viene cifrato con la chiave del di
 - navigazione Anni → Mesi → Operazioni;
 - blocco al ritorno dal background, anche con aperti l'editor di trasferimento o Gestisci conti;
 - trasferimento dal tab Conti → saldi aggiornati nei due conti → presente nello Storico e tra le ultime operazioni della Home;
-- filtro per conto nello Storico: segno giusto sui trasferimenti in entrata e in uscita, etichetta "Conto: …" che si chiude con la ×;
+- filtro per conto nello Storico: segno giusto sui trasferimenti in entrata e in uscita, conto scelto visibile nel menu Filtri (sul Mac nella pillola, che si chiude con la ✕);
 - dettaglio di un conto → filtri a pillola → "Mostra tutti" con lo stesso filtro → dettaglio di un movimento → "Indietro" fino al conto; trasferimenti con "Verso …" e "Da …" e il segno giusto;
 - "Trasferisci" con un solo conto attivo → avviso e "Aggiungi un conto";
 - rimozione di un conto con saldo → avviso, "Trasferisci" e "Rimuovi comunque", anche dalla finestra delle Impostazioni su Mac;

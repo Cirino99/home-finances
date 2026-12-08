@@ -12,6 +12,29 @@ struct GRDBMovementRepository: MovementRepository {
         }
     }
 
+    func observeDayTotals(_ query: MovementQuery) -> AsyncThrowingStream<[Day: Int64], any Error> {
+        database.observe { db in
+            try Self.fetchDayTotals(query, in: db)
+        }
+    }
+
+    func observeMovementMonths() -> AsyncThrowingStream<[YearMonth], any Error> {
+        database.observe { db in
+            let sql = """
+                SELECT DISTINCT substr(date, 1, 7) AS month FROM (
+                    SELECT date FROM operation
+                    UNION ALL SELECT date FROM transfer
+                    UNION ALL SELECT date FROM asset_trade WHERE kind IN ('buy', 'sell')
+                    UNION ALL SELECT date FROM asset_transfer)
+                ORDER BY month DESC
+                """
+            return try String.fetchAll(db, sql: sql).map { text in
+                guard let month = YearMonth(string: text) else { throw PersistenceError.corruptedValue(column: "date") }
+                return month
+            }
+        }
+    }
+
     /// Liquidità, valore degli asset e patrimonio (§ 6.4), per tutti i conti.
     func observeBalances() -> AsyncThrowingStream<[AccountBalance], any Error> {
         database.observe { db in
@@ -229,10 +252,62 @@ struct GRDBMovementRepository: MovementRepository {
         """
 
     static func fetchMovements(_ query: MovementQuery, in db: Database) throws -> [MovementListItem] {
+        // Una parte non può contribuire alla pagina con più righe di quelle che la pagina contiene.
+        guard case let (parts, partArguments)? = union(query, partLimit: query.limit + query.offset) else { return [] }
+        var arguments = partArguments
+        // L'id rende stabile la paginazione tra righe con la stessa data e lo stesso istante di creazione.
+        let sql = """
+            SELECT * FROM (\(parts))
+            ORDER BY date DESC, created_at DESC, id DESC
+            LIMIT ? OFFSET ?
+            """
+        arguments += [query.limit, query.offset]
+        return try Row.fetchAll(db, sql: sql, arguments: arguments).map(MovementListItem.init(row:))
+    }
+
+    /// Entrate − uscite per giorno dei movimenti di `query`, tutte le pagine (MIGLIORIE-GRAFICHE G4): operazioni,
+    /// acquisti (−) e vendite (+); i trasferimenti solo con il filtro per conto, con il segno visto dal conto.
+    static func fetchDayTotals(_ query: MovementQuery, in db: Database) throws -> [Day: Int64] {
+        guard case let (parts, partArguments)? = union(query, partLimit: nil) else { return [:] }
+        var arguments = partArguments
+        let transferSign: String
+        if let accountID = query.accountID {
+            transferSign = "CASE WHEN to_account_id = ? THEN amount WHEN from_account_id = ? THEN -amount ELSE 0 END"
+            arguments = StatementArguments([accountID.databaseValue, accountID.databaseValue]) + arguments
+        } else {
+            transferSign = "0"
+        }
+        let sql = """
+            SELECT date, SUM(CASE movement_type
+                WHEN 'operation' THEN CASE kind WHEN 'income' THEN amount ELSE -amount END
+                WHEN 'asset_trade' THEN CASE kind WHEN 'sell' THEN amount ELSE -amount END
+                WHEN 'transfer' THEN \(transferSign)
+                ELSE 0 END) AS total
+            FROM (\(parts))
+            GROUP BY date
+            """
+        var totals: [Day: Int64] = [:]
+        for row in try Row.fetchAll(db, sql: sql, arguments: arguments) {
+            let text: String = row["date"]
+            guard let day = Day(string: text) else { throw PersistenceError.corruptedValue(column: "date") }
+            totals[day] = row["total"]
+        }
+        return totals
+    }
+
+    /// L'unione delle parti che `query` chiede, con i suoi argomenti; `nil` se non ne chiede nessuna. Con
+    /// `partLimit` ogni parte prende solo le righe che possono finire nella pagina; senza, tutte.
+    private static func union(_ query: MovementQuery, partLimit: Int?) -> (String, StatementArguments)? {
         var parts: [String] = []
         var arguments = StatementArguments()
-        // Una parte non può contribuire alla pagina con più righe di quelle che la pagina contiene.
-        let partLimit = query.limit + query.offset
+        func append(_ base: String, _ conditions: [String]) {
+            if let partLimit {
+                parts.append(limited(select(base, where: conditions)))
+                arguments += [partLimit]
+            } else {
+                parts.append(select(base, where: conditions))
+            }
+        }
         let searchPattern = query.searchText
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .flatMap { $0.isEmpty ? nil : "%\(GRDBOperationRepository.escapingLikeWildcards($0))%" }
@@ -260,8 +335,7 @@ struct GRDBMovementRepository: MovementRepository {
                 conditions.append(#"(o.note LIKE ? ESCAPE '\' OR c.name LIKE ? ESCAPE '\' OR a.name LIKE ? ESCAPE '\')"#)
                 arguments += [searchPattern, searchPattern, searchPattern]
             }
-            parts.append(limited(select(operationSelect, where: conditions)))
-            arguments += [partLimit]
+            append(operationSelect, conditions)
         }
 
         if query.includesTransfers {
@@ -278,8 +352,7 @@ struct GRDBMovementRepository: MovementRepository {
                 conditions.append(#"(t.note LIKE ? ESCAPE '\' OR fa.name LIKE ? ESCAPE '\' OR ta.name LIKE ? ESCAPE '\')"#)
                 arguments += [searchPattern, searchPattern, searchPattern]
             }
-            parts.append(limited(select(transferSelect, where: conditions)))
-            arguments += [partLimit]
+            append(transferSelect, conditions)
         }
 
         if query.includesAssetTrades {
@@ -296,8 +369,7 @@ struct GRDBMovementRepository: MovementRepository {
                 conditions.append(#"(t.note LIKE ? ESCAPE '\' OR s.name LIKE ? ESCAPE '\' OR s.symbol LIKE ? ESCAPE '\' OR a.name LIKE ? ESCAPE '\')"#)
                 arguments += [searchPattern, searchPattern, searchPattern, searchPattern]
             }
-            parts.append(limited(select(assetTradeSelect, where: conditions)))
-            arguments += [partLimit]
+            append(assetTradeSelect, conditions)
         }
 
         if query.includesAssetTransfers {
@@ -315,20 +387,11 @@ struct GRDBMovementRepository: MovementRepository {
                 conditions.append(#"(x.note LIKE ? ESCAPE '\' OR fs.name LIKE ? ESCAPE '\' OR fs.symbol LIKE ? ESCAPE '\' OR fa.name LIKE ? ESCAPE '\' OR ta.name LIKE ? ESCAPE '\')"#)
                 arguments += [searchPattern, searchPattern, searchPattern, searchPattern, searchPattern]
             }
-            parts.append(limited(select(assetTransferSelect, where: conditions)))
-            arguments += [partLimit]
+            append(assetTransferSelect, conditions)
         }
 
-        guard !parts.isEmpty else { return [] }
-
-        // L'id rende stabile la paginazione tra righe con la stessa data e lo stesso istante di creazione.
-        let sql = """
-            SELECT * FROM (\(parts.joined(separator: " UNION ALL ")))
-            ORDER BY date DESC, created_at DESC, id DESC
-            LIMIT ? OFFSET ?
-            """
-        arguments += [query.limit, query.offset]
-        return try Row.fetchAll(db, sql: sql, arguments: arguments).map(MovementListItem.init(row:))
+        guard !parts.isEmpty else { return nil }
+        return (parts.joined(separator: " UNION ALL "), arguments)
     }
 
     /// Ogni parte prende solo le righe che possono finire nella pagina, con il suo indice sulla data:

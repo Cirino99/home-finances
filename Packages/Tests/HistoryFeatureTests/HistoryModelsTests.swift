@@ -375,3 +375,69 @@ struct HistoryModelsTests {
         #expect(model.chartYears.first?.totals.balance == -10)
     }
 }
+
+/// Filtri a pillola e totale di ogni giorno (MIGLIORIE-GRAFICHE G4).
+extension HistoryModelsTests {
+    @Test func periodPillFiltersTheFullList() async throws {
+        try await add(.expense, amount: 1, on: "2026-09-30")
+        try await add(.expense, amount: 2, on: "2026-10-01")
+        try await add(.income, amount: 5, on: "2025-04-10")
+
+        let model = OperationListModel(month: nil, repositories: repositories)
+        #expect(model.showsPeriodFilter)
+        try await load(model, expecting: 3)
+
+        #expect(model.activeFilterCount == 0)
+        model.period = .month(try #require(YearMonth(year: 2026, month: 10)))
+        #expect(model.isFiltering)
+        #expect(model.activeFilterCount == 1)
+        try await load(model, expecting: 1)
+
+        // Anche prima c'era una riga sola: si aspetta quella giusta, non solo il loro numero.
+        model.period = .year(2025)
+        let yearTask = Task { await model.observeItems() }
+        try await waitUntil { model.items.count == 1 && model.items.first?.signedAmount(for: nil) == 5 }
+        yearTask.cancel()
+
+        model.clearFilters()
+        #expect(model.period == nil)
+        try await load(model, expecting: 3)
+
+        // I mesi del menu "Scegli mese…", dal più recente, e gli anni.
+        let task = Task { await model.observeMovementMonths() }
+        defer { task.cancel() }
+        try await waitUntil { model.movementMonths.count == 3 }
+        #expect(model.movementYears == [2026, 2025])
+    }
+
+    @Test func monthViewKeepsItsPeriod() async throws {
+        let october = try #require(YearMonth(year: 2026, month: 10))
+        let model = OperationListModel(month: october, repositories: repositories)
+        #expect(!model.showsPeriodFilter)
+        #expect(!model.isFiltering)
+        model.clearFilters()
+        #expect(model.period == .month(october))
+        // Il periodo della vista non è un filtro: il badge non lo conta.
+        model.kind = .expense
+        #expect(model.activeFilterCount == 1)
+    }
+
+    @Test func dayTotalsCoverEveryPage() async throws {
+        try await add(.expense, amount: 10, on: "2026-10-01")
+        try await add(.expense, amount: 20, on: "2026-10-01")
+        try await add(.income, amount: 100, on: "2026-10-01")
+
+        // Una riga per pagina: il totale del giorno conta anche le righe non ancora caricate.
+        let model = OperationListModel(month: nil, repositories: repositories, pageSize: 1)
+        try await load(model, expecting: 1)
+        let task = Task { await model.observeDayTotals() }
+        defer { task.cancel() }
+        let day = try #require(Day(string: "2026-10-01"))
+        try await waitUntil { model.dayTotal(day) != nil }
+        #expect(model.dayTotal(day) == 70)
+
+        // Con i soli trasferimenti e nessun conto non c'è un totale.
+        model.kind = .transfer
+        #expect(model.dayTotal(day) == nil)
+    }
+}

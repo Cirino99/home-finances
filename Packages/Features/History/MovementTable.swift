@@ -40,8 +40,23 @@ final class MovementTableModel {
 
     private(set) var month: YearMonth
     var filter: Filter = .all {
+        didSet {
+            updateFilter()
+            // Una categoria dell'altro tipo, o una qualsiasi con i trasferimenti, escluderebbe tutto.
+            if let categoryID, !visibleCategories.contains(where: { $0.id == categoryID }) {
+                self.categoryID = nil
+            }
+        }
+    }
+    /// Le pillole Categoria e Conto (MIGLIORIE-GRAFICHE G4); il periodo resta quello della toolbar.
+    var categoryID: CategoryID? {
         didSet { updateFilter() }
     }
+    var accountID: AccountID? {
+        didSet { updateFilter() }
+    }
+    private(set) var categories: [OperationCategory] = []
+    private(set) var accounts: [Account] = []
     var searchText = "" {
         didSet { updateFilter() }
     }
@@ -96,7 +111,24 @@ final class MovementTableModel {
     }
 
     private func updateFilter() {
-        pager.filter = MovementQuery(period: period, searchText: searchText, kind: filter.kind)
+        pager.filter = MovementQuery(
+            period: period, searchText: searchText, kind: filter.kind, categoryID: categoryID, accountID: accountID
+        )
+    }
+
+    /// Le categorie del tipo scelto; nessuna con i trasferimenti, che non ne hanno.
+    var visibleCategories: [OperationCategory] {
+        switch filter {
+        case .transfers: []
+        case .all: categories
+        case .income: categories.filter { $0.kind == .income }
+        case .expense: categories.filter { $0.kind == .expense }
+        }
+    }
+
+    /// Il filtro per conto serve solo con più conti, o se è già attivo.
+    var showsAccountFilter: Bool {
+        accounts.count > 1 || accountID != nil
     }
 
     /// La vista riavvia la lettura quando cambia: mese, filtro, ricerca o pagine.
@@ -180,10 +212,22 @@ final class MovementTableModel {
         await pager.observe()
     }
 
+    func observeCategories() async {
+        do {
+            for try await value in repositories.categories.observeCategories(includingArchived: true) {
+                categories = value
+            }
+        } catch {
+            otherLoadFailed = true
+        }
+    }
+
+    /// I conti, per la pillola Conto, e la valuta dell'app.
     func observeCurrency() async {
         do {
             for try await value in repositories.accounts.observeAccounts(includingArchived: true) {
                 currency = value.first?.currency
+                accounts = value
             }
         } catch {
             otherLoadFailed = true

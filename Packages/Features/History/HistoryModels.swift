@@ -28,14 +28,28 @@ final class OperationListModel {
         var id: Day { day }
     }
 
-    let period: StatisticsPeriod?
+    /// Il mese o l'anno mostrato: il filtro Periodo (MIGLIORIE-GRAFICHE G4), fisso in "Operazioni del mese".
+    var period: StatisticsPeriod? {
+        didSet { updateFilter() }
+    }
     /// Aperta da una riga delle Statistiche: la categoria è il soggetto della vista, non un filtro in più.
     let isCategoryView: Bool
+    /// "Operazioni del mese", aperta da un mese: il periodo è quello della vista, con il suo riepilogo.
+    let isMonthView: Bool
 
     /// Il mese di "Operazioni del mese", con il suo riepilogo.
     var month: YearMonth? {
-        if case .month(let month) = period { month } else { nil }
+        guard isMonthView, case .month(let month) = period else { return nil }
+        return month
     }
+
+    /// La pillola Periodo, dove il periodo non lo decide la vista.
+    var showsPeriodFilter: Bool {
+        !isMonthView
+    }
+
+    /// Mesi proposti come scorciatoie nel menu del periodo, dal corrente.
+    static let periodShortcutCount = 4
 
     var searchText = "" {
         didSet { updateFilter() }
@@ -61,12 +75,18 @@ final class OperationListModel {
     private(set) var totals = PeriodTotals()
     private(set) var categories: [OperationCategory] = []
     private(set) var accounts: [Account] = []
+    /// Entrate − uscite di ogni giorno con i filtri attivi, di tutte le pagine (G4).
+    private(set) var dayTotals: [Day: Int64] = [:]
+    /// I mesi con movimenti, dal più recente: le scelte di "Scegli mese…" e "Scegli anno…".
+    private(set) var movementMonths: [YearMonth] = []
     /// Le letture fuori dal pager: totali, categorie, conti.
     private var otherLoadFailed = false
     /// Il testo dell'avviso dopo un'eliminazione non riuscita (PIANO-GRAFICA § 2.5).
     private(set) var deleteError: String?
 
     private let repositories: HistoryRepositories
+    private let searchDelay: Duration
+    private let currentMonth: YearMonth
 
     convenience init(
         month: YearMonth?,
@@ -74,7 +94,10 @@ final class OperationListModel {
         pageSize: Int = MovementQuery.defaultPageSize,
         searchDelay: Duration = .milliseconds(300)
     ) {
-        self.init(period: month.map(StatisticsPeriod.month), category: nil, repositories: repositories, pageSize: pageSize, searchDelay: searchDelay)
+        self.init(
+            period: month.map(StatisticsPeriod.month), category: nil, repositories: repositories,
+            pageSize: pageSize, searchDelay: searchDelay
+        )
     }
 
     init(
@@ -82,12 +105,17 @@ final class OperationListModel {
         category: CategoryID?,
         repositories: HistoryRepositories,
         pageSize: Int = MovementQuery.defaultPageSize,
-        searchDelay: Duration = .milliseconds(300)
+        searchDelay: Duration = .milliseconds(300),
+        now: Date = Date(),
+        calendar: Calendar = .current
     ) {
         self.period = period
         isCategoryView = category != nil
+        isMonthView = category == nil && period != nil
         categoryID = category
         self.repositories = repositories
+        self.searchDelay = searchDelay
+        currentMonth = YearMonth(containing: now, calendar: calendar)
         pager = MovementPager(
             filter: MovementQuery(period: period, searchText: "", categoryID: category),
             movements: repositories.movements,
@@ -134,7 +162,43 @@ final class OperationListModel {
     }
 
     var isFiltering: Bool {
-        kind != nil || categoryID != nil || accountID != nil
+        kind != nil || categoryID != nil || accountID != nil || (showsPeriodFilter && period != nil)
+    }
+
+    /// Quanti filtri sono attivi: il badge sul pulsante Filtri (G4). Il periodo conta solo dove si sceglie.
+    var activeFilterCount: Int {
+        [kind != nil, categoryID != nil, accountID != nil, showsPeriodFilter && period != nil].count(where: \.self)
+    }
+
+    /// I filtri senza pagine: la lettura dei totali per giorno riparte quando cambiano.
+    var filter: MovementQuery {
+        pager.filter
+    }
+
+    /// Con i soli trasferimenti e nessun conto non c'è un totale: visti da fuori non cambiano nulla.
+    var showsDayTotals: Bool {
+        !(kind == .transfer && accountID == nil)
+    }
+
+    /// Il totale di un giorno per l'intestazione; `nil` se non si mostra o non è ancora arrivato.
+    func dayTotal(_ day: Day) -> Int64? {
+        showsDayTotals ? dayTotals[day] : nil
+    }
+
+    /// Le scorciatoie del menu del periodo: gli ultimi mesi fino al corrente.
+    var periodShortcuts: [YearMonth] {
+        var months: [YearMonth] = []
+        var next: YearMonth? = currentMonth
+        while let month = next, months.count < Self.periodShortcutCount {
+            months.append(month)
+            next = month.previous
+        }
+        return months
+    }
+
+    /// Gli anni con movimenti, dal più recente.
+    var movementYears: [Int] {
+        Array(Set(movementMonths.map(\.year))).sorted(by: >)
     }
 
     var isSearching: Bool {
@@ -169,6 +233,7 @@ final class OperationListModel {
         kind = nil
         categoryID = nil
         accountID = nil
+        if showsPeriodFilter { period = nil }
     }
 
     var deleteFailed: Bool {
@@ -191,6 +256,34 @@ final class OperationListModel {
 
     func observeItems() async {
         await pager.observe()
+    }
+
+    /// La vista la riavvia quando cambia `filter`; come la ricerca, aspetta che si smetta di scrivere.
+    func observeDayTotals() async {
+        if isSearching {
+            do {
+                try await Task.sleep(for: searchDelay)
+            } catch {
+                return
+            }
+        }
+        do {
+            for try await value in repositories.movements.observeDayTotals(filter) {
+                dayTotals = value
+            }
+        } catch {
+            otherLoadFailed = true
+        }
+    }
+
+    func observeMovementMonths() async {
+        do {
+            for try await value in repositories.movements.observeMovementMonths() {
+                movementMonths = value
+            }
+        } catch {
+            otherLoadFailed = true
+        }
     }
 
     /// Riepilogo in testa a "Operazioni del mese": entrate e uscite, senza i trasferimenti (§ 6.4).

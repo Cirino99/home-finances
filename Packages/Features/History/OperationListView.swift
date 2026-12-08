@@ -20,7 +20,7 @@ struct HistoryRouteRow<Content: View>: View {
 }
 
 #if os(iOS)
-/// Campo di ricerca sotto il picker dei segmenti.
+/// Campo di ricerca sotto il picker dei segmenti, sempre in vista (MIGLIORIE-GRAFICHE G4).
 struct HistorySearchField: View {
     @Binding var text: String
     let isFocused: FocusState<Bool>.Binding
@@ -45,7 +45,8 @@ struct HistorySearchField: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
-        .glassEffect(.regular.interactive(), in: .capsule)
+        // Il fondo dei campi di sistema, non il vetro: la barra sopra l'elenco è già quella di sistema (G4).
+        .background(.fill.tertiary, in: Capsule())
         .padding(.horizontal)
         .padding(.bottom, 8)
     }
@@ -78,6 +79,8 @@ struct OperationListView: View {
     /// Testo cercato nella barra di `HistoryRoot` su iPhone e iPad; `nil` se la ricerca è di questa vista.
     let searchText: Binding<String>?
     @FocusState private var isSearchFocused: Bool
+    /// "Scegli mese…" o "Scegli anno…" del filtro Periodo (G4).
+    @State private var periodChooser: PeriodChooser.Kind?
     @Environment(AppRouter.self) private var router
 
     init(
@@ -106,16 +109,22 @@ struct OperationListView: View {
                     PeriodSummary(totals: model.totals, currency: currency)
                 }
             }
-            if let account = model.filteredAccount {
-                Section {
-                    AccountFilterLabel(name: account.name) { model.accountID = nil }
-                }
+            #if os(macOS)
+            // Sul Mac i filtri a pillola, sempre in vista in cima all'elenco (MIGLIORIE-GRAFICHE G4).
+            Section {
+                filterPills
+                    .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
             }
+            #endif
             ForEach(model.sections) { section in
-                Section(DayFormat.sectionTitle(section.day, today: today)) {
+                Section {
                     ForEach(section.items) { item in
                         row(item)
                     }
+                } header: {
+                    dayHeader(section.day)
                 }
             }
             if model.hasMore {
@@ -143,9 +152,16 @@ struct OperationListView: View {
         #endif
         .onAppear(perform: focusSearchIfPending)
         .onChange(of: router.isSearchPending) { focusSearchIfPending() }
+        #if os(iOS)
         .toolbar {
             ToolbarItem(placement: .automatic) {
                 filterMenu
+            }
+        }
+        #endif
+        .sheet(item: $periodChooser) { kind in
+            PeriodChooser(kind: kind, months: model.movementMonths, selection: model.period) { period in
+                model.period = period
             }
         }
         .movementDeletionAlert(Binding(get: { model.deleteError }, set: { _ in model.clearDeleteFailure() }))
@@ -164,22 +180,44 @@ struct OperationListView: View {
         .task { await model.observeTotals() }
         .task { await model.observeCategories() }
         .task { await model.observeAccounts() }
+        .task(id: model.filter) { await model.observeDayTotals() }
+        .task { await model.observeMovementMonths() }
+    }
+
+    /// "Oggi" e a destra entrate − uscite del giorno, con i filtri attivi (G4).
+    private func dayHeader(_ day: Day) -> some View {
+        HStack {
+            Text(DayFormat.sectionTitle(day, today: today))
+            Spacer()
+            if let total = model.dayTotal(day), let currency = model.currency {
+                let text = MoneyFormat.string(minorUnits: total, currency: currency, signed: true)
+                Text(text)
+                    .monospacedDigit()
+                    .accessibilityLabel("Totale del giorno \(text)")
+            }
+        }
     }
 
     private var today: Day {
         Day(containing: Date())
     }
 
-    /// "Spesa · Dicembre 2026" per i movimenti di una categoria (S3); `nil` nelle altre viste, che hanno il
-    /// titolo da chi le mostra.
+    /// "Spesa · Dicembre 2026" per i movimenti di una categoria (S3), che seguono le pillole; `nil` nelle altre
+    /// viste, che hanno il titolo da chi le mostra.
     private var categoryViewTitle: String? {
-        guard model.isCategoryView, let period = model.period else { return nil }
-        let periodTitle = switch period {
+        guard model.isCategoryView else { return nil }
+        let parts = [
+            model.categories.first(where: { $0.id == model.categoryID })?.name,
+            model.period.map(Self.periodTitle),
+        ].compactMap(\.self)
+        return parts.isEmpty ? String(localized: "Movimenti") : parts.joined(separator: " · ")
+    }
+
+    private static func periodTitle(_ period: StatisticsPeriod) -> String {
+        switch period {
         case .month(let month): DayFormat.monthTitle(month)
         case .year(let year): String(year)
         }
-        guard let name = model.categories.first(where: { $0.id == model.categoryID })?.name else { return periodTitle }
-        return "\(name) · \(periodTitle)"
     }
 
     /// Solo dall'elenco completo, non da "Operazioni del mese". Se la ricerca sta nella barra di
@@ -231,68 +269,237 @@ struct OperationListView: View {
         }
     }
 
-    private var filterMenu: some View {
+    // MARK: Filtri (G4)
+
+    #if os(macOS)
+    /// Tipo, Categoria, Conto e Periodo. Quelli che non servono non compaiono: la categoria con trasferimenti e
+    /// investimenti, il conto con un conto solo, il periodo dove lo decide la vista.
+    private var filterPills: some View {
         @Bindable var model = model
-        return Menu {
-            Picker("Tipo", selection: $model.kind) {
-                Text("Tutte").tag(MovementKind?.none)
-                Text("Entrate").tag(MovementKind?.some(.income))
-                Text("Uscite").tag(MovementKind?.some(.expense))
-                Text("Trasferimenti").tag(MovementKind?.some(.transfer))
-                Text("Investimenti").tag(MovementKind?.some(.investment))
-            }
-            // Trasferimenti e investimenti non hanno categoria (§ 8.3).
-            if model.kind != .transfer, model.kind != .investment {
-                Picker("Categoria", selection: $model.categoryID) {
-                    Text("Tutte").tag(CategoryID?.none)
-                    ForEach(model.visibleCategories) { category in
-                        Text(category.name).tag(CategoryID?.some(category.id))
+        return ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                MenuPill(String(localized: "Tipo"), value: model.kind.map(Self.kindTitle), onClear: { model.kind = nil }) {
+                    Picker("Tipo", selection: $model.kind) {
+                        Text("Tutti").tag(MovementKind?.none)
+                        ForEach([MovementKind.income, .expense, .transfer, .investment], id: \.self) { kind in
+                            Text(Self.kindTitle(kind)).tag(MovementKind?.some(kind))
+                        }
+                    }
+                    .pickerStyle(.inline)
+                }
+                if !model.visibleCategories.isEmpty || model.categoryID != nil {
+                    MenuPill(
+                        String(localized: "Categoria"),
+                        value: model.categories.first { $0.id == model.categoryID }?.name,
+                        onClear: { model.categoryID = nil }
+                    ) {
+                        Picker("Categoria", selection: $model.categoryID) {
+                            Text("Tutte").tag(CategoryID?.none)
+                            ForEach(model.visibleCategories) { category in
+                                Label(category.name, systemImage: category.symbol).tag(CategoryID?.some(category.id))
+                            }
+                        }
+                        .pickerStyle(.inline)
+                    }
+                }
+                if model.showsAccountFilter {
+                    MenuPill(String(localized: "Conto"), value: model.filteredAccount?.name, onClear: { model.accountID = nil }) {
+                        Picker("Conto", selection: $model.accountID) {
+                            Text("Tutti").tag(AccountID?.none)
+                            ForEach(model.accounts) { account in
+                                AccountLabel(account).tag(AccountID?.some(account.id))
+                            }
+                        }
+                        .pickerStyle(.inline)
+                    }
+                }
+                if model.showsPeriodFilter {
+                    MenuPill(String(localized: "Periodo"), value: model.period.map(Self.periodTitle), onClear: { model.period = nil }) {
+                        periodMenu
                     }
                 }
             }
+            .padding(.vertical, 4)
+        }
+        .scrollClipDisabled()
+    }
+    #endif
+
+    #if os(iOS)
+    /// Il menu Filtri di iPhone e iPad: una riga per filtro, con l'icona e sotto il valore scelto; ogni riga apre
+    /// le sue scelte. Il menu resta corto con qualunque numero di categorie, e si vede subito cosa è filtrato.
+    private var filterMenu: some View {
+        @Bindable var model = model
+        return Menu {
+            Picker(selection: $model.kind) {
+                Text("Tutte").tag(MovementKind?.none)
+                Label("Entrate", systemImage: "arrow.down.circle").tag(MovementKind?.some(.income))
+                Label("Uscite", systemImage: "arrow.up.circle").tag(MovementKind?.some(.expense))
+                Label("Trasferimenti", systemImage: "arrow.left.arrow.right").tag(MovementKind?.some(.transfer))
+                Label("Investimenti", systemImage: "chart.line.uptrend.xyaxis").tag(MovementKind?.some(.investment))
+            } label: {
+                Label("Tipo", systemImage: "arrow.up.arrow.down")
+            }
+            .pickerStyle(.menu)
+            // Trasferimenti e investimenti non hanno categoria (§ 8.3).
+            if model.kind != .transfer, model.kind != .investment {
+                Picker(selection: $model.categoryID) {
+                    Text("Tutte").tag(CategoryID?.none)
+                    ForEach(model.visibleCategories) { category in
+                        Label(category.name, systemImage: category.symbol).tag(CategoryID?.some(category.id))
+                    }
+                } label: {
+                    Label("Categoria", systemImage: "tag")
+                }
+                .pickerStyle(.menu)
+            }
             if model.showsAccountFilter {
-                Picker("Conto", selection: $model.accountID) {
+                Picker(selection: $model.accountID) {
                     Text("Tutti").tag(AccountID?.none)
                     ForEach(model.accounts) { account in
-                        Text(account.name).tag(AccountID?.some(account.id))
+                        AccountLabel(account).tag(AccountID?.some(account.id))
                     }
+                } label: {
+                    Label("Conto", systemImage: "building.columns")
+                }
+                .pickerStyle(.menu)
+            }
+            if model.showsPeriodFilter {
+                Menu {
+                    periodMenu
+                } label: {
+                    Label("Periodo", systemImage: "calendar")
+                    Text(model.period.map(Self.periodTitle) ?? String(localized: "Tutti"))
                 }
             }
             if model.isFiltering {
                 Divider()
-                Button("Togli i filtri") { model.clearFilters() }
+                Button("Togli i filtri", systemImage: "xmark.circle") { model.clearFilters() }
             }
         } label: {
-            Label(
-                "Filtri",
-                systemImage: model.isFiltering
+            // Icona e numero dei filtri attivi uno accanto all'altro, come vista propria: nella toolbar di un
+            // `Label` resta solo il simbolo, e un numero disegnato sopra non si vedeva.
+            HStack(spacing: 4) {
+                Image(systemName: model.isFiltering
                     ? "line.3.horizontal.decrease.circle.fill"
-                    : "line.3.horizontal.decrease.circle"
-            )
+                    : "line.3.horizontal.decrease.circle")
+                if model.activeFilterCount > 0 {
+                    Text(model.activeFilterCount, format: .number)
+                        .font(.subheadline.bold())
+                        .monospacedDigit()
+                }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Filtri")
+        }
+        .accessibilityValue(
+            model.activeFilterCount == 0
+                ? String(localized: "Nessun filtro")
+                : String(localized: "\(model.activeFilterCount) attivi")
+        )
+    }
+    #endif
+
+    /// Tutti, gli ultimi mesi, poi un mese o un anno qualsiasi tra quelli con movimenti.
+    @ViewBuilder
+    private var periodMenu: some View {
+        Button("Tutti") { model.period = nil }
+        Section {
+            ForEach(model.periodShortcuts, id: \.self) { month in
+                Button(DayFormat.monthTitle(month)) { model.period = .month(month) }
+            }
+        }
+        Section {
+            Button("Scegli mese…") { periodChooser = .month }
+            Button("Scegli anno…") { periodChooser = .year }
+        }
+    }
+
+    private static func kindTitle(_ kind: MovementKind) -> String {
+        switch kind {
+        case .income: String(localized: "Entrate")
+        case .expense: String(localized: "Uscite")
+        case .transfer: String(localized: "Trasferimenti")
+        case .investment: String(localized: "Investimenti")
         }
     }
 }
 
-/// Filtro per conto attivo, visibile anche fuori dal menu (§ 8.3). La × lo toglie.
-private struct AccountFilterLabel: View {
-    let name: String
-    let onClear: () -> Void
+/// "Scegli mese…" e "Scegli anno…" del filtro Periodo (G4): i mesi, o gli anni, che hanno movimenti, dal più recente.
+private struct PeriodChooser: View {
+    enum Kind: String, Identifiable {
+        case month
+        case year
+
+        var id: Self { self }
+    }
+
+    let kind: Kind
+    let months: [YearMonth]
+    let selection: StatisticsPeriod?
+    let onPick: (StatisticsPeriod) -> Void
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        HStack {
-            Label {
-                Text("Conto: \(name)")
-            } icon: {
-                Image(systemName: "building.columns")
+        NavigationStack {
+            List {
+                switch kind {
+                case .month:
+                    ForEach(years, id: \.self) { year in
+                        Section(String(year)) {
+                            ForEach(months.filter { $0.year == year }, id: \.self) { month in
+                                choice(DayFormat.monthTitle(month), period: .month(month))
+                            }
+                        }
+                    }
+                case .year:
+                    ForEach(years, id: \.self) { year in
+                        choice(String(year), period: .year(year))
+                    }
+                }
             }
-            .foregroundStyle(.secondary)
-            Spacer()
-            Button("Togli il filtro per conto", systemImage: "xmark.circle.fill", action: onClear)
-                .labelStyle(.iconOnly)
-                .buttonStyle(.borderless)
-                .foregroundStyle(.secondary)
+            .overlay {
+                if months.isEmpty {
+                    ContentUnavailableView("Nessun movimento", systemImage: "tray")
+                }
+            }
+            .navigationTitle(kind == .month ? "Scegli mese" : "Scegli anno")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Annulla") { dismiss() }
+                }
+            }
         }
-        .font(.subheadline)
+        #if os(macOS)
+        .frame(minWidth: 320, minHeight: 400)
+        #endif
+    }
+
+    private var years: [Int] {
+        Array(Set(months.map(\.year))).sorted(by: >)
+    }
+
+    private func choice(_ title: String, period: StatisticsPeriod) -> some View {
+        Button {
+            onPick(period)
+            dismiss()
+        } label: {
+            HStack {
+                Text(title)
+                    .foregroundStyle(Color.primary)
+                Spacer()
+                if selection == period {
+                    Image(systemName: "checkmark")
+                        .foregroundStyle(.tint)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selection == period ? .isSelected : [])
     }
 }
 

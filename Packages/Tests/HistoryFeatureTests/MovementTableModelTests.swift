@@ -113,3 +113,34 @@ extension HistoryModelsTests {
         #expect(totals.expense == 100)
     }
 }
+
+/// Le pillole Categoria e Conto dei Movimenti del Mac (MIGLIORIE-GRAFICHE G4).
+extension HistoryModelsTests {
+    @Test func tableFiltersByCategoryAndAccount() async throws {
+        try await add(.expense, amount: 100, on: "2026-12-02")
+        try await add(.income, amount: 300, on: "2026-12-03")
+
+        let model = try tableModel()
+        let tasks = [
+            Task { await model.observeCategories() },
+            Task { await model.observeCurrency() },
+        ]
+        defer { tasks.forEach { $0.cancel() } }
+        try await loadTable(model, expecting: 2)
+        try await waitUntil { !model.categories.isEmpty }
+
+        model.categoryID = expense.id
+        #expect(model.query.categoryID == expense.id)
+        let task = Task { await model.observeItems() }
+        defer { task.cancel() }
+        try await waitUntil { model.items.count == 1 && model.items.first?.signedAmount(for: nil) == -100 }
+
+        // Con i trasferimenti nessuna categoria ha senso: la pillola si toglie da sola.
+        model.filter = .transfers
+        #expect(model.categoryID == nil)
+        #expect(model.visibleCategories.isEmpty)
+
+        model.accountID = account.id
+        #expect(model.query.accountID == account.id)
+    }
+}

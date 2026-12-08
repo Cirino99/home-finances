@@ -419,8 +419,9 @@ Ogni punto va provato in chiaro e in scuro, con le dimensioni di testo per l'acc
 | 7c | M5: conti del Mac | fatto | `f24ea75` |
 | 7d | M6, e via Mesi e Anni dai Movimenti del Mac | fatto | `5bb4b03` |
 | 8a | S5, C3: colori predefiniti, tipo e colore del conto | fatto | `0ee3f35` |
-| 8b | C2: patrimonio con andamento | fatto | – |
-| 9 | G4, M4 | da fare | – |
+| 8b | C2: patrimonio con andamento | fatto | `b38ea5a` |
+| 9a | G4: Storico con periodo, filtri e totale del giorno | fatto | – |
+| 9b | M4, accessibilità del PIN, Impostazioni nella sidebar dell'iPad | da fare | – |
 
 ### 7.1 Decisioni prese durante lo sviluppo
 
@@ -519,3 +520,12 @@ Ogni punto va provato in chiaro e in scuro, con le dimensioni di testo per l'acc
 - Un solo componente, `NetWorthCard` con `NetWorthChart` (DesignSystem), e un solo modello, `NetWorthModel` (Core): Conti su iPhone e iPad (6 mesi, senza assi), dettaglio del conto (6 mesi, con entrate e uscite del mese), Riepilogo del Mac (12 mesi, con gli assi). Il grafico del conto del Mac usa `NetWorthChart`.
 - Il totale in fondo alla sidebar del Mac è un pulsante: `AppRouter.showNetWorth()` apre il Riepilogo e lo fa scorrere fino al riquadro.
 - Variazione: patrimonio alla fine del mese in corso meno quello alla fine del mese prima della finestra ("+1.840,00 € in 6 mesi", "Invariato in 6 mesi").
+
+**Passo 9, in due sotto-passi:** 9a G4, 9b M4 con le migliorie del PIN e dell'iPad.
+
+**9a – Storico più veloce da filtrare**
+- Su iPhone e iPad resta il menu Filtri della toolbar, che dopo la prova è piaciuto più delle pillole, con in più il Periodo. Le etichette dei filtri sopra l'elenco (prima solo "Conto: …") sono tolte: i filtri attivi si vedono dal numero sul pulsante e dai valori nel menu. Il menu ha una riga per filtro con icona e valore scelto, che apre le sue scelte (`Picker` in stile `.menu`): resta corto con qualunque numero di categorie. Accanto all'icona del pulsante il numero dei filtri attivi (`activeFilterCount`): `ToolbarItem` non ha `badge`, e nella toolbar di un `Label` resta solo il simbolo. Le pillole (`MenuPill`, DesignSystem: spente "Nome ▾", accese piene con il valore e la ✕) sono solo sul Mac, nella prima riga dei movimenti di una categoria e nei Movimenti.
+- Periodo: Tutti, gli ultimi 4 mesi, "Scegli mese…" e "Scegli anno…" su tutti i mesi e gli anni con movimenti (`observeMovementMonths`). Non c'è in "Operazioni del mese", dove il periodo è quello della vista; c'è nei movimenti di una categoria, anche su Mac.
+- Totale netto del giorno nell'intestazione, da `observeDayTotals` con gli stessi filtri dell'elenco e senza pagine: completo anche quando il giorno continua nella pagina dopo. Operazioni e acquisti e vendite di asset; trasferimenti solo con il filtro per conto; nessun totale con i soli trasferimenti senza conto.
+- Movimenti del Mac: pillole Categoria e Conto accanto ai filtri per tipo; il periodo resta quello della toolbar. Totali e filtri stanno su una riga se c'è spazio; altrimenti i filtri vanno sotto entrate, uscite e saldo (e scorrono, se nemmeno lì bastano).
+- Il campo di ricerca non usa più `glassEffect`: ha il fondo dei campi di sistema.

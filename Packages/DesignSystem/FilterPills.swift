@@ -41,3 +41,67 @@ public struct FilterPills<Value: Hashable>: View {
         .scrollClipDisabled()
     }
 }
+
+/// Un filtro a pillola con un menu (MIGLIORIE-GRAFICHE G4). Spento mostra il nome del filtro con la freccia
+/// ("Categoria ▾"); acceso è pieno, con il valore scelto e la ✕ che lo toglie ("Spesa ✕"). Non solo il colore:
+/// cambiano anche il testo, il grassetto e la ✕.
+public struct MenuPill<MenuContent: View>: View {
+    private let title: String
+    private let value: String?
+    private let onClear: () -> Void
+    private let menu: MenuContent
+
+    /// - Parameters:
+    ///   - title: il nome del filtro, per esempio "Categoria".
+    ///   - value: il valore scelto, o `nil` se il filtro è spento.
+    public init(_ title: String, value: String?, onClear: @escaping () -> Void, @ViewBuilder menu: () -> MenuContent) {
+        self.title = title
+        self.value = value
+        self.onClear = onClear
+        self.menu = menu()
+    }
+
+    public var body: some View {
+        let isActive = value != nil
+        HStack(spacing: 2) {
+            Menu {
+                menu
+            } label: {
+                HStack(spacing: 4) {
+                    Text(value ?? title)
+                        .lineLimit(1)
+                    if !isActive {
+                        Image(systemName: "chevron.down")
+                            .font(.caption2.weight(.semibold))
+                            .accessibilityHidden(true)
+                    }
+                }
+                .padding(.leading, 14)
+                .padding(.trailing, isActive ? 4 : 14)
+                // Area toccabile di almeno 44 punti (MIGLIORIE-GRAFICHE § 5).
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .menuIndicator(.hidden)
+            .buttonStyle(.plain)
+            .accessibilityLabel(title)
+            .accessibilityValue(value ?? String(localized: "Tutti"))
+            if isActive {
+                Button(action: onClear) {
+                    Image(systemName: "xmark")
+                        .font(.caption.weight(.bold))
+                        .padding(.leading, 4)
+                        .padding(.trailing, 12)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(String(localized: "Togli il filtro \(title)"))
+            }
+        }
+        .font(.subheadline.weight(isActive ? .semibold : .regular))
+        .foregroundStyle(isActive ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
+        .background(isActive ? AnyShapeStyle(.tint) : AnyShapeStyle(.quaternary), in: Capsule())
+        .fixedSize()
+    }
+}

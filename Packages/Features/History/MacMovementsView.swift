@@ -72,30 +72,60 @@ struct MacMovementsView: View {
         .task(id: model.query) { await model.observeSearchTotals() }
         .task(id: model.month) { await model.observeMonthTotals() }
         .task { await model.observeCurrency() }
+        .task { await model.observeCategories() }
     }
 
     // MARK: Intestazione
 
+    /// Totali e filtri su una riga se c'è spazio; altrimenti i filtri vanno sotto i totali, invece di schiacciarli.
+    /// `ViewThatFits` qui va bene: l'intestazione non è una riga di un elenco (vedi `StatisticsView.controls`).
     private var header: some View {
-        HStack(alignment: .center, spacing: 28) {
-            if let totals = model.searchTotals, model.isSearching {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Risultati")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    Text(totals.count, format: .number)
-                        .font(.title3.weight(.semibold))
-                        .monospacedDigit()
-                }
-                .accessibilityElement(children: .combine)
-                amount("Entrate", value: totals.income, color: .income)
-                amount("Uscite", value: totals.expense, color: .expense)
-            } else {
-                amount("Entrate", value: model.monthTotals.income, color: .income)
-                amount("Uscite", value: model.monthTotals.expense, color: .expense)
-                amount("Saldo", value: model.monthTotals.balance, color: model.monthTotals.balance < 0 ? .expense : .primary, signed: true)
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .center, spacing: 28) {
+                totals
+                Spacer(minLength: 16)
+                filters
             }
-            Spacer()
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .center, spacing: 28) {
+                    totals
+                    Spacer(minLength: 0)
+                }
+                // Anche sotto può non bastare, per esempio con la finestra molto stretta: allora scorre.
+                ScrollView(.horizontal, showsIndicators: false) {
+                    filters
+                }
+                .scrollClipDisabled()
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+    }
+
+    /// Entrate, uscite e saldo del mese; durante la ricerca il numero dei risultati, con le loro entrate e uscite.
+    @ViewBuilder
+    private var totals: some View {
+        if let totals = model.searchTotals, model.isSearching {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Risultati")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Text(totals.count, format: .number)
+                    .font(.title3.weight(.semibold))
+                    .monospacedDigit()
+            }
+            .accessibilityElement(children: .combine)
+            amount("Entrate", value: totals.income, color: .income)
+            amount("Uscite", value: totals.expense, color: .expense)
+        } else {
+            amount("Entrate", value: model.monthTotals.income, color: .income)
+            amount("Uscite", value: model.monthTotals.expense, color: .expense)
+            amount("Saldo", value: model.monthTotals.balance, color: model.monthTotals.balance < 0 ? .expense : .primary, signed: true)
+        }
+    }
+
+    private var filters: some View {
+        HStack(spacing: 8) {
             FilterPills(
                 [
                     (MovementTableModel.Filter.all, "Tutti"),
@@ -106,9 +136,45 @@ struct MacMovementsView: View {
                 selection: Bindable(model).filter
             )
             .fixedSize()
+            categoryAndAccountPills
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
+        .fixedSize()
+    }
+
+    /// Categoria e Conto come nello Storico di iPhone e iPad (G4); il periodo è quello della toolbar.
+    @ViewBuilder
+    private var categoryAndAccountPills: some View {
+        @Bindable var model = model
+        if !model.visibleCategories.isEmpty || model.categoryID != nil {
+            MenuPill(
+                String(localized: "Categoria"),
+                value: model.categories.first { $0.id == model.categoryID }?.name,
+                onClear: { model.categoryID = nil }
+            ) {
+                Picker("Categoria", selection: $model.categoryID) {
+                    Text("Tutte").tag(CategoryID?.none)
+                    ForEach(model.visibleCategories) { category in
+                        Label(category.name, systemImage: category.symbol).tag(CategoryID?.some(category.id))
+                    }
+                }
+                .pickerStyle(.inline)
+            }
+        }
+        if model.showsAccountFilter {
+            MenuPill(
+                String(localized: "Conto"),
+                value: model.accounts.first { $0.id == model.accountID }?.name,
+                onClear: { model.accountID = nil }
+            ) {
+                Picker("Conto", selection: $model.accountID) {
+                    Text("Tutti").tag(AccountID?.none)
+                    ForEach(model.accounts) { account in
+                        AccountLabel(account).tag(AccountID?.some(account.id))
+                    }
+                }
+                .pickerStyle(.inline)
+            }
+        }
     }
 
     private func amount(_ title: LocalizedStringKey, value: Int64, color: Color, signed: Bool = false) -> some View {

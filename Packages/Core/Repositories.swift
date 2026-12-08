@@ -166,6 +166,12 @@ public protocol MovementRepository: Sendable {
     /// Con `account` `nil` tutti i conti, archiviati compresi: i trasferimenti tra conti non cambiano il totale.
     /// `nil` se il conto non c'è.
     func observeBalanceHistory(account: AccountID?) -> AsyncThrowingStream<BalanceHistory?, any Error>
+    /// Entrate − uscite per giorno dei movimenti di `query`, di tutte le pagine (MIGLIORIE-GRAFICHE G4): operazioni
+    /// e acquisti e vendite di asset; i trasferimenti solo con il filtro per conto, con il segno visto dal conto.
+    /// `limit` e `offset` non contano.
+    func observeDayTotals(_ query: MovementQuery) -> AsyncThrowingStream<[Day: Int64], any Error>
+    /// I mesi con almeno un movimento, dal più recente: le scelte del filtro Periodo (G4).
+    func observeMovementMonths() -> AsyncThrowingStream<[YearMonth], any Error>
 }
 
 public extension MovementRepository {
