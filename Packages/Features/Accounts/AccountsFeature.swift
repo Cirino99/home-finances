@@ -25,9 +25,6 @@ public struct AccountsView: View {
         @Bindable var router = router
         SplitNavigation(
             path: $router.accountsPath,
-            listWidthKey: "accountsListWidth",
-            defaultListWidth: 340,
-            listWidthRange: 260...560,
             placeholder: "Seleziona un conto",
             placeholderSymbol: "building.columns"
         ) { selection in

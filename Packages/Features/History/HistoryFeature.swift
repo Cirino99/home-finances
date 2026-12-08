@@ -29,11 +29,18 @@ public struct HistoryView: View {
 
     public var body: some View {
         @Bindable var router = router
+        #if os(macOS)
+        // Sul Mac un solo stack: Operazioni è la tabella con l'inspector, Mesi e Anni le viste di sempre, che
+        // aprono il periodo sopra di sé (MIGLIORIE-GRAFICHE M2).
+        NavigationStack(path: $router.historyPath) {
+            MacHistoryRoot(repositories: repositories)
+                .navigationDestination(for: HistoryRoute.self) { route in
+                    HistoryDestination(route: route, repositories: repositories)
+                }
+        }
+        #else
         SplitNavigation(
             path: $router.historyPath,
-            listWidthKey: "historyListWidth",
-            defaultListWidth: 360,
-            listWidthRange: 280...640,
             placeholder: "Seleziona un elemento",
             placeholderSymbol: "list.bullet.rectangle"
         ) { selection in
@@ -41,8 +48,47 @@ public struct HistoryView: View {
         } destination: { route in
             HistoryDestination(route: route, repositories: repositories)
         }
+        #endif
     }
 }
+
+#if os(macOS)
+/// I segmenti del Mac nella toolbar: Operazioni (la tabella), Mesi e Anni. Le Statistiche sono una voce della
+/// sidebar (M1).
+private struct MacHistoryRoot: View {
+    let repositories: HistoryRepositories
+    @Environment(AppRouter.self) private var router
+
+    var body: some View {
+        @Bindable var router = router
+        Group {
+            switch router.historySegment {
+            case .months:
+                MonthsListView(year: nil, repositories: repositories, selection: nil)
+                    .navigationTitle("Mesi")
+            case .years:
+                YearsListView(repositories: repositories, selection: nil)
+                    .navigationTitle("Anni")
+            case .operations, .statistics:
+                MacMovementsView(repositories: repositories)
+            }
+        }
+        .toolbar {
+            NewItemToolbarItem()
+            ToolbarItem(placement: .principal) {
+                Picker("Vista", selection: $router.historySegment) {
+                    Text("Operazioni").tag(HistorySegment.operations)
+                    Text("Mesi").tag(HistorySegment.months)
+                    Text("Anni").tag(HistorySegment.years)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .fixedSize()
+            }
+        }
+    }
+}
+#endif
 
 /// Ciò che apre una route dello Storico: un movimento, un mese, un anno, le Statistiche o i movimenti di una
 /// categoria. La stessa nello Storico e nelle Statistiche del Mac (MIGLIORIE-GRAFICHE M1).

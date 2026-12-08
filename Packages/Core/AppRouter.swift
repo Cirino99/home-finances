@@ -106,6 +106,8 @@ public enum DataTransferRequest: Equatable, Sendable {
     /// Report CSV di un periodo, dalle Statistiche (§ 8.10, § 10.5). Con `includesInvestments` falso acquisti e
     /// vendite di asset restano fuori dalle categorie, come nelle Statistiche (MIGLIORIE-GRAFICHE S4).
     case exportReport(StatisticsPeriod, includesInvestments: Bool)
+    /// CSV dei movimenti selezionati nella tabella del Mac (MIGLIORIE-GRAFICHE M2), con le colonne dell'export completo.
+    case exportMovements([MovementListItem])
     case undoImport
 }
 

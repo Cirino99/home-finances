@@ -4,8 +4,9 @@
 
 > Documento base per lo sviluppo. Raccoglie le decisioni prese su piattaforme, stack, sicurezza, modello dati, navigazione e schermate.
 > Le voci marcate **[DA CONFERMARE]** sono proposte non ancora approvate.
-> Versione 1.29 — 8 dicembre 2026
+> Versione 1.30 — 8 dicembre 2026
 > **Modifiche:**
+> - 1.30 — migliorie grafiche, passi 7a e 7b (M1, M2): finestra del Mac con sidebar (Riepilogo, Movimenti, Statistiche, conti, Strumenti, patrimonio); Movimenti in tabella con ricerca su tutti i periodi e inspector; dettagli dei movimenti in un contenitore comune; categoria dalla Home sempre sulle Statistiche (§ 7.4, § 8.3).
 > - 1.29 — migliorie grafiche, passo 6 (M3): Impostazioni del Mac nella scena `Settings` con i riquadri Generale, Sicurezza, Dati, Conti e Categorie; conti e categorie con + e −; versione e licenze in "Informazioni su Home Finances" (§ 7.4, § 8.6).
 > - 1.28 — migliorie grafiche, passo 5 di [MIGLIORIE-GRAFICHE.md](MIGLIORIE-GRAFICHE.md): movimenti del conto dentro Conti, con filtri a pillola, raggruppati per mese e "Mostra tutti" nello stesso stack, al posto di "Vedi tutti nello Storico"; "Trasferisci" nel dettaglio del conto su iPhone; sezione Investimenti con valore, profitto e strumenti (§ 7.1, § 7.3, § 8.7).
 > - 1.27 — migliorie grafiche, passi 1–4 di [MIGLIORIE-GRAFICHE.md](MIGLIORIE-GRAFICHE.md):
@@ -542,7 +543,7 @@ Il trasferimento sta nello stesso menu "+": dal dettaglio di un conto parte già
 | | iPhone | iPad | Mac |
 |---|---|---|---|
 | Navigazione principale | Tab bar in basso | Tab bar in alto, comprimibile in sidebar | `NavigationSplitView` (MIGLIORIE-GRAFICHE M1): sidebar con Riepilogo, Movimenti, Statistiche, i conti con il saldo, gli archiviati con un saldo (richiudibili), Strumenti, e il patrimonio in fondo; al centro la voce scelta. "Gestisci conti…" dal menu contestuale di un conto |
-| Storico | Stack: elenco → dettaglio | `NavigationSplitView` | Movimenti: due colonne ridimensionabili (§ 7.3), senza il segmento Statistiche, che è una voce della sidebar (M1) |
+| Storico | Stack: elenco → dettaglio | `NavigationSplitView` | Movimenti (M2): segmenti Operazioni, Mesi, Anni nella toolbar, senza Statistiche (voce della sidebar). Operazioni è una tabella di un mese alla volta con l'inspector a destra; Mesi e Anni aprono il periodo nello stesso stack |
 | Conti | Stack: elenco → dettaglio conto | `NavigationSplitView` | Il conto scelto nella sidebar al centro, con quello che apre nello stesso stack e "Indietro" (M1) |
 | Editor | Sheet `.large` | Sheet `.formSheet` | Sheet sulla finestra, di due sole misure minime: modulo (460 × 560) e modulo breve (420 × 320) |
 | Impostazioni | Ingranaggio in toolbar Home → sheet | Come iPhone | Scena `Settings` (⌘,) con i riquadri a schede, senza navigazione (MIGLIORIE-GRAFICHE M3, § 8.6) |
@@ -621,6 +622,13 @@ Il database viene aperto e migrato all'avvio. Il passo della valuta compare finc
 - elenco degli anni con almeno un'operazione;
 - riga: "2026", entrate, uscite, saldo;
 - tap → **Mesi dell'anno** (stesso formato del segmento Mesi, limitato a quell'anno) → Operazioni del mese.
+
+**Sul Mac** (MIGLIORIE-GRAFICHE M2) il segmento Operazioni è una tabella (`MacMovementsView`):
+- un mese alla volta, con ‹ ›, il menu del mese e i totali del mese sopra (entrate, uscite, saldo); i filtri a pillola Tutti, Entrate, Uscite, Trasferimenti;
+- colonne Data, Descrizione, Categoria, Conto, Importo, ordinabili con un clic sull'intestazione e ridimensionabili; importi allineati a destra con cifre a larghezza fissa;
+- ricerca nella toolbar: scrivendo cerca in tutti i periodi, con la data completa e sopra il numero di risultati, le entrate e le uscite di tutti i risultati; l'ambito "Solo <mese>" la riporta al mese aperto. Cancellandola si torna al mese. I risultati arrivano a pagine;
+- doppio clic modifica in un foglio, ⌫ elimina, il menu contestuale ha Modifica…, Esporta in CSV… ed Elimina; con più righe selezionate si eliminano (una sola conferma) o si esportano insieme;
+- inspector a destra, aperto la prima volta e poi come lo si lascia: il dettaglio del movimento scelto, con testata compatta e Modifica… ed Elimina in fondo; con più righe, quante sono, entrate, uscite ed "Elimina N movimenti…"; senza selezione, "Nessuna selezione".
 
 **Movimenti di una categoria** (MIGLIORIE-GRAFICHE S3): da una riga delle Statistiche, o da una categoria in Home. È la vista del segmento Operazioni filtrata sulla categoria e su un mese o un anno, con titolo "Spesa · Dicembre 2026" e senza riepilogo in testa.
 

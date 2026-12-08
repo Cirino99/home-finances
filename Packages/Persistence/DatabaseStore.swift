@@ -250,6 +250,13 @@ public final class DatabaseStore: DataTransferring {
         return destination
     }
 
+    /// `Home Finances selezione 2026-12-08 1530.csv`.
+    public func exportCSV(movements: [MovementListItem]) async throws -> URL {
+        let destination = try newTemporaryFolder().appending(path: exportFileName(extension: "csv", device: String(localized: "selezione")))
+        try CSVDocument.data(forMovements: movements).write(to: destination, options: .atomic)
+        return destination
+    }
+
     /// `Home Finances 2026-12.csv` o `Home Finances 2026.csv`.
     public func exportReport(for period: StatisticsPeriod, includesInvestments: Bool = true) async throws -> URL {
         let database = try currentDatabase()

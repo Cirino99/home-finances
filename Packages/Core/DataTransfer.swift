@@ -91,6 +91,8 @@ public protocol DataTransferring: AnyObject {
     func exportDatabase(password: String?) async throws -> URL
     /// Crea un CSV temporaneo. Va eliminato con `removeTemporaryFile`.
     func exportCSV() async throws -> URL
+    /// Crea un CSV temporaneo con soli `movements`, per esempio quelli selezionati (M2). Va eliminato con `removeTemporaryFile`.
+    func exportCSV(movements: [MovementListItem]) async throws -> URL
     /// Report CSV di un mese o di un anno (§ 10.5): riepilogo per categoria e movimenti del periodo.
     /// Con `includesInvestments` falso acquisti e vendite di asset non entrano nelle categorie (S4).
     /// Va eliminato con `removeTemporaryFile`.

@@ -1,9 +1,10 @@
 import SwiftUI
 
-/// Elenco e dettaglio delle sezioni con un percorso, come Storico e Conti (§ 7.3).
+/// Elenco e dettaglio delle sezioni con un percorso, come Storico e Conti (§ 7.3), su iPhone e iPad.
 ///
-/// `path` è l'unica fonte del percorso: su iPhone è lo stack; su iPad e Mac il primo elemento è
-/// la riga selezionata nell'elenco e il resto ciò che si apre nel dettaglio.
+/// `path` è l'unica fonte del percorso: su iPhone è lo stack; su iPad il primo elemento è la riga selezionata
+/// nell'elenco e il resto ciò che si apre nel dettaglio. Il Mac ha la sua finestra a colonne (MIGLIORIE-GRAFICHE
+/// M1, M2): lì, se qualcosa la usa ancora, è un solo stack come su iPhone.
 public struct SplitNavigation<Route: Hashable, Root: View, Destination: View>: View {
     @Binding private var path: [Route]
     private let placeholder: LocalizedStringKey
@@ -12,19 +13,11 @@ public struct SplitNavigation<Route: Hashable, Root: View, Destination: View>: V
     private let destination: (Route) -> Destination
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-    #else
-    @AppStorage private var listWidth: Double
-    private let listWidthRange: ClosedRange<Double>
     #endif
 
-    /// - Parameters:
-    ///   - listWidthKey: dove ricordare la larghezza dell'elenco su Mac, tra un avvio e l'altro.
-    ///   - root: l'elenco; riceve la selezione nelle colonne affiancate, `nil` nello stack.
+    /// - Parameter root: l'elenco; riceve la selezione nelle colonne affiancate, `nil` nello stack.
     public init(
         path: Binding<[Route]>,
-        listWidthKey: String,
-        defaultListWidth: Double,
-        listWidthRange: ClosedRange<Double>,
         placeholder: LocalizedStringKey,
         placeholderSymbol: String,
         @ViewBuilder root: @escaping (Binding<Route?>?) -> Root,
@@ -35,26 +28,10 @@ public struct SplitNavigation<Route: Hashable, Root: View, Destination: View>: V
         self.placeholderSymbol = placeholderSymbol
         self.root = root
         self.destination = destination
-        #if os(macOS)
-        _listWidth = AppStorage(wrappedValue: defaultListWidth, listWidthKey)
-        self.listWidthRange = listWidthRange
-        #endif
     }
 
     public var body: some View {
-        #if os(macOS)
-        // Niente `NavigationSplitView`: annidata nella sidebar dell'app, sposta il dettaglio
-        // verso destra lasciando un vuoto a sinistra. Affiancate così, le colonne restano al loro posto.
-        HStack(spacing: 0) {
-            NavigationStack {
-                root(selection)
-            }
-            .frame(width: listWidth)
-            ColumnResizeHandle(width: $listWidth, range: listWidthRange)
-            detail
-                .frame(minWidth: 280, maxWidth: .infinity, maxHeight: .infinity)
-        }
-        #else
+        #if os(iOS)
         if horizontalSizeClass == .regular {
             NavigationSplitView {
                 root(selection)
@@ -63,12 +40,18 @@ public struct SplitNavigation<Route: Hashable, Root: View, Destination: View>: V
                 detail
             }
         } else {
-            NavigationStack(path: $path) {
-                root(nil)
-                    .navigationDestination(for: Route.self, destination: destination)
-            }
+            stack
         }
+        #else
+        stack
         #endif
+    }
+
+    private var stack: some View {
+        NavigationStack(path: $path) {
+            root(nil)
+                .navigationDestination(for: Route.self, destination: destination)
+        }
     }
 
     private var selection: Binding<Route?> {
@@ -78,33 +61,6 @@ public struct SplitNavigation<Route: Hashable, Root: View, Destination: View>: V
         )
     }
 
-    #if os(macOS)
-    /// Mostra direttamente l'ultimo elemento del percorso, senza uno stack di navigazione:
-    /// con due stack affiancati, aprire un elemento nel dettaglio faceva sparire la lista.
-    ///
-    /// Niente barra propria sopra il dettaglio (PIANO-GRAFICA § 2.1): il titolo è il `navigationTitle`
-    /// del dettaglio, nella toolbar della finestra, e "Indietro" sta nella stessa toolbar, a sinistra,
-    /// dove il Mac mette la navigazione.
-    @ViewBuilder
-    private var detail: some View {
-        if let route = path.last {
-            destination(route)
-                .id(route)
-                .toolbar {
-                    if path.count > 1 {
-                        ToolbarItem(placement: .navigation) {
-                            Button("Indietro", systemImage: "chevron.left") {
-                                path.removeLast()
-                            }
-                            .keyboardShortcut("[", modifiers: .command)
-                        }
-                    }
-                }
-        } else {
-            ContentUnavailableView(placeholder, systemImage: placeholderSymbol)
-        }
-    }
-    #else
     /// Ciò che si è aperto dentro il dettaglio, oltre alla selezione.
     private var detailPath: Binding<[Route]> {
         Binding(
@@ -129,7 +85,6 @@ public struct SplitNavigation<Route: Hashable, Root: View, Destination: View>: V
             ContentUnavailableView(placeholder, systemImage: placeholderSymbol)
         }
     }
-    #endif
 }
 
 /// Elenco con selezione nella colonna di una split view, senza selezione in uno stack.

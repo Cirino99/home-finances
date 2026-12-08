@@ -9,7 +9,7 @@
 >
 > I mockup dello stato attuale sono ricostruiti dal codice: possono differire in qualche dettaglio da ciò che si vede sul dispositivo. Importi e nomi dei movimenti sono esempi inventati.
 >
-> Stato — 8 dicembre 2026: passi 1–6 del § 6 sviluppati (G1, G5, S1, S4, G3, G2, S2, S3, C1, C4, M3). Dettagli e decisioni nel § 7.
+> Stato — 8 dicembre 2026: passi 1–6 e 7a–7b del § 6 sviluppati (G1, G5, S1, S4, G3, G2, S2, S3, C1, C4, M3, M1, M2). Dettagli e decisioni nel § 7.
 > Regole collegate: [CONFRONTO-MEDIA.md](CONFRONTO-MEDIA.md) (confronto con la media degli ultimi 3 mesi, sostituisce il confronto col periodo precedente in G2, S2 e S3) e [HOME-CATEGORIE.md](HOME-CATEGORIE.md) (righe di "Spese per categoria" in Home).
 
 ## Sintesi
@@ -414,8 +414,9 @@ Ogni punto va provato in chiaro e in scuro, con le dimensioni di testo per l'acc
 | 4 | G2, S2, S3 | fatto | `1f96806` |
 | 5 | C1, C4 | fatto | `97f0a95` |
 | 6 | M3 | fatto | `039c84a` |
-| 7a | M1: sidebar e colonne del Mac | fatto, da provare sul Mac | – |
-| 7b–7d | M2, M5, M6 (con l'inspector di M1) | da fare | – |
+| 7a | M1: sidebar e colonne del Mac | fatto | `fb2825b` |
+| 7b | M2: Movimenti in tabella, inspector | fatto, da provare sul Mac | – |
+| 7c–7d | M5, M6 | da fare | – |
 | 8–9 | C2, C3, S5, G4, M4 | da fare | – |
 
 ### 7.1 Decisioni prese durante lo sviluppo
@@ -474,3 +475,10 @@ Ogni punto va provato in chiaro e in scuro, con le dimensioni di testo per l'acc
 - La voce scelta non ha uno stato suo: è il router (tab, segmento dello Storico, percorso di Conti). Così ⌘1/⌘2/⌘3, "Tutte" e le categorie in Home, "Mostra tutti" portano alla voce giusta senza codice in più.
 - Le destinazioni di Storico e Conti sono viste comuni (`HistoryDestination`, `AccountsDestination`), usate dai tab e dal Mac. Sul Mac un conto o gli strumenti si aprono in `MacAccountsView`, le Statistiche in `MacStatisticsView`, entrambe con il proprio stack e "Indietro".
 - Lo Storico sul Mac non ha più il segmento Statistiche. In 7a i Movimenti sono ancora lo Storico a due colonne; tabella e inspector arrivano con 7b, e con loro sparisce `ColumnResizeHandle`.
+
+**7b – Movimenti in tabella e inspector**
+- Sul Mac lo Storico è un solo stack con i segmenti Operazioni, Mesi, Anni nella toolbar. Operazioni è la tabella di un mese alla volta (`MacMovementsView`, `MovementTableModel`); Mesi e Anni sono le viste di sempre e aprono il periodo nello stesso stack. Mesi e Anni restano finché le Statistiche non li sostituiscono, in 7d.
+- Ricerca su tutti i periodi, con la data completa e i totali di tutti i risultati (numero, entrate, uscite); l'ambito "Solo <mese>" la riporta al mese. I risultati arrivano a pagine con `MovementPager`.
+- Inspector con il dettaglio del movimento. I quattro dettagli (operazione, trasferimento, acquisto o vendita, trasferimento di asset) usano un contenitore comune, `MovementDetail` (PULIZIA-CODICE § 2.1), con lo stile pagina per iPhone, iPad e gli stack del Mac, e lo stile inspector: niente titolo né toolbar, testata compatta, Modifica… ed Elimina in fondo.
+- Più righe selezionate: eliminazione con una conferma ed export CSV della selezione (`DataTransferRequest.exportMovements`).
+- `SplitNavigation` serve solo a iPhone e iPad; `ColumnResizeHandle` è eliminato.
