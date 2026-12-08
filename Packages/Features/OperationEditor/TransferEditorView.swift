@@ -128,13 +128,13 @@ public struct TransferEditorView: View {
         .scrollDismissesKeyboard(.interactively)
     }
 
-    /// Nome e saldo: chi trasferisce vuole sapere quanto c'è (§ 8.8).
-    private func accountLabel(_ account: Account) -> Text {
+    /// Icona, nome e saldo: chi trasferisce vuole sapere quanto c'è (§ 8.8).
+    private func accountLabel(_ account: Account) -> AccountLabel {
         guard let balance = model.balance(of: account.id) else {
-            return Text(verbatim: account.name)
+            return AccountLabel(account)
         }
         let amount = MoneyFormat.string(minorUnits: balance, currency: account.currency)
-        return Text(verbatim: "\(account.name) · \(amount)")
+        return AccountLabel(account, title: "\(account.name) · \(amount)")
     }
 
     private func cancel() {

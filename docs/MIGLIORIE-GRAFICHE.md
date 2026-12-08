@@ -417,8 +417,10 @@ Ogni punto va provato in chiaro e in scuro, con le dimensioni di testo per l'acc
 | 7a | M1: sidebar e colonne del Mac | fatto | `fb2825b` |
 | 7b | M2: Movimenti in tabella, inspector | fatto | `3b3a361` |
 | 7c | M5: conti del Mac | fatto | `f24ea75` |
-| 7d | M6, e via Mesi e Anni dai Movimenti del Mac | fatto | – |
-| 8–9 | C2, C3, S5, G4, M4 | da fare | – |
+| 7d | M6, e via Mesi e Anni dai Movimenti del Mac | fatto | `5bb4b03` |
+| 8a | S5, C3: colori predefiniti, tipo e colore del conto | fatto | – |
+| 8b | C2: patrimonio con andamento | da fare | – |
+| 9 | G4, M4 | da fare | – |
 
 ### 7.1 Decisioni prese durante lo sviluppo
 
@@ -499,3 +501,12 @@ Ogni punto va provato in chiaro e in scuro, con le dimensioni di testo per l'acc
 - Tabella delle categorie con Movimenti, Importo, Quota, Media 3 mesi (o l'anno precedente) e Variazione, ordinabili; "Mese precedente" (o "Anno precedente") è una colonna facoltativa, nascosta di default, che si mostra dal menu delle intestazioni. Colonne e larghezze restano come le si lascia. Doppio clic: i movimenti della categoria nello stesso stack.
 - Vista Anno: sopra la tabella Categorie | Mesi | Anni. Mesi ha i mesi dell'anno fino a quello in corso con entrate, uscite e saldo, e il doppio clic apre quel mese nei Movimenti (`AppRouter.showMovements(in:)`); Anni ha tutti gli anni, e il doppio clic mostra i mesi di quell'anno.
 - I Movimenti del Mac non hanno più i segmenti Mesi e Anni: resta solo la tabella con l'inspector. Su iPhone e iPad lo Storico non cambia.
+
+**Passo 8, in due sotto-passi:** 8a S5 e C3, 8b C2.
+
+**8a – Colori predefiniti, tipo e colore del conto**
+- S5: Spesa gialla, "Altro" tra le entrate menta; "Altro" tra le uscite resta grigio. Solo per i database nuovi.
+- Tipi: Corrente, Risparmio, Contanti, Carta, Broker, Altro (`AccountKind`), ognuno con un simbolo e un colore proposto. Il colore si sceglie dalla tavolozza delle categorie.
+- Migrazione nuova `v2`, la `v1` non si tocca: `kind` NOT NULL con CHECK sui valori e default `checking`, `color` NOT NULL con default `blue`. I conti con almeno una riga in `asset`, anche chiusa, diventano Broker.
+- Import (§ 10.4): un file v1 si accetta e si migra; in un file v2 un tipo sconosciuto rende il file non valido. Un colore sconosciuto prende quello del tipo, come per le categorie.
+- Righe dei conti: icona del tipo (`AccountIcon`, il cerchio delle categorie), nome e tipo; con asset a destra il valore complessivo e sotto "Broker · liquidità …". Nei menu degli editor e dei trasferimenti `AccountLabel`, con il simbolo del tipo.

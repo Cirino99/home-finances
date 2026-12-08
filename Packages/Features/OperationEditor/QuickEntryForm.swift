@@ -137,7 +137,7 @@ struct QuickEntryForm: View {
                 LabeledContent("Conto") {
                     Picker("Conto", selection: $model.accountID) {
                         ForEach(model.visibleAccounts) { account in
-                            Text(account.name).tag(Optional(account.id))
+                            AccountLabel(account).tag(Optional(account.id))
                         }
                     }
                     .labelsHidden()

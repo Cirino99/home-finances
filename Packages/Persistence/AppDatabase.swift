@@ -395,6 +395,18 @@ public final class AppDatabase: Sendable {
                 arguments: [MetadataKey.databaseID, UUID().uuidString]
             )
         }
+
+        // Tipo e colore del conto (MIGLIORIE-GRAFICHE C3). I conti con almeno un asset, anche chiuso, diventano
+        // Broker; gli altri restano correnti. Il colore è quello del tipo (`AccountKind.defaultColor`).
+        migrator.registerMigration("v2") { db in
+            try db.execute(sql: """
+                ALTER TABLE account ADD COLUMN kind TEXT NOT NULL DEFAULT 'checking'
+                    CHECK (kind IN ('checking','savings','cash','card','broker','other'));
+                ALTER TABLE account ADD COLUMN color TEXT NOT NULL DEFAULT 'blue';
+                UPDATE account SET kind = 'broker', color = 'orange'
+                WHERE id IN (SELECT account_id FROM asset);
+                """)
+        }
         return migrator
     }
 }

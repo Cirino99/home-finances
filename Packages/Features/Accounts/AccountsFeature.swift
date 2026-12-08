@@ -572,6 +572,8 @@ struct BalanceHeader: View {
 }
 
 /// Nome e saldo di un conto nell'elenco.
+/// Un conto nell'elenco (§ 8.7, MIGLIORIE-GRAFICHE C3): icona del tipo, nome e tipo sotto; a destra il saldo.
+/// Con asset a destra c'è il valore complessivo, e sotto il nome anche la liquidità ("Broker · liquidità 1.230,00 €").
 struct AccountBalanceRow: View {
     let balance: AccountBalance
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -581,46 +583,55 @@ struct AccountBalanceRow: View {
         let isLarge = dynamicTypeSize.isAccessibilitySize
         let layout = isLarge
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
-            : AnyLayout(HStackLayout())
+            : AnyLayout(HStackLayout(spacing: 12))
         layout {
-            Text(balance.account.name)
-                .lineLimit(isLarge ? nil : 2)
+            AccountIcon(balance.account)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(balance.account.name)
+                    .lineLimit(isLarge ? nil : 2)
+                Text(subtitle)
+                    .font(.footnote)
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+            }
             if !isLarge {
                 Spacer()
             }
-            VStack(alignment: isLarge ? .leading : .trailing, spacing: 2) {
-                Text(amountText)
-                    .monospacedDigit()
-                    .foregroundStyle(balance.balance < 0 ? Color.expense : Color.primary)
-                // La liquidità resta il numero principale; sotto, se ci sono, gli asset (§ 8.7).
-                if let assetsText {
-                    Text("Investimenti \(assetsText)")
-                        .font(.footnote)
-                        .monospacedDigit()
-                        .foregroundStyle(.secondary)
-                }
-            }
+            Text(amountText)
+                .monospacedDigit()
+                .foregroundStyle(amount < 0 ? Color.expense : Color.primary)
         }
         .padding(.vertical, 4)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityText)
     }
 
-    private var assetsText: String? {
-        guard balance.hasAssets else { return nil }
-        return MoneyFormat.string(minorUnits: balance.assetsValue, currency: balance.account.currency)
-    }
-
-    private var accessibilityText: String {
-        if let assetsText {
-            String(localized: "\(balance.account.name), liquidità \(amountText), investimenti \(assetsText)")
-        } else {
-            String(localized: "\(balance.account.name), saldo \(amountText)")
-        }
+    /// Il valore complessivo con asset, altrimenti il saldo.
+    private var amount: Int64 {
+        balance.hasAssets ? balance.netWorth : balance.balance
     }
 
     private var amountText: String {
+        MoneyFormat.string(minorUnits: amount, currency: balance.account.currency, signed: true)
+    }
+
+    private var liquidityText: String {
         MoneyFormat.string(minorUnits: balance.balance, currency: balance.account.currency, signed: true)
+    }
+
+    private var subtitle: String {
+        let kind = balance.account.kind.title
+        return balance.hasAssets ? String(localized: "\(kind) · liquidità \(liquidityText)") : kind
+    }
+
+    private var accessibilityText: String {
+        let name = balance.account.name
+        let kind = balance.account.kind.title
+        return if balance.hasAssets {
+            String(localized: "\(name), \(kind), valore \(amountText), liquidità \(liquidityText)")
+        } else {
+            String(localized: "\(name), \(kind), saldo \(amountText)")
+        }
     }
 }
 

@@ -39,7 +39,17 @@ extension Row {
 }
 
 extension Account {
+    /// Un file da importare con il solo schema v1 non ha tipo né colore: il conto è corrente, e il migratore lo
+    /// sistema dopo l'import. Un tipo sconosciuto invece è un file manomesso, e si rifiuta (§ 10.4).
     init(row: Row) throws {
+        let kind: AccountKind
+        if let rawKind: String = row["kind"] {
+            guard let value = AccountKind(rawValue: rawKind) else { throw PersistenceError.corruptedValue(column: "kind") }
+            kind = value
+        } else {
+            kind = .checking
+        }
+        let colorName: String? = row["color"]
         self.init(
             id: try row.entityID("id"),
             name: row["name"],
@@ -48,7 +58,9 @@ extension Account {
             isArchived: row["is_archived"],
             sortOrder: row["sort_order"],
             createdAt: try row.timestamp("created_at"),
-            updatedAt: try row.timestamp("updated_at")
+            updatedAt: try row.timestamp("updated_at"),
+            kind: kind,
+            color: colorName.flatMap(CategoryColor.init(rawValue:))
         )
     }
 }

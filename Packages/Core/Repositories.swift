@@ -58,8 +58,10 @@ public protocol CategoryRepository: Sendable {
 
 public protocol AccountRepository: Sendable {
     @discardableResult
-    func create(name: String, currency: String, initialBalance: Int64) async throws -> Account
-    func update(_ id: AccountID, name: String, initialBalance: Int64) async throws
+    func create(
+        name: String, currency: String, initialBalance: Int64, kind: AccountKind, color: CategoryColor
+    ) async throws -> Account
+    func update(_ id: AccountID, name: String, initialBalance: Int64, kind: AccountKind, color: CategoryColor) async throws
     /// Lancia `lastActiveAccount` se si archivia l'ultimo conto attivo.
     func setArchived(_ id: AccountID, isArchived: Bool) async throws
     /// L'ordine dell'array diventa `sort_order`.
@@ -69,6 +71,17 @@ public protocol AccountRepository: Sendable {
     func remove(_ id: AccountID) async throws -> RemovalOutcome
 
     func observeAccounts(includingArchived: Bool) -> AsyncThrowingStream<[Account], any Error>
+}
+
+public extension AccountRepository {
+    /// Un conto corrente, con il colore del tipo: il caso più comune, e quello dei test.
+    @discardableResult
+    func create(name: String, currency: String, initialBalance: Int64) async throws -> Account {
+        try await create(
+            name: name, currency: currency, initialBalance: initialBalance,
+            kind: .checking, color: AccountKind.checking.defaultColor
+        )
+    }
 }
 
 /// Trasferimenti tra conti (§ 8.8).

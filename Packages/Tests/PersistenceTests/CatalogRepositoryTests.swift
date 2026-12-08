@@ -109,10 +109,21 @@ struct CatalogRepositoryTests {
         let savings = try await accounts.create(name: "Risparmi", currency: "EUR", initialBalance: -500)
         #expect(savings.initialBalance == -500)
 
-        try await accounts.update(savings.id, name: "Deposito", initialBalance: 1000)
+        #expect(savings.kind == .checking)
+        #expect(savings.color == AccountKind.checking.defaultColor)
+
+        // Tipo e colore si salvano con il resto (MIGLIORIE-GRAFICHE C3).
+        try await accounts.update(savings.id, name: "Deposito", initialBalance: 1000, kind: .savings, color: .teal)
         var all = try #require(try await accounts.observeAccounts(includingArchived: false).firstValue())
         #expect(all.map(\.name) == [DefaultData.accountName, "Deposito"])
         #expect(all.last?.initialBalance == 1000)
+        #expect(all.last?.kind == .savings)
+        #expect(all.last?.color == .teal)
+        #expect(all.first?.kind == .checking, "Il conto iniziale è corrente")
+
+        let wallet = try await accounts.create(name: "Portafoglio", currency: "EUR", initialBalance: 0, kind: .cash, color: .mint)
+        all = try #require(try await accounts.observeAccounts(includingArchived: false).firstValue())
+        #expect(all.last == wallet)
 
         try await accounts.reorder([savings.id, fixture.account.id])
         all = try #require(try await accounts.observeAccounts(includingArchived: false).firstValue())
@@ -188,10 +199,12 @@ struct UniqueNameTests {
         }
         let savings = try await accounts.create(name: "Risparmi", currency: "EUR", initialBalance: 0)
         await #expect(throws: RepositoryError.nameInUse) {
-            try await accounts.update(savings.id, name: " \(fixture.account.name.lowercased()) ", initialBalance: 0)
+            try await accounts.update(
+                savings.id, name: " \(fixture.account.name.lowercased()) ", initialBalance: 0, kind: .checking, color: .blue
+            )
         }
         // Il conto può tenere il suo nome, anche cambiando le maiuscole.
-        try await accounts.update(savings.id, name: "RISPARMI", initialBalance: 100)
+        try await accounts.update(savings.id, name: "RISPARMI", initialBalance: 100, kind: .checking, color: .blue)
     }
 
     @Test func categoryNamesAreUniqueWithinTheirKind() async throws {

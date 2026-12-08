@@ -92,8 +92,14 @@ struct MacMainView: View {
 
     private func accountRow(_ balance: AccountBalance) -> some View {
         HStack {
-            Label(balance.account.name, systemImage: "building.columns")
-                .lineLimit(1)
+            // Il simbolo del tipo nel colore del conto (MIGLIORIE-GRAFICHE C3).
+            Label {
+                Text(balance.account.name)
+                    .lineLimit(1)
+            } icon: {
+                Image(systemName: balance.account.kind.symbol)
+                    .foregroundStyle(balance.account.color.color)
+            }
             Spacer()
             Text(MoneyFormat.string(minorUnits: balance.netWorth, currency: balance.account.currency))
                 .monospacedDigit()

@@ -250,6 +250,26 @@ final class DatabaseStoreTests {
         #expect(try await transferCount(in: target) == 1)
     }
 
+    /// Un file con il solo schema v1 si importa e si aggiorna: il conto diventa corrente (MIGLIORIE-GRAFICHE C3).
+    @Test func importsV1FileAndMigratesAccounts() async throws {
+        let target = try await makeStore("target", operations: 1)
+        let preview = try await target.prepareImport(from: try makeRawFile(operations: 1))
+        #expect(try await target.performImport(preview) == 1)
+
+        let accounts = try await first(try currentDatabase(of: target).accounts.observeAccounts(includingArchived: true))
+        #expect(accounts.map(\.kind) == [.checking])
+        #expect(accounts.map(\.color) == [AccountKind.checking.defaultColor])
+    }
+
+    @Test func rejectsUnknownAccountKind() async throws {
+        // Il CHECK sul tipo c'è nello schema, ma un file manomesso può averlo aggirato.
+        let file = try await tamperedExport { db in
+            try db.execute(sql: "PRAGMA ignore_check_constraints = ON")
+            try db.execute(sql: "UPDATE account SET kind = 'bank'")
+        }
+        try await expectRejected(file, .corruptedData)
+    }
+
     @Test func rejectsMigrationsOutOfOrder() async throws {
         let file = try await tamperedExport { db in
             try db.execute(sql: "DELETE FROM grdb_migrations WHERE identifier = 'v1'")

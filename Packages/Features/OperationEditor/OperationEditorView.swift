@@ -116,7 +116,7 @@ public struct OperationEditorView: View {
                 if model.showsAccountPicker {
                     Picker("Conto", selection: $model.accountID) {
                         ForEach(model.visibleAccounts) { account in
-                            Text(account.name).tag(Optional(account.id))
+                            AccountLabel(account).tag(Optional(account.id))
                         }
                     }
                 }

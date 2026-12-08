@@ -4,8 +4,9 @@
 
 > Documento base per lo sviluppo. Raccoglie le decisioni prese su piattaforme, stack, sicurezza, modello dati, navigazione e schermate.
 > Le voci marcate **[DA CONFERMARE]** sono proposte non ancora approvate.
-> Versione 1.32 — 8 dicembre 2026
+> Versione 1.33 — 8 dicembre 2026
 > **Modifiche:**
+> - 1.33 — migliorie grafiche, passo 8a (C3, S5): tipo e colore del conto con la migrazione `v2`, icona del tipo nelle righe dei conti, negli editor e nei trasferimenti; colori delle categorie predefinite (§ 6.2, § 8.6, § 8.7, § 10.4).
 > - 1.32 — migliorie grafiche, passo 7d (M6): Statistiche del Mac con riepilogo, barre, andamento di 12 mesi e tabella delle categorie; nella vista Anno le tabelle dei mesi e degli anni; Movimenti del Mac senza i segmenti Mesi e Anni (§ 7.4, § 8.10).
 > - 1.31 — migliorie grafiche, passo 7c (M5): conto del Mac come estratto conto con grafico, colonna Saldo, tabella degli asset e inspector; menu Conto; azioni del conto condivise con Gestisci conti (§ 7.4, § 8.7).
 > - 1.30 — migliorie grafiche, passi 7a e 7b (M1, M2): finestra del Mac con sidebar (Riepilogo, Movimenti, Statistiche, conti, Strumenti, patrimonio); Movimenti in tabella con ricerca su tutti i periodi e inspector; dettagli dei movimenti in un contenitore comune; categoria dalla Home sempre sulle Statistiche (§ 7.4, § 8.3).
@@ -262,7 +263,7 @@ Decisa il 14 novembre 2026, completata il 15 novembre 2026. Piano, motivazioni, 
 - **Timestamp tecnici** (`created_at`, `updated_at`): `TEXT` ISO 8601 in UTC.
 - **Cancellazioni:** fisiche in v1. Categorie e conti si **archiviano** invece di essere cancellati, se hanno operazioni collegate. Per i conti contano anche i trasferimenti e gli asset. Un asset con movimenti si archivia.
 
-### 6.2 Schema (migrazione `v1`)
+### 6.2 Schema (migrazioni `v1` e `v2`)
 
 ```sql
 CREATE TABLE account (
@@ -276,6 +277,10 @@ CREATE TABLE account (
     updated_at       TEXT NOT NULL,
     UNIQUE (name COLLATE NOCASE)
 );
+-- Migrazione v2 (MIGLIORIE-GRAFICHE C3):
+-- ALTER TABLE account ADD COLUMN kind TEXT NOT NULL DEFAULT 'checking'
+--     CHECK (kind IN ('checking','savings','cash','card','broker','other'));
+-- ALTER TABLE account ADD COLUMN color TEXT NOT NULL DEFAULT 'blue';
 
 CREATE TABLE category (
     id           TEXT PRIMARY KEY NOT NULL,
@@ -413,11 +418,13 @@ CREATE INDEX idx_asset_transfer_date ON asset_transfer(date DESC, created_at DES
 
 - `PRAGMA foreign_keys = ON` all'apertura (GRDB lo attiva di default).
 - **Coerenza tipo/categoria:** `operation.kind` deve coincidere con `category.kind`. Lo verifica il repository, con un test dedicato.
+- **Tipo e colore del conto** (migrazione `v2`, MIGLIORIE-GRAFICHE C3): Corrente (`checking`), Risparmio (`savings`), Contanti (`cash`), Carta (`card`), Broker (`broker`), Altro (`other`). Il tipo dà l'icona; il colore si sceglie dalla stessa tavolozza delle categorie e parte da quello del tipo (blu, verde, menta, viola, arancione, grigio). La migrazione fa Broker i conti con almeno un asset, anche chiuso o archiviato, e Corrente gli altri, con il colore del tipo.
 - **Dati iniziali al primo avvio:**
-  - un conto "Conto principale";
+  - un conto "Conto principale", corrente;
   - categorie di default:
     - uscite: Casa, Spesa, Trasporti, Ristoranti, Salute, Svago, Abbonamenti, Altro;
     - entrate: Stipendio, Rimborsi, Regali, Altro.
+  - nessuna uscita nel verde delle entrate (Spesa è gialla) e i due "Altro" di colori diversi (grigio tra le uscite, menta tra le entrate; MIGLIORIE-GRAFICHE S5). Vale solo per i database nuovi.
 
 ### 6.3 Query aggregate richieste
 
@@ -704,6 +711,7 @@ Versione e licenze stanno nella finestra standard **"Informazioni su Home Financ
 - **Cambia PIN:** chiede il PIN attuale e quello nuovo (con conferma). Poi salva nel Keychain un nuovo salt e il nuovo hash, e azzera il contatore dei tentativi.
 - **Gestisci categorie:** elenco diviso per Entrate/Uscite. Si possono aggiungere, rinominare, scegliere icona e colore, riordinare e archiviare.
 - **Editor di categorie e conti:** titoli "Nuova categoria" / "Modifica categoria" e "Nuovo conto" / "Modifica conto"; come gli editor dei movimenti, con modifiche non salvate chiedono "Scartare le modifiche?" e non si chiudono trascinando.
+- **Editor del conto:** nome con l'icona, **Tipo** (menu), **Colore**, saldo iniziale. Cambiando tipo il colore segue quello del tipo, se non è stato scelto a mano. In Gestisci conti ogni riga ha l'icona e il tipo sotto il nome.
 - **Gestisci conti:** stesse funzioni. Rimuovere un conto con saldo diverso da zero, che venga cancellato o archiviato, mostra prima un avviso: "Su questo conto restano [saldo]. Prima di rimuoverlo puoi trasferirli su un altro conto.", con i pulsanti "Trasferisci" (solo se c'è un altro conto attivo) e "Rimuovi comunque". L'editor si apre sopra la schermata dei conti, perché su Mac le Impostazioni sono una finestra a parte.
 
 ### 8.7 Conti
@@ -711,7 +719,7 @@ Versione e licenze stanno nella finestra standard **"Informazioni su Home Financ
 **Titolo:** "Conti", grande ma fisso nella barra su iOS (§ 9).
 
 - **Card del patrimonio totale**, con il segno esplicito, e sotto liquidità e investimenti (senza segno). Senza asset resta il saldo totale di prima.
-- **Elenco dei conti attivi**, nell'ordine scelto in Gestisci conti: nome e liquidità; sotto, se il conto ha asset, "Investimenti" con il loro valore. Tap → dettaglio del conto.
+- **Elenco dei conti attivi**, nell'ordine scelto in Gestisci conti (MIGLIORIE-GRAFICHE C3): icona del tipo nel colore del conto, nome e sotto il tipo; a destra il saldo. Con asset, a destra il valore complessivo e sotto il nome anche la liquidità ("Broker · liquidità 1.230,00 €"). Tap → dettaglio del conto. Le stesse icone sono nei menu dei conti degli editor e dei trasferimenti, nella sidebar del Mac e nell'inspector del conto ("Tipo").
 - **Investimenti** (MIGLIORIE-GRAFICHE C4), solo con almeno un asset: **Valore** degli asset, **Profitto** non realizzato in euro e in percentuale sul costo di carico ("+962,00 € · +9,4%", sempre con il segno), e la riga **Strumenti** con il numero degli strumenti non archiviati, che apre l'anagrafica (§ 8.9). Il profitto viene dall'anagrafica: valore attuale meno costo di carico degli strumenti posseduti; uno strumento senza prezzo vale il suo costo.
 - **Strumenti finanziari:** senza asset resta una riga da sola che apre l'anagrafica, per creare strumenti prima del primo acquisto.
 - **Conti archiviati** con saldo diverso da zero, in fondo, in una sezione a parte comprimibile.

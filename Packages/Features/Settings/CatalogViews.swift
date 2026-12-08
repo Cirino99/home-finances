@@ -270,14 +270,18 @@ public struct AccountsCatalogView: View {
             Group {
                 switch editing {
                 case .new:
-                    AccountEditor(name: "", initialBalance: 0, currency: newAccountCurrency, isNew: true) { name, balance in
-                        try await repository.create(name: name, currency: newAccountCurrency, initialBalance: balance)
+                    AccountEditor(newIn: newAccountCurrency) { values in
+                        try await repository.create(
+                            name: values.name, currency: newAccountCurrency, initialBalance: values.initialBalance,
+                            kind: values.kind, color: values.color
+                        )
                     }
                 case .existing(let account):
-                    AccountEditor(
-                        name: account.name, initialBalance: account.initialBalance, currency: account.currency, isNew: false
-                    ) { name, balance in
-                        try await repository.update(account.id, name: name, initialBalance: balance)
+                    AccountEditor(account: account) { values in
+                        try await repository.update(
+                            account.id, name: values.name, initialBalance: values.initialBalance,
+                            kind: values.kind, color: values.color
+                        )
                     }
                 }
             }
@@ -485,8 +489,14 @@ public struct AccountsCatalogView: View {
 
     /// Saldo attuale, come nel tab Conti (§ 8.7). Il saldo iniziale si vede aprendo il conto.
     private func row(_ account: Account) -> some View {
-        HStack {
-            Text(account.name)
+        HStack(spacing: 12) {
+            AccountIcon(account)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(account.name)
+                Text(account.kind.title)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
             Spacer()
             if let balance = balances[account.id] {
                 Text(MoneyFormat.string(minorUnits: balance, currency: account.currency, signed: true))
@@ -557,6 +567,36 @@ private extension CategoryColor {
 
 // MARK: Editor
 
+/// I colori tra cui scegliere, per categorie e conti.
+private struct ColorGrid: View {
+    @Binding var selection: CategoryColor
+
+    var body: some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 40))], spacing: 12) {
+            ForEach(CategoryColor.allCases, id: \.self) { option in
+                Button {
+                    selection = option
+                } label: {
+                    Circle()
+                        .fill(option.color)
+                        .frame(width: 32, height: 32)
+                        .overlay {
+                            if selection == option {
+                                Image(systemName: "checkmark")
+                                    .font(.caption.bold())
+                                    .foregroundStyle(.white)
+                            }
+                        }
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(option.spokenName)
+                .accessibilityAddTraits(selection == option ? .isSelected : [])
+            }
+        }
+        .padding(.vertical, 4)
+    }
+}
+
 private struct CategoryEditor: View {
     /// SF Symbol tra cui scegliere.
     private static let symbols = [
@@ -605,28 +645,7 @@ private struct CategoryEditor: View {
                 }
             }
             Section("Colore") {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 40))], spacing: 12) {
-                    ForEach(CategoryColor.allCases, id: \.self) { option in
-                        Button {
-                            color = option
-                        } label: {
-                            Circle()
-                                .fill(option.color)
-                                .frame(width: 32, height: 32)
-                                .overlay {
-                                    if color == option {
-                                        Image(systemName: "checkmark")
-                                            .font(.caption.bold())
-                                            .foregroundStyle(.white)
-                                    }
-                                }
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(option.spokenName)
-                        .accessibilityAddTraits(color == option ? .isSelected : [])
-                    }
-                }
-                .padding(.vertical, 4)
+                ColorGrid(selection: $color)
             }
             Section("Icona") {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 44))], spacing: 12) {
@@ -671,27 +690,56 @@ private struct CategoryEditor: View {
     }
 }
 
+/// Nome, tipo, colore e saldo iniziale di un conto (§ 8.6, MIGLIORIE-GRAFICHE C3).
 struct AccountEditor: View {
+    struct Values {
+        let name: String
+        let initialBalance: Int64
+        let kind: AccountKind
+        let color: CategoryColor
+    }
+
     @State private var name: String
     @State private var balanceText: String
-    private let initial: (name: String, balanceText: String)
+    @State private var kind: AccountKind
+    @State private var color: CategoryColor
+    private let initial: (name: String, balanceText: String, kind: AccountKind, color: CategoryColor)
     private let currency: String
     private let isNew: Bool
-    private let onSave: @MainActor (String, Int64) async throws -> Void
+    private let onSave: @MainActor (Values) async throws -> Void
     @State private var saveError: String?
     @Environment(\.dismiss) private var dismiss
 
-    init(
+    /// Un conto nuovo: corrente, con il colore del tipo.
+    init(newIn currency: String, onSave: @escaping @MainActor (Values) async throws -> Void) {
+        self.init(
+            name: "", initialBalance: 0, kind: .checking, color: AccountKind.checking.defaultColor,
+            currency: currency, isNew: true, onSave: onSave
+        )
+    }
+
+    init(account: Account, onSave: @escaping @MainActor (Values) async throws -> Void) {
+        self.init(
+            name: account.name, initialBalance: account.initialBalance, kind: account.kind, color: account.color,
+            currency: account.currency, isNew: false, onSave: onSave
+        )
+    }
+
+    private init(
         name: String,
         initialBalance: Int64,
+        kind: AccountKind,
+        color: CategoryColor,
         currency: String,
         isNew: Bool,
-        onSave: @escaping @MainActor (String, Int64) async throws -> Void
+        onSave: @escaping @MainActor (Values) async throws -> Void
     ) {
         let balanceText = AmountInput.text(minorUnits: initialBalance)
         _name = State(initialValue: name)
         _balanceText = State(initialValue: balanceText)
-        initial = (name, balanceText)
+        _kind = State(initialValue: kind)
+        _color = State(initialValue: color)
+        initial = (name, balanceText, kind, color)
         self.currency = currency
         self.isNew = isNew
         self.onSave = onSave
@@ -701,12 +749,25 @@ struct AccountEditor: View {
         EditorForm(
             title: isNew ? "Nuovo conto" : "Modifica conto",
             canSave: canSave,
-            hasChanges: name != initial.name || balanceText != initial.balanceText,
+            hasChanges: name != initial.name || balanceText != initial.balanceText
+                || kind != initial.kind || color != initial.color,
             saveError: saveError,
             onSave: save
         ) {
             Section {
-                TextField("Nome", text: $name)
+                HStack(spacing: 12) {
+                    CategoryIcon(symbol: kind.symbol, color: color)
+                    TextField("Nome", text: $name)
+                }
+                Picker("Tipo", selection: $kind) {
+                    ForEach(AccountKind.allCases, id: \.self) { option in
+                        Label(option.title, systemImage: option.symbol)
+                            .tag(option)
+                    }
+                }
+            }
+            Section("Colore") {
+                ColorGrid(selection: $color)
             }
             Section("Saldo iniziale in \(currency)") {
                 TextField("Saldo iniziale", text: $balanceText)
@@ -715,6 +776,10 @@ struct AccountEditor: View {
                     .keyboardType(.numbersAndPunctuation)
                     #endif
             }
+        }
+        // Il colore segue il tipo finché è quello proposto; uno scelto a mano resta.
+        .onChange(of: kind) { oldKind, newKind in
+            if color == oldKind.defaultColor { color = newKind.defaultColor }
         }
     }
 
@@ -737,9 +802,10 @@ struct AccountEditor: View {
 
     private func save() {
         guard let balance else { return }
+        let values = Values(name: trimmedName, initialBalance: balance, kind: kind, color: color)
         Task {
             do {
-                try await onSave(trimmedName, balance)
+                try await onSave(values)
                 dismiss()
             } catch RepositoryError.nameInUse {
                 saveError = String(localized: "Esiste già un conto con questo nome.")

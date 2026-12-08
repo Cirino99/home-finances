@@ -354,6 +354,9 @@ struct MacAccountView: View {
         Form {
             if let balance = detail.balance {
                 Section {
+                    LabeledContent("Tipo") {
+                        AccountLabel(balance.account, title: balance.account.kind.title)
+                    }
                     LabeledContent("Valuta", value: balance.account.currency)
                     LabeledContent("Saldo iniziale") {
                         Text(MoneyFormat.string(minorUnits: balance.account.initialBalance, currency: balance.account.currency, signed: true))

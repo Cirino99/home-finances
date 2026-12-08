@@ -71,7 +71,9 @@ struct GRDBCategoryRepository: CategoryRepository {
 struct GRDBAccountRepository: AccountRepository {
     let database: AppDatabase
 
-    func create(name: String, currency: String, initialBalance: Int64) async throws -> Account {
+    func create(
+        name: String, currency: String, initialBalance: Int64, kind: AccountKind, color: CategoryColor
+    ) async throws -> Account {
         let name = try validName(name)
         let id = AccountID()
         let date = database.now()
@@ -81,26 +83,34 @@ struct GRDBAccountRepository: AccountRepository {
             let sortOrder = try nextSortOrder(table: "account", in: db)
             try db.execute(
                 sql: """
-                    INSERT INTO account (id, name, currency, initial_balance, sort_order, created_at, updated_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                    INSERT INTO account
+                        (id, name, currency, initial_balance, sort_order, kind, color, created_at, updated_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
-                arguments: [id.databaseValue, name, currency, initialBalance, sortOrder, timestamp, timestamp]
+                arguments: [
+                    id.databaseValue, name, currency, initialBalance, sortOrder, kind.rawValue, color.rawValue,
+                    timestamp, timestamp,
+                ]
             )
             try database.touchMetadata(db, timestamp: timestamp)
             return Account(
                 id: id, name: name, currency: currency, initialBalance: initialBalance,
-                isArchived: false, sortOrder: sortOrder, createdAt: date, updatedAt: date
+                isArchived: false, sortOrder: sortOrder, createdAt: date, updatedAt: date,
+                kind: kind, color: color
             )
         }
     }
 
-    func update(_ id: AccountID, name: String, initialBalance: Int64) async throws {
+    func update(_ id: AccountID, name: String, initialBalance: Int64, kind: AccountKind, color: CategoryColor) async throws {
         let name = try validName(name)
         try await updateRow(database: database) { db, timestamp in
             try checkNameIsFree(name, in: "account", kind: nil, excluding: id.databaseValue, db: db)
             try db.execute(
-                sql: "UPDATE account SET name = ?, initial_balance = ?, updated_at = ? WHERE id = ?",
-                arguments: [name, initialBalance, timestamp, id.databaseValue]
+                sql: """
+                    UPDATE account SET name = ?, initial_balance = ?, kind = ?, color = ?, updated_at = ?
+                    WHERE id = ?
+                    """,
+                arguments: [name, initialBalance, kind.rawValue, color.rawValue, timestamp, id.databaseValue]
             )
         }
     }

@@ -98,7 +98,7 @@ public struct AssetTransferEditorView: View {
                 } else {
                     Picker("Conto", selection: $model.targetAccountID) {
                         ForEach(model.targetAccounts) { account in
-                            Text(verbatim: account.name).tag(Optional(account.id))
+                            AccountLabel(account).tag(Optional(account.id))
                         }
                     }
                 }

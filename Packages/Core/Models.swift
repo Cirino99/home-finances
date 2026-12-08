@@ -23,7 +23,11 @@ public struct Account: Identifiable, Equatable, Sendable {
     public var sortOrder: Int
     public let createdAt: Date
     public var updatedAt: Date
+    /// Il tipo dà l'icona; il colore si sceglie, e parte da quello del tipo (MIGLIORIE-GRAFICHE C3).
+    public var kind: AccountKind
+    public var color: CategoryColor
 
+    /// Senza `color` il conto prende quello del tipo.
     public init(
         id: AccountID,
         name: String,
@@ -32,7 +36,9 @@ public struct Account: Identifiable, Equatable, Sendable {
         isArchived: Bool,
         sortOrder: Int,
         createdAt: Date,
-        updatedAt: Date
+        updatedAt: Date,
+        kind: AccountKind = .checking,
+        color: CategoryColor? = nil
     ) {
         self.id = id
         self.name = name
@@ -42,6 +48,54 @@ public struct Account: Identifiable, Equatable, Sendable {
         self.sortOrder = sortOrder
         self.createdAt = createdAt
         self.updatedAt = updatedAt
+        self.kind = kind
+        self.color = color ?? kind.defaultColor
+    }
+}
+
+/// Tipo di un conto (MIGLIORIE-GRAFICHE C3): compare sotto il nome e decide l'icona. I valori grezzi sono quelli
+/// della colonna `account.kind`, che li controlla con un CHECK.
+public enum AccountKind: String, CaseIterable, Sendable {
+    case checking
+    case savings
+    case cash
+    case card
+    case broker
+    case other
+
+    public var title: String {
+        switch self {
+        case .checking: String(localized: "Corrente")
+        case .savings: String(localized: "Risparmio")
+        case .cash: String(localized: "Contanti")
+        case .card: String(localized: "Carta")
+        case .broker: String(localized: "Broker")
+        case .other: String(localized: "Altro")
+        }
+    }
+
+    /// Nome di un SF Symbol.
+    public var symbol: String {
+        switch self {
+        case .checking: "building.columns"
+        case .savings: "lock.shield"
+        case .cash: "banknote"
+        case .card: "creditcard"
+        case .broker: "chart.line.uptrend.xyaxis"
+        case .other: "ellipsis.circle"
+        }
+    }
+
+    /// Il colore proposto per un conto nuovo di questo tipo, e quello dei conti esistenti dopo la migrazione.
+    public var defaultColor: CategoryColor {
+        switch self {
+        case .checking: .blue
+        case .savings: .green
+        case .cash: .mint
+        case .card: .purple
+        case .broker: .orange
+        case .other: .gray
+        }
     }
 }
 

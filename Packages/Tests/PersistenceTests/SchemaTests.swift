@@ -91,7 +91,7 @@ struct SchemaTests {
                 #expect(indexes.contains(index), "Manca l'indice \(index)")
             }
         }
-        #expect(AppDatabase.migrator.migrations == ["v1"], "Lo schema consolidato prima del rilascio")
+        #expect(AppDatabase.migrator.migrations == ["v1", "v2"], "Lo schema consolidato prima del rilascio, poi tipo e colore del conto")
     }
 
     @Test func migrationCreatesAssetTables() throws {
@@ -272,5 +272,73 @@ struct MigrationBackupTests {
         #expect(!FileManager.default.fileExists(atPath: unneeded.path))
         let missing = folder.appending(path: "mancante.sqlite")
         #expect(!(try AppDatabase.backupBeforeMigrations(at: missing, encryptionKey: Self.key, to: unneeded)))
+    }
+}
+
+/// Migrazione v2: tipo e colore del conto (MIGLIORIE-GRAFICHE C3).
+struct AccountKindMigrationTests {
+    let timestamp = RawData.timestamp
+
+    @Test func accountsWithAssetsBecomeBrokers() throws {
+        let queue = try DatabaseQueue()
+        try AppDatabase.migrator.migrate(queue, upTo: "v1")
+        let open = UUID().uuidString
+        let closed = UUID().uuidString
+        let plain = UUID().uuidString
+        let instrument = UUID().uuidString
+        try queue.write { db in
+            for (id, name) in [(open, "Broker"), (closed, "Vecchio broker"), (plain, "Conto")] {
+                try db.execute(
+                    sql: "INSERT INTO account (id, name, currency, created_at, updated_at) VALUES (?, ?, 'EUR', ?, ?)",
+                    arguments: [id, name, timestamp, timestamp]
+                )
+            }
+            try db.execute(
+                sql: """
+                    INSERT INTO instrument (id, name, symbol, kind, currency, created_at, updated_at)
+                    VALUES (?, 'ETF', 'ETF', 'etf', 'EUR', ?, ?)
+                    """,
+                arguments: [instrument, timestamp, timestamp]
+            )
+            // Un asset aperto, e uno chiuso e archiviato: contano entrambi.
+            for (account, isArchived) in [(open, 0), (closed, 1)] {
+                try db.execute(
+                    sql: """
+                        INSERT INTO asset (id, account_id, instrument_id, is_archived, created_at, updated_at)
+                        VALUES (?, ?, ?, ?, ?, ?)
+                        """,
+                    arguments: [UUID().uuidString, account, instrument, isArchived, timestamp, timestamp]
+                )
+            }
+        }
+
+        try AppDatabase.migrator.migrate(queue)
+
+        let rows = try queue.read { db in
+            try Row.fetchAll(db, sql: "SELECT * FROM account").map(Account.init(row:))
+        }
+        let byName = Dictionary(uniqueKeysWithValues: rows.map { ($0.name, $0) })
+        #expect(byName["Broker"]?.kind == .broker)
+        #expect(byName["Vecchio broker"]?.kind == .broker)
+        #expect(byName["Conto"]?.kind == .checking)
+        // I colori scritti dalla migrazione sono quelli proposti per il tipo.
+        #expect(byName["Broker"]?.color == AccountKind.broker.defaultColor)
+        #expect(byName["Conto"]?.color == AccountKind.checking.defaultColor)
+    }
+
+    @Test func databaseRejectsUnknownAccountKinds() async throws {
+        let fixture = try await Fixture()
+        #expect(throws: DatabaseError.self) {
+            try fixture.execute(
+                "UPDATE account SET kind = 'bank' WHERE id = ?",
+                arguments: [fixture.account.id.databaseValue]
+            )
+        }
+    }
+
+    @Test func seededAccountIsChecking() async throws {
+        let fixture = try await Fixture()
+        #expect(fixture.account.kind == .checking)
+        #expect(fixture.account.color == AccountKind.checking.defaultColor)
     }
 }

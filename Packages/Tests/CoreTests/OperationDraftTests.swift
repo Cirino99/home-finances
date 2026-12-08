@@ -48,4 +48,21 @@ struct OperationDraftTests {
         #expect(names(.expense) == ["Casa", "Spesa", "Trasporti", "Ristoranti", "Salute", "Svago", "Abbonamenti", "Altro"])
         #expect(names(.income) == ["Stipendio", "Rimborsi", "Regali", "Altro"])
     }
+
+    /// Nessuna uscita nel verde delle entrate, e i due "Altro" distinti dal colore (MIGLIORIE-GRAFICHE S5).
+    @Test func defaultCategoryColorsAreDistinguishable() {
+        let expenses = DefaultData.categories.filter { $0.kind == .expense }
+        #expect(!expenses.contains { $0.color == .green })
+        let others = DefaultData.categories.filter { $0.name == "Altro" }.map(\.color)
+        #expect(others.count == 2)
+        #expect(Set(others).count == 2)
+    }
+
+    /// Ogni tipo di conto ha nome, simbolo e colore proposto diversi (MIGLIORIE-GRAFICHE C3).
+    @Test func accountKindsAreDistinct() {
+        let kinds = AccountKind.allCases
+        #expect(Set(kinds.map(\.title)).count == kinds.count)
+        #expect(Set(kinds.map(\.symbol)).count == kinds.count)
+        #expect(Set(kinds.map(\.defaultColor)).count == kinds.count)
+    }
 }

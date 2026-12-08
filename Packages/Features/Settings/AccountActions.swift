@@ -41,10 +41,11 @@ private struct AccountActionsPresenter: ViewModifier {
                 handle(newValue)
             }
             .sheet(item: $editing) { account in
-                AccountEditor(
-                    name: account.name, initialBalance: account.initialBalance, currency: account.currency, isNew: false
-                ) { name, balance in
-                    try await repository.update(account.id, name: name, initialBalance: balance)
+                AccountEditor(account: account) { values in
+                    try await repository.update(
+                        account.id, name: values.name, initialBalance: values.initialBalance,
+                        kind: values.kind, color: values.color
+                    )
                 }
                 .inheritedPrivacyCover()
             }
