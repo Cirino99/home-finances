@@ -150,19 +150,7 @@ private struct UnreadableDataView: View {
 }
 
 #if os(macOS)
-/// Voce di menu Impostazioni… (⌘,).
-struct OpenSettingsButton: View {
-    static let windowID = "settings"
-    @Environment(\.openWindow) private var openWindow
-
-    var body: some View {
-        Button("Impostazioni…") { openWindow(id: Self.windowID) }
-            .keyboardShortcut(",")
-    }
-}
-#endif
-
-/// Finestra delle Impostazioni su Mac (⌘,). È separata da quella principale,
+/// Impostazioni del Mac (⌘,), nella scena `Settings` (MIGLIORIE-GRAFICHE M3). È separata dalla finestra principale,
 /// quindi deve rispettare il blocco per conto suo: niente dati finché l'app è bloccata.
 struct MacSettingsRoot: View {
     let store: DatabaseStore
@@ -171,7 +159,7 @@ struct MacSettingsRoot: View {
 
     var body: some View {
         if appLock.phase == .unlocked, case .ready(let database) = store.state {
-            SettingsView(
+            MacSettingsView(
                 appLock: appLock,
                 categories: database.categories,
                 accounts: database.accounts,
@@ -192,6 +180,7 @@ struct MacSettingsRoot: View {
         }
     }
 }
+#endif
 
 extension DatabaseStore {
     /// Per l'interruttore delle Impostazioni. Se non si può applicare, l'interruttore resta com'era.

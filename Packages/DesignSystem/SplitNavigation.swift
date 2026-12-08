@@ -193,16 +193,3 @@ public struct RouteRow<Route: Hashable, Content: View>: View {
         }
     }
 }
-
-private extension View {
-    /// Su Mac lo stile sidebar, unica eccezione a `appListStyle()` (PIANO-GRAFICA § 2.1): con `.inset`, in queste
-    /// colonne affiancate a mano, il Mac a volte non misura le righe e le lascia tutte all'altezza minima.
-    /// Per esempio aprendo Conti dopo uno sheet in Home: il patrimonio, più alto, risultava tagliato.
-    func splitListStyle() -> some View {
-        #if os(macOS)
-        listStyle(.sidebar)
-        #else
-        self
-        #endif
-    }
-}

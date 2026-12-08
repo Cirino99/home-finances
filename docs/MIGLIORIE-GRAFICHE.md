@@ -9,7 +9,7 @@
 >
 > I mockup dello stato attuale sono ricostruiti dal codice: possono differire in qualche dettaglio da ciò che si vede sul dispositivo. Importi e nomi dei movimenti sono esempi inventati.
 >
-> Stato — 8 dicembre 2026: passi 1–5 del § 6 sviluppati (G1, G5, S1, S4, G3, G2, S2, S3, C1, C4). Dettagli e decisioni nel § 7.
+> Stato — 8 dicembre 2026: passi 1–6 del § 6 sviluppati (G1, G5, S1, S4, G3, G2, S2, S3, C1, C4, M3). Dettagli e decisioni nel § 7.
 > Regole collegate: [CONFRONTO-MEDIA.md](CONFRONTO-MEDIA.md) (confronto con la media degli ultimi 3 mesi, sostituisce il confronto col periodo precedente in G2, S2 e S3) e [HOME-CATEGORIE.md](HOME-CATEGORIE.md) (righe di "Spese per categoria" in Home).
 
 ## Sintesi
@@ -412,8 +412,9 @@ Ogni punto va provato in chiaro e in scuro, con le dimensioni di testo per l'acc
 | 2 | S1, S4 | fatto | `6a1ca12` |
 | 3 | G3 | fatto | `54afa53` |
 | 4 | G2, S2, S3 | fatto | `1f96806` |
-| 5 | C1, C4 | fatto, da provare sul dispositivo | – |
-| 6–9 | M3, M1, M2, M5, M6, C2, C3, S5, G4, M4 | da fare | – |
+| 5 | C1, C4 | fatto | `97f0a95` |
+| 6 | M3 | fatto, da provare sul Mac | – |
+| 7–9 | M1, M2, M5, M6, C2, C3, S5, G4, M4 | da fare | – |
 
 ### 7.1 Decisioni prese durante lo sviluppo
 
@@ -453,3 +454,10 @@ Ogni punto va provato in chiaro e in scuro, con le dimensioni di testo per l'acc
 - Filtri a pillola: componente `FilterPills` del DesignSystem, con fondo tinto, bordo e grassetto per quello attivo, e area toccabile di 44 punti. Servirà anche allo Storico (G4).
 - Toolbar del dettaglio su iPhone: "Trasferisci" e, per i conti attivi, un menu "…" con Compra asset e Aggiungi asset posseduto. Su iPad e Mac resta il "+".
 - Sezione Investimenti solo con almeno un asset: valore, profitto non realizzato in euro e in percentuale, "Strumenti" con il numero. Senza asset resta la riga "Strumenti finanziari". Il riquadro del patrimonio in alto cambia con C2.
+
+**M3 – Impostazioni del Mac**
+- Scena `Settings` con i riquadri Generale, Sicurezza, Dati, Conti e Categorie (`MacSettingsView`); l'ultimo aperto viene ricordato. ⌘, e "Impostazioni…" li dà il sistema; "Blocca" (⌃⌘L) resta subito dopo nel menu dell'app.
+- Il backup di sistema sta in Dati, con export e import, e non in Sicurezza come nel design: Sicurezza resta per sblocco, blocco per inattività e PIN.
+- Generale ha solo Valuta e la nota sulla privacy. Versione e licenze sono nella finestra standard "Informazioni su Home Finances", con le licenze nei Crediti (`ThirdPartyCredits`). Su iPhone e iPad le Impostazioni non cambiano.
+- Conti e Categorie su Mac: elenco con selezione, + e − sotto, doppio clic o "Modifica…" per l'editor in un foglio, ⌫ per rimuovere. Il + delle categorie chiede il tipo. La stessa forma vale per "Gestisci conti" aperto dal tab Conti sul Mac.
+- "Cambia PIN…" apre un foglio con "Annulla".

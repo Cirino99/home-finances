@@ -1,9 +1,12 @@
 import AppSecurity
 import Core
 import Persistence
+import SettingsFeature
 import SwiftUI
 #if os(iOS)
 import UIKit
+#else
+import AppKit
 #endif
 
 @main
@@ -35,12 +38,12 @@ struct HomeFinancesApp: App {
             AppCommands(appLock: appLock, router: router)
         }
 
-        // Finestra normale e non la scena `Settings`: lì la toolbar è centrata, compreso il tasto indietro.
-        Window("Impostazioni", id: OpenSettingsButton.windowID) {
+        // La scena `Settings` del Mac, con i riquadri a schede (MIGLIORIE-GRAFICHE M3): ⌘, e la voce
+        // "Impostazioni…" del menu dell'app le dà il sistema. Senza navigazione all'interno, la toolbar centrata
+        // di questa scena non è più un problema.
+        Settings {
             MacSettingsRoot(store: store, appLock: appLock, router: router)
         }
-        .defaultSize(width: 560, height: 640)
-        .defaultLaunchBehavior(.suppressed)
         #else
         WindowGroup {
             AppRoot(store: store, appLock: appLock, router: router)
@@ -106,8 +109,13 @@ private struct AppCommands: Commands {
             Divider()
         }
         #if os(macOS)
-        CommandGroup(replacing: .appSettings) {
-            OpenSettingsButton()
+        // Versione e licenze nella finestra standard "Informazioni su Home Finances" (M3).
+        CommandGroup(replacing: .appInfo) {
+            Button("Informazioni su Home Finances") {
+                NSApplication.shared.orderFrontStandardAboutPanel(options: [.credits: ThirdPartyCredits.attributedText])
+            }
+        }
+        CommandGroup(after: .appSettings) {
             Button("Blocca") { appLock.lock() }
                 .keyboardShortcut("l", modifiers: [.command, .control])
                 .disabled(isLocked)

@@ -12,7 +12,6 @@ public struct SettingsView: View {
     private let hasBackup: Bool
     @Binding private var isIncludedInSystemBackup: Bool
     @State private var currency: String?
-    @State private var biometricFailed = false
     @State private var isConfirmingUndo = false
     @Environment(AppRouter.self) private var router
     @Environment(\.dismiss) private var dismiss
@@ -75,9 +74,6 @@ public struct SettingsView: View {
         #if os(macOS)
         .frame(minWidth: 480, minHeight: 520)
         #endif
-        .alert("\(appLock.biometry.displayName) non attivato", isPresented: $biometricFailed) {
-            Button("OK", role: .cancel) {}
-        }
         .task {
             do {
                 for try await value in accounts.observeAccounts(includingArchived: true) {
@@ -92,7 +88,7 @@ public struct SettingsView: View {
     private var securitySection: some View {
         Section("Sicurezza") {
             if appLock.biometry != .unavailable {
-                Toggle("Sblocco con \(appLock.biometry.displayName)", isOn: biometricBinding)
+                BiometricUnlockToggle(appLock: appLock, title: "Sblocco con \(appLock.biometry.displayName)")
             }
             NavigationLink("Cambia PIN") {
                 ChangePINView(appLock: appLock)
@@ -141,7 +137,26 @@ public struct SettingsView: View {
         #endif
     }
 
-    private var biometricBinding: Binding<Bool> {
+    private var appVersion: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—"
+    }
+}
+
+/// "Sblocco con Face ID" o "Touch ID", uguale su iPhone, iPad e Mac. Se il sistema rifiuta l'attivazione,
+/// l'interruttore torna spento e un avviso lo dice.
+struct BiometricUnlockToggle: View {
+    let appLock: AppLock
+    let title: LocalizedStringKey
+    @State private var failed = false
+
+    var body: some View {
+        Toggle(title, isOn: binding)
+            .alert("\(appLock.biometry.displayName) non attivato", isPresented: $failed) {
+                Button("OK", role: .cancel) {}
+            }
+    }
+
+    private var binding: Binding<Bool> {
         Binding(
             get: { appLock.isBiometricUnlockEnabled },
             set: { isOn in
@@ -150,7 +165,7 @@ public struct SettingsView: View {
                         do {
                             try await appLock.enableBiometricUnlock()
                         } catch {
-                            biometricFailed = true
+                            failed = true
                         }
                     }
                 } else {
@@ -158,9 +173,5 @@ public struct SettingsView: View {
                 }
             }
         )
-    }
-
-    private var appVersion: String {
-        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—"
     }
 }

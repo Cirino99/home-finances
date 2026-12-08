@@ -15,27 +15,12 @@ struct CategoriesView: View {
     @State private var editing: OperationCategory?
     @State private var creating: NewCategory?
     @State private var errorMessage: String?
+    #if os(macOS)
+    @State private var selection: CategoryID?
+    #endif
 
     var body: some View {
-        List {
-            section("Uscite", kind: .expense)
-            section("Entrate", kind: .income)
-            let archived = categories.filter(\.isArchived)
-            if !archived.isEmpty {
-                Section("Archiviate") {
-                    ForEach(archived) { category in
-                        row(category)
-                            .swipeActions {
-                                Button("Ripristina") { perform { try await repository.setArchived(category.id, isArchived: false) } }
-                            }
-                            .contextMenu {
-                                Button("Ripristina") { perform { try await repository.setArchived(category.id, isArchived: false) } }
-                            }
-                    }
-                }
-            }
-        }
-        .appListStyle()
+        content
         .navigationTitle("Categorie")
         #if os(iOS)
         .toolbar {
@@ -66,6 +51,107 @@ struct CategoriesView: View {
                 errorMessage = "Non è stato possibile caricare le categorie."
             }
         }
+    }
+
+    private var archived: [OperationCategory] {
+        categories.filter(\.isArchived)
+    }
+
+    #if os(macOS)
+    /// Su Mac, come le Impostazioni di sistema (MIGLIORIE-GRAFICHE M3): elenco con selezione, + e − sotto,
+    /// doppio clic per modificare in un foglio. Il + chiede il tipo, che non si cambia dopo (§ 6.2).
+    private var content: some View {
+        VStack(spacing: 0) {
+            List(selection: $selection) {
+                macSection("Uscite", kind: .expense)
+                macSection("Entrate", kind: .income)
+                if !archived.isEmpty {
+                    Section("Archiviate") {
+                        ForEach(archived) { category in
+                            row(category).tag(category.id)
+                        }
+                    }
+                }
+            }
+            .listStyle(.bordered)
+            .contextMenu(forSelectionType: CategoryID.self) { ids in
+                if let category = category(ids) {
+                    if category.isArchived {
+                        Button("Ripristina") { restore(category) }
+                    } else {
+                        Button("Modifica…") { editing = category }
+                        Button("Rimuovi", role: .destructive) { remove(category) }
+                    }
+                }
+            } primaryAction: { ids in
+                if let category = category(ids), !category.isArchived {
+                    editing = category
+                }
+            }
+            AddRemoveBar(
+                removeTitle: "Rimuovi la categoria",
+                isRemoveDisabled: selectedActiveCategory == nil,
+                onRemove: { if let category = selectedActiveCategory { remove(category) } }
+            ) {
+                Menu {
+                    Button("Categoria di uscita") { creating = NewCategory(kind: .expense) }
+                    Button("Categoria di entrata") { creating = NewCategory(kind: .income) }
+                } label: {
+                    Image(systemName: "plus")
+                }
+                .menuIndicator(.hidden)
+                .accessibilityLabel("Aggiungi una categoria")
+            }
+        }
+    }
+
+    private func macSection(_ title: LocalizedStringKey, kind: OperationKind) -> some View {
+        let items = categories.filter { $0.kind == kind && !$0.isArchived }
+        return Section(title) {
+            ForEach(items) { category in
+                row(category).tag(category.id)
+            }
+            .onMove { source, destination in
+                var ids = items.map(\.id)
+                ids.move(fromOffsets: source, toOffset: destination)
+                perform { try await repository.reorder(ids) }
+            }
+        }
+    }
+
+    private func category(_ ids: Set<CategoryID>) -> OperationCategory? {
+        guard let id = ids.first else { return nil }
+        return categories.first { $0.id == id }
+    }
+
+    private var selectedActiveCategory: OperationCategory? {
+        categories.first { $0.id == selection && !$0.isArchived }
+    }
+    #else
+    private var content: some View {
+        List {
+            section("Uscite", kind: .expense)
+            section("Entrate", kind: .income)
+            if !archived.isEmpty {
+                Section("Archiviate") {
+                    ForEach(archived) { category in
+                        row(category)
+                            .swipeActions {
+                                Button("Ripristina") { restore(category) }
+                            }
+                            .contextMenu {
+                                Button("Ripristina") { restore(category) }
+                            }
+                    }
+                }
+            }
+        }
+        .appListStyle()
+    }
+    #endif
+
+    private func restore(_ category: OperationCategory) {
+        perform { try await repository.setArchived(category.id, isArchived: false) }
     }
 
     private func section(_ title: LocalizedStringKey, kind: OperationKind) -> some View {
@@ -177,6 +263,9 @@ public struct AccountsCatalogView: View {
     @State private var pendingRemoval: PendingRemoval?
     @State private var transferSource: TransferSource?
     @State private var errorMessage: String?
+    #if os(macOS)
+    @State private var selection: AccountID?
+    #endif
 
     /// `currency` è la valuta dei conti nuovi; senza, quella dei conti esistenti (una sola in v1, § 6.1).
     public init(
@@ -196,63 +285,7 @@ public struct AccountsCatalogView: View {
     }
 
     public var body: some View {
-        List {
-            let active = accounts.filter { !$0.isArchived }
-            Section {
-                ForEach(active) { account in
-                    Button {
-                        editing = .existing(account)
-                    } label: {
-                        row(account)
-                    }
-                    .buttonStyle(.plain)
-                    .swipeActions {
-                        Button("Rimuovi", role: .destructive) { remove(account) }
-                    }
-                    .contextMenu {
-                        Button("Modifica") { editing = .existing(account) }
-                        Button("Rimuovi", role: .destructive) { remove(account) }
-                    }
-                    // Sulla riga e non sull'elenco: su iOS 26 la conferma è un popover che punta a chi la apre.
-                    .confirmationDialog(
-                        pendingRemoval?.title ?? "Il conto ha ancora un saldo",
-                        isPresented: isConfirmingRemoval(of: account),
-                        titleVisibility: .visible,
-                        presenting: pendingRemoval
-                    ) { removal in
-                        if removal.balance != 0, canTransfer(from: removal.account) {
-                            Button("Trasferisci") { transferSource = TransferSource(id: removal.account.id) }
-                        }
-                        Button("Rimuovi comunque", role: .destructive) {
-                            perform { _ = try await repository.remove(removal.account.id) }
-                        }
-                    } message: { removal in
-                        Text(removal.message)
-                    }
-                }
-                .onMove { source, destination in
-                    var ids = active.map(\.id)
-                    ids.move(fromOffsets: source, toOffset: destination)
-                    perform { try await repository.reorder(ids) }
-                }
-                Button("Aggiungi", systemImage: "plus") { editing = .new }
-            }
-            let archived = accounts.filter(\.isArchived)
-            if !archived.isEmpty {
-                Section("Archiviati") {
-                    ForEach(archived) { account in
-                        row(account)
-                            .swipeActions {
-                                Button("Ripristina") { perform { try await repository.setArchived(account.id, isArchived: false) } }
-                            }
-                            .contextMenu {
-                                Button("Ripristina") { perform { try await repository.setArchived(account.id, isArchived: false) } }
-                            }
-                    }
-                }
-            }
-        }
-        .appListStyle()
+        content
         .navigationTitle("Conti")
         #if os(iOS)
         .toolbar {
@@ -305,6 +338,160 @@ public struct AccountsCatalogView: View {
             } catch {
                 errorMessage = "Non è stato possibile caricare i saldi dei conti."
             }
+        }
+    }
+
+    private var activeAccounts: [Account] {
+        accounts.filter { !$0.isArchived }
+    }
+
+    private var archivedAccounts: [Account] {
+        accounts.filter(\.isArchived)
+    }
+
+    private func restore(_ account: Account) {
+        perform { try await repository.setArchived(account.id, isArchived: false) }
+    }
+
+    #if os(macOS)
+    /// Su Mac, come le Impostazioni di sistema (MIGLIORIE-GRAFICHE M3): elenco con selezione, + e − sotto,
+    /// doppio clic per modificare in un foglio. Gli archiviati restano in fondo.
+    private var content: some View {
+        VStack(spacing: 0) {
+            List(selection: $selection) {
+                Section {
+                    ForEach(activeAccounts) { account in
+                        row(account).tag(account.id)
+                    }
+                    .onMove { source, destination in
+                        var ids = activeAccounts.map(\.id)
+                        ids.move(fromOffsets: source, toOffset: destination)
+                        perform { try await repository.reorder(ids) }
+                    }
+                }
+                if !archivedAccounts.isEmpty {
+                    Section("Archiviati") {
+                        ForEach(archivedAccounts) { account in
+                            row(account).tag(account.id)
+                        }
+                    }
+                }
+            }
+            .listStyle(.bordered)
+            .contextMenu(forSelectionType: AccountID.self) { ids in
+                if let account = account(ids) {
+                    if account.isArchived {
+                        Button("Ripristina") { restore(account) }
+                    } else {
+                        Button("Modifica…") { editing = .existing(account) }
+                        Button("Rimuovi", role: .destructive) { remove(account) }
+                    }
+                }
+            } primaryAction: { ids in
+                if let account = account(ids), !account.isArchived {
+                    editing = .existing(account)
+                }
+            }
+            AddRemoveBar(
+                removeTitle: "Rimuovi il conto",
+                isRemoveDisabled: selectedActiveAccount == nil,
+                onRemove: { if let account = selectedActiveAccount { remove(account) } }
+            ) {
+                Button {
+                    editing = .new
+                } label: {
+                    Image(systemName: "plus")
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel("Aggiungi un conto")
+            }
+        }
+        // Sull'elenco: sul Mac la conferma è un foglio della finestra, non un popover sulla riga.
+        .confirmationDialog(
+            pendingRemoval?.title ?? "Il conto ha ancora un saldo",
+            isPresented: Binding(get: { pendingRemoval != nil }, set: { if !$0 { pendingRemoval = nil } }),
+            titleVisibility: .visible,
+            presenting: pendingRemoval
+        ) { removal in
+            removalActions(removal)
+        } message: { removal in
+            Text(removal.message)
+        }
+    }
+
+    private func account(_ ids: Set<AccountID>) -> Account? {
+        guard let id = ids.first else { return nil }
+        return accounts.first { $0.id == id }
+    }
+
+    private var selectedActiveAccount: Account? {
+        accounts.first { $0.id == selection && !$0.isArchived }
+    }
+    #else
+    private var content: some View {
+        List {
+            let active = activeAccounts
+            Section {
+                ForEach(active) { account in
+                    Button {
+                        editing = .existing(account)
+                    } label: {
+                        row(account)
+                    }
+                    .buttonStyle(.plain)
+                    .swipeActions {
+                        Button("Rimuovi", role: .destructive) { remove(account) }
+                    }
+                    .contextMenu {
+                        Button("Modifica") { editing = .existing(account) }
+                        Button("Rimuovi", role: .destructive) { remove(account) }
+                    }
+                    // Sulla riga e non sull'elenco: su iOS 26 la conferma è un popover che punta a chi la apre.
+                    .confirmationDialog(
+                        pendingRemoval?.title ?? "Il conto ha ancora un saldo",
+                        isPresented: isConfirmingRemoval(of: account),
+                        titleVisibility: .visible,
+                        presenting: pendingRemoval
+                    ) { removal in
+                        removalActions(removal)
+                    } message: { removal in
+                        Text(removal.message)
+                    }
+                }
+                .onMove { source, destination in
+                    var ids = active.map(\.id)
+                    ids.move(fromOffsets: source, toOffset: destination)
+                    perform { try await repository.reorder(ids) }
+                }
+                Button("Aggiungi", systemImage: "plus") { editing = .new }
+            }
+            if !archivedAccounts.isEmpty {
+                Section("Archiviati") {
+                    ForEach(archivedAccounts) { account in
+                        row(account)
+                            .swipeActions {
+                                Button("Ripristina") { restore(account) }
+                            }
+                            .contextMenu {
+                                Button("Ripristina") { restore(account) }
+                            }
+                    }
+                }
+            }
+        }
+        .appListStyle()
+    }
+    #endif
+
+    /// Le scelte prima di rimuovere un conto con un saldo o con asset: trasferire la liquidità o rimuoverlo comunque.
+    @ViewBuilder
+    private func removalActions(_ removal: PendingRemoval) -> some View {
+        if removal.balance != 0, canTransfer(from: removal.account) {
+            Button("Trasferisci") { transferSource = TransferSource(id: removal.account.id) }
+        }
+        Button("Rimuovi comunque", role: .destructive) {
+            perform { _ = try await repository.remove(removal.account.id) }
         }
     }
 
@@ -659,3 +846,37 @@ private struct EditorForm<Content: View>: View {
         }
     }
 }
+
+#if os(macOS)
+/// I pulsanti + e − sotto un elenco, come nelle Impostazioni di sistema del Mac (MIGLIORIE-GRAFICHE M3).
+/// Il + è passato da fuori: per le categorie è un menu che chiede il tipo.
+private struct AddRemoveBar<AddButton: View>: View {
+    let removeTitle: LocalizedStringKey
+    let isRemoveDisabled: Bool
+    let onRemove: () -> Void
+    @ViewBuilder let addButton: AddButton
+
+    var body: some View {
+        HStack(spacing: 0) {
+            addButton
+                .frame(width: 26, height: 22)
+            Divider()
+                .frame(height: 14)
+            Button(action: onRemove) {
+                Image(systemName: "minus")
+                    .frame(width: 26, height: 22)
+                    .contentShape(Rectangle())
+            }
+            .disabled(isRemoveDisabled)
+            .accessibilityLabel(removeTitle)
+            .keyboardShortcut(.delete, modifiers: [])
+            Spacer()
+        }
+        .buttonStyle(.borderless)
+        .padding(.horizontal, 4)
+        .padding(.vertical, 2)
+        .background(.background.secondary)
+        .overlay(alignment: .top) { Divider() }
+    }
+}
+#endif

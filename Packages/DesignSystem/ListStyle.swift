@@ -63,3 +63,17 @@ public struct HeroSymbol: View {
             .accessibilityHidden(true)
     }
 }
+
+public extension View {
+    /// Su Mac lo stile sidebar, eccezione a `appListStyle()` (PIANO-GRAFICA § 2.1): con `.inset` il Mac a volte non
+    /// misura le righe e le lascia tutte all'altezza minima. Succedeva nelle colonne affiancate di Storico e Conti,
+    /// aprendo Conti dopo uno sheet in Home, e nella Home stessa al primo avvio, quando le sezioni arrivano dopo
+    /// il primo disegno (MIGLIORIE-GRAFICHE G2). Su iPhone e iPad resta lo stile di sistema.
+    func splitListStyle() -> some View {
+        #if os(macOS)
+        listStyle(.sidebar)
+        #else
+        self
+        #endif
+    }
+}

@@ -4,8 +4,9 @@
 
 > Documento base per lo sviluppo. Raccoglie le decisioni prese su piattaforme, stack, sicurezza, modello dati, navigazione e schermate.
 > Le voci marcate **[DA CONFERMARE]** sono proposte non ancora approvate.
-> Versione 1.28 — 8 dicembre 2026
+> Versione 1.29 — 8 dicembre 2026
 > **Modifiche:**
+> - 1.29 — migliorie grafiche, passo 6 (M3): Impostazioni del Mac nella scena `Settings` con i riquadri Generale, Sicurezza, Dati, Conti e Categorie; conti e categorie con + e −; versione e licenze in "Informazioni su Home Finances" (§ 7.4, § 8.6).
 > - 1.28 — migliorie grafiche, passo 5 di [MIGLIORIE-GRAFICHE.md](MIGLIORIE-GRAFICHE.md): movimenti del conto dentro Conti, con filtri a pillola, raggruppati per mese e "Mostra tutti" nello stesso stack, al posto di "Vedi tutti nello Storico"; "Trasferisci" nel dettaglio del conto su iPhone; sezione Investimenti con valore, profitto e strumenti (§ 7.1, § 7.3, § 8.7).
 > - 1.27 — migliorie grafiche, passi 1–4 di [MIGLIORIE-GRAFICHE.md](MIGLIORIE-GRAFICHE.md):
 >   - "Nuovo movimento" nell'accessorio della tab bar, icone su fondo tinto, colori per "Aumenta contrasto" (§ 7.2, § 9);
@@ -544,7 +545,7 @@ Il trasferimento sta nello stesso menu "+": dal dettaglio di un conto parte già
 | Storico | Stack: elenco → dettaglio | `NavigationSplitView` | Due colonne ridimensionabili (§ 7.3) |
 | Conti | Stack: elenco → dettaglio conto | `NavigationSplitView` | Due colonne ridimensionabili, come lo Storico |
 | Editor | Sheet `.large` | Sheet `.formSheet` | Sheet sulla finestra, di due sole misure minime: modulo (460 × 560) e modulo breve (420 × 320) |
-| Impostazioni | Ingranaggio in toolbar Home → sheet | Come iPhone | Finestra propria (⌘,), non la scena `Settings`, che centra il tasto indietro |
+| Impostazioni | Ingranaggio in toolbar Home → sheet | Come iPhone | Scena `Settings` (⌘,) con i riquadri a schede, senza navigazione (MIGLIORIE-GRAFICHE M3, § 8.6) |
 | Blocco | Overlay a tutto schermo | Overlay a tutto schermo | Overlay sulla finestra + ⌃⌘L |
 | Scorciatoie | — | Tastiera esterna: ⌘N, ⇧⌘N, ⌘F, ⌘1/⌘2/⌘3 | ⌘N nuova operazione, ⇧⌘N nuovo trasferimento, ⌘F cerca, ⌘1/⌘2/⌘3 cambia sezione, ⌫ elimina selezione, ⇧⌘E esporta DB, ⇧⌘I importa DB |
 | Multi-finestra | No | No in v1 | Una sola finestra principale in v1 (`Window`, non `WindowGroup`) **[DA CONFERMARE]** |
@@ -676,6 +677,20 @@ Il database viene aperto e migrato all'avvio. Il passo della valuta compare finc
 | Generale | Valuta (sempre in sola lettura in v1) |
 | Informazioni | Versione, licenze delle componenti di terze parti (SQLCipher, GRDB), privacy ("I tuoi dati non lasciano mai questo dispositivo") |
 
+Questa tabella vale per iPhone e iPad. **Su Mac** (MIGLIORIE-GRAFICHE M3) le Impostazioni sono la scena `Settings` (⌘, e "Impostazioni…" nel menu dell'app), con un riquadro per scheda nella toolbar e il titolo della finestra uguale al riquadro, senza navigazione all'interno. L'ultimo riquadro aperto viene ricordato.
+
+| Riquadro (Mac) | Voci |
+|---|---|
+| Generale | Valuta (sola lettura), nota sulla privacy |
+| Sicurezza | Sezione "Sblocco": Sblocca con Touch ID (interruttore), "Blocca dopo un periodo di inattività" (menu: 1, 5, 15, 30 minuti), PIN con "Cambia PIN…" che apre un foglio. Nota: l'app si blocca anche quando il Mac va in stop o lo schermo si blocca |
+| Dati | "Includi nei backup di Time Machine" (§ 5.5); Esporta… e Importa… database, Annulla import…, Esporta CSV… (§ 10), che restano anche nel menu Archivio |
+| Conti | Elenco dei conti con selezione, + e − sotto; doppio clic, o "Modifica…" nel menu contestuale, apre l'editor in un foglio. Gli archiviati in fondo, con "Ripristina" |
+| Categorie | Lo stesso per le categorie, divise per Uscite ed Entrate; il + chiede se è di uscita o di entrata |
+
+Versione e licenze stanno nella finestra standard **"Informazioni su Home Finances"** del menu dell'app: la versione la mostra il sistema, le licenze di terze parti sono nei Crediti (`ThirdPartyCredits`).
+
+- **Rimuovere** un conto o una categoria su Mac: con − o ⌫ sulla riga selezionata, o dal menu contestuale. Valgono gli stessi avvisi di iPhone e iPad.
+
 - **Cambia PIN:** chiede il PIN attuale e quello nuovo (con conferma). Poi salva nel Keychain un nuovo salt e il nuovo hash, e azzera il contatore dei tentativi.
 - **Gestisci categorie:** elenco diviso per Entrate/Uscite. Si possono aggiungere, rinominare, scegliere icona e colore, riordinare e archiviare.
 - **Editor di categorie e conti:** titoli "Nuova categoria" / "Modifica categoria" e "Nuovo conto" / "Modifica conto"; come gli editor dei movimenti, con modifiche non salvate chiedono "Scartare le modifiche?" e non si chiudono trascinando.
@@ -789,7 +804,7 @@ Quanto è entrato o uscito in un periodo, categoria per categoria.
 - **HIG:**
   - nelle sezioni principali (Home, Storico, Conti) titolo grande ma fisso nella barra (`.inlineLarge`), uguale ovunque: un titolo che si comprime, con selettore e ricerca fissati sotto, scattava nel rimbalzo in cima (§ 8.3);
   - SF Symbols per tutte le icone;
-  - su Mac gli elenchi con lo stile `.inset`; fanno eccezione le colonne di Storico e Conti, in stile sidebar, perché con `.inset` il Mac a volte non misura le righe e taglia quelle più alte;
+  - su Mac gli elenchi con lo stile `.inset`; fanno eccezione le colonne di Storico e Conti e la Home, in stile sidebar, perché con `.inset` il Mac a volte non misura le righe e taglia quelle più alte (nella Home al primo avvio, quando le sezioni arrivano dopo il primo disegno);
   - componenti comuni del DesignSystem invece di layout copiati: `CircleIcon` per le icone su cerchio colorato, `MovementRowLayout` per le righe dei movimenti, `DetailHeader` per le testate dei dettagli, `ActionButtonRow` per i pulsanti d'azione, `HeroSymbol` per il simbolo grande delle schermate a tutto schermo (64 pt, con il Dynamic Type); misure ripetute in `DesignMetrics` e `sheetFrame()`;
   - Liquid Glass solo per barre e controlli sopra il contenuto (tab bar, toolbar, accessorio "Nuovo movimento"): `.glassProminent` per l'azione principale delle schermate a tutto schermo; dentro elenchi e schede gli stili standard, come `.bordered` per i pulsanti d'azione (MIGLIORIE-GRAFICHE G1, § 5);
   - `CircleIcon` su fondo tinto: cerchio molto chiaro e simbolo scuro della stessa tinta, al contrario in modalità scura, leggibile con ogni colore di categoria (G5);

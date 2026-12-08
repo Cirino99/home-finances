@@ -52,7 +52,8 @@ public struct HomeView: View {
             }
             recentSection
         }
-        .appListStyle()
+        // Non `.inset` su Mac: le righe della Home, che arrivano dopo il primo disegno, restavano schiacciate.
+        .splitListStyle()
         #if os(iOS)
         .listSectionSpacing(.compact)
         .onGeometryChange(for: Bool.self) { $0.size.width > $0.size.height } action: { isLandscape = $0 }
