@@ -141,6 +141,9 @@ public final class AppRouter {
     /// Periodo chiesto alle Statistiche dello Storico da fuori, per esempio da "Tutte" in Home (G2).
     /// Le Statistiche lo leggono, lo applicano e lo azzerano.
     public var pendingStatisticsPeriod: StatisticsPeriod?
+    /// Mese chiesto ai Movimenti del Mac da fuori: il doppio clic su un mese nelle Statistiche (MIGLIORIE-GRAFICHE M6).
+    /// I Movimenti lo leggono, lo applicano e lo azzerano.
+    public var pendingMovementsMonth: YearMonth?
     /// Come `historyPath`: su iPad e Mac il primo elemento è il conto selezionato.
     public var accountsPath: [AccountsRoute] = []
     public var isSettingsPresented = false
@@ -205,6 +208,14 @@ public final class AppRouter {
         historyPath = [.category(category, period)]
     }
 
+    /// Un mese della vista Anno delle Statistiche del Mac (M6): i Movimenti di quel mese, senza ricerca.
+    public func showMovements(in month: YearMonth) {
+        selectedTab = .history
+        historySegment = .operations
+        historyPath = []
+        pendingMovementsMonth = month
+    }
+
     /// Al blocco si chiude ciò che è aperto sopra il contenuto (§ 5.4). Tab e percorso restano,
     /// così dopo lo sblocco l'utente ritrova la stessa posizione.
     public func dismissPresentations() {
@@ -223,6 +234,7 @@ public final class AppRouter {
         historyPath = []
         accountsPath = []
         pendingStatisticsPeriod = nil
+        pendingMovementsMonth = nil
     }
 }
 

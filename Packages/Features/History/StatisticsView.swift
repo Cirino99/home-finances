@@ -1,290 +1,9 @@
 import Core
 import DesignSystem
-import Foundation
-import Observation
 import SwiftUI
 
-/// Statistiche (§ 8.10): entrate o uscite di un mese o di un anno, divise per categoria, con il confronto con la
-/// media degli ultimi 3 mesi o con l'anno precedente (MIGLIORIE-GRAFICHE S2, S3; `docs/CONFRONTO-MEDIA.md`).
-@MainActor
-@Observable
-final class StatisticsModel {
-    enum Granularity: Hashable {
-        case month
-        case year
-    }
-
-    /// Mesi e anni proposti nel menu del periodo.
-    static let recentMonthCount = 12
-    static let recentYearCount = 5
-
-    /// Il mese resta anche guardando un anno: tornando al mese si ritrova quello di prima, nell'anno scelto.
-    private(set) var month: YearMonth
-    var granularity: Granularity
-    var kind: OperationKind = .expense
-    /// Acquisti e vendite di asset tra le categorie: spento di default, perché non sono spese né guadagni
-    /// (MIGLIORIE-GRAFICHE S4). La vista lo tiene allineato alla preferenza salvata.
-    var includesInvestments = false
-    private(set) var totals: [CategoryTotal] = []
-    /// Con il periodo in corso, gli stessi totali fino a oggi: il valore da confrontare con la media allo stesso
-    /// giorno. Le righe mostrano il periodo intero, con i movimenti già registrati per i giorni dopo.
-    private(set) var comparedTotals: [CategoryTotal] = []
-    /// I giorni di `comparedTotals`: finché non sono quelli di `comparedRange`, il confronto aspetta.
-    private var comparedTotalsRange: DayRange?
-    /// Totali per categoria sommati sui periodi di `comparison`, da cui medie e variazioni.
-    private(set) var comparisonTotals: ComparisonTotals?
-    /// Il primo movimento registrato: da lì parte lo storico della media.
-    private(set) var firstMovement: Day?
-    private(set) var currency: String?
-    private(set) var hasLoaded = false
-    private(set) var loadFailed = false
-
-    private let repositories: HistoryRepositories
-    private let today: Day
-
-    private var currentMonth: YearMonth {
-        today.yearMonth
-    }
-
-    init(period: StatisticsPeriod, repositories: HistoryRepositories, now: Date = Date(), calendar: Calendar = .current) {
-        today = Day(containing: now, calendar: calendar)
-        let current = today.yearMonth
-        self.repositories = repositories
-        month = current
-        granularity = .month
-        show(period)
-    }
-
-    /// La vista riavvia la lettura quando cambia.
-    var period: StatisticsPeriod {
-        switch granularity {
-        case .month: .month(month)
-        case .year: .year(month.year)
-        }
-    }
-
-    var title: String {
-        switch period {
-        case .month(let month): DayFormat.monthTitle(month)
-        case .year(let year): String(year)
-        }
-    }
-
-    /// I periodi di riferimento: gli ultimi 3 mesi, o l'anno precedente (S2, `docs/CONFRONTO-MEDIA.md`).
-    var comparison: PeriodComparison? {
-        period.comparison(today: today, firstMovement: firstMovement)
-    }
-
-    /// I giorni del valore confrontato: fino a oggi con il periodo in corso. La vista riavvia la lettura quando cambia.
-    var comparedRange: DayRange {
-        period.range(until: today)
-    }
-
-    /// I totali da confrontare: quelli del periodo, o quelli fino a oggi se è in corso; `nil` finché non arrivano.
-    private var comparedSource: [CategoryTotal]? {
-        if comparedRange == period.range { return totals }
-        return comparedTotalsRange == comparedRange ? comparedTotals : nil
-    }
-
-    /// I totali di riferimento solo se sono quelli del confronto attuale, non di uno di prima.
-    private var currentComparisonTotals: ComparisonTotals? {
-        guard let comparisonTotals, comparisonTotals.comparison == comparison else { return nil }
-        return comparisonTotals
-    }
-
-    /// Le righe del tipo scelto, dalla più alta. Senza investimenti, se esclusi.
-    var rows: [CategoryTotal] {
-        filtered(totals)
-    }
-
-    var total: Int64 {
-        rows.reduce(0) { $0 + $1.amount }
-    }
-
-    /// La media di riferimento (S2), con lo stesso filtro sugli investimenti del periodo mostrato.
-    var averageTotal: Int64? {
-        currentComparisonTotals?.average(of: kind, includingInvestments: includesInvestments)
-    }
-
-    /// Variazione del totale sulla media degli ultimi periodi; `nil` se non c'è niente né ora né prima.
-    var totalChange: PercentChange? {
-        guard let comparedSource else { return nil }
-        let compared = filtered(comparedSource).reduce(0) { $0 + $1.amount }
-        return currentComparisonTotals?.change(of: compared, kind: kind, includingInvestments: includesInvestments)
-    }
-
-    /// Variazione di una categoria sulla sua media degli ultimi periodi (S3): "nuova" se allora non c'era.
-    func change(of row: CategoryTotal) -> PercentChange? {
-        guard let comparedSource else { return nil }
-        let compared = comparedSource.first { $0.id == row.id }?.amount ?? 0
-        return currentComparisonTotals?.change(of: CategoryTotal(category: row.category, kind: row.kind, amount: compared, count: 0))
-    }
-
-    /// Quota di `row` sul totale del tipo, tra 0 e 1.
-    func share(of row: CategoryTotal) -> Double {
-        total > 0 ? Double(row.amount) / Double(total) : 0
-    }
-
-    /// Lunghezza della barra di `row`, tra 0 e 1: relativa alla categoria più alta, così si confrontano (S3).
-    func barLength(of row: CategoryTotal) -> Double {
-        guard let largest = rows.first?.amount, largest > 0 else { return 0 }
-        return Double(row.amount) / Double(largest)
-    }
-
-    /// Acquisti (tra le uscite) o vendite (tra le entrate) di asset del periodo: l'importo che l'interruttore
-    /// aggiunge o toglie. Zero se non ce ne sono, e allora l'interruttore non serve.
-    var investmentAmount: Int64 {
-        totals.filter { $0.kind == kind && $0.isInvestment }.reduce(0) { $0 + $1.amount }
-    }
-
-    private func filtered(_ totals: [CategoryTotal]) -> [CategoryTotal] {
-        totals.filter { $0.kind == kind && (includesInvestments || !$0.isInvestment) }
-    }
-
-    // MARK: Periodo
-
-    /// Niente periodi futuri: non avrebbero movimenti da mostrare, salvo quelli già registrati in anticipo.
-    var canGoToNext: Bool {
-        switch granularity {
-        case .month: month < currentMonth
-        case .year: month.year < currentMonth.year
-        }
-    }
-
-    var canGoToPrevious: Bool {
-        period.previous != nil
-    }
-
-    var isCurrentPeriod: Bool {
-        switch granularity {
-        case .month: month == currentMonth
-        case .year: month.year == currentMonth.year
-        }
-    }
-
-    /// Le voci del menu del periodo (S2): gli ultimi mesi o anni fino a quello in corso, più quello mostrato
-    /// se è più vecchio.
-    var recentPeriods: [StatisticsPeriod] {
-        var periods: [StatisticsPeriod] = []
-        var next: StatisticsPeriod? = switch granularity {
-        case .month: .month(currentMonth)
-        case .year: .year(currentMonth.year)
-        }
-        let count = granularity == .month ? Self.recentMonthCount : Self.recentYearCount
-        while let candidate = next, periods.count < count {
-            periods.append(candidate)
-            next = candidate.previous
-        }
-        if !periods.contains(period) {
-            periods.append(period)
-        }
-        return periods
-    }
-
-    func goToNext() {
-        guard canGoToNext else { return }
-        switch granularity {
-        case .month:
-            if let next = month.next { month = next }
-        case .year:
-            // Mai oltre il mese corrente, anche arrivando all'anno in corso.
-            if let next = YearMonth(year: month.year + 1, month: month.month) { month = min(next, currentMonth) }
-        }
-    }
-
-    func goToPrevious() {
-        switch granularity {
-        case .month:
-            if let previous = month.previous { month = previous }
-        case .year:
-            if let previous = YearMonth(year: month.year - 1, month: month.month) { month = previous }
-        }
-    }
-
-    func goToCurrentPeriod() {
-        month = currentMonth
-    }
-
-    /// Un mese o un anno scelto dal menu, o chiesto da fuori (per esempio da "Tutte" in Home).
-    func show(_ period: StatisticsPeriod) {
-        switch period {
-        case .month(let month):
-            self.month = month
-            granularity = .month
-        case .year(let year):
-            // L'anno in corso parte dal mese corrente, un anno passato da dicembre.
-            month = YearMonth(year: year, month: year == currentMonth.year ? currentMonth.month : 12) ?? currentMonth
-            granularity = .year
-        }
-    }
-
-    // MARK: Letture
-
-    func observeTotals() async {
-        do {
-            for try await value in repositories.operations.observeCategoryTotals(for: period) {
-                totals = value
-                hasLoaded = true
-            }
-        } catch {
-            loadFailed = true
-        }
-    }
-
-    /// I totali fino a oggi, solo con il periodo in corso. La vista la riavvia quando cambia `comparedRange`.
-    func observeComparedTotals() async {
-        guard comparedRange != period.range else {
-            comparedTotals = []
-            comparedTotalsRange = nil
-            return
-        }
-        let range = comparedRange
-        do {
-            for try await value in repositories.operations.observeCategoryTotals(in: [range]) {
-                comparedTotals = value
-                comparedTotalsRange = range
-            }
-        } catch {
-            loadFailed = true
-        }
-    }
-
-    /// La vista la riavvia quando cambia `comparison`.
-    func observeComparisonTotals() async {
-        guard let comparison else {
-            comparisonTotals = nil
-            return
-        }
-        do {
-            for try await value in repositories.operations.observeCategoryTotals(in: comparison.ranges) {
-                comparisonTotals = ComparisonTotals(comparison: comparison, sums: value)
-            }
-        } catch {
-            loadFailed = true
-        }
-    }
-
-    func observeFirstMovement() async {
-        do {
-            for try await value in repositories.movements.observeFirstMovementDay() {
-                firstMovement = value
-            }
-        } catch {
-            loadFailed = true
-        }
-    }
-
-    func observeCurrency() async {
-        do {
-            for try await value in repositories.accounts.observeAccounts(includingArchived: true) {
-                currency = value.first?.currency
-            }
-        } catch {
-            loadFailed = true
-        }
-    }
-}
-
+/// Le Statistiche di iPhone e iPad (§ 8.10, MIGLIORIE-GRAFICHE S2, S3, S4): un elenco con periodo e tipo in cima,
+/// il riepilogo e le categorie in barre. Sul Mac è `MacStatisticsView`, con gli stessi dati in tabella (M6).
 struct StatisticsView: View {
     @State private var model: StatisticsModel
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -345,19 +64,7 @@ struct StatisticsView: View {
                 .disabled(model.totals.isEmpty)
             }
         }
-        .onChange(of: includesInvestments, initial: true) {
-            model.includesInvestments = includesInvestments
-        }
-        .onChange(of: router.pendingStatisticsPeriod, initial: true) {
-            guard isHistoryRoot, let period = router.pendingStatisticsPeriod else { return }
-            router.pendingStatisticsPeriod = nil
-            model.show(period)
-        }
-        .task(id: model.period) { await model.observeTotals() }
-        .task(id: model.comparison) { await model.observeComparisonTotals() }
-        .task(id: model.comparedRange) { await model.observeComparedTotals() }
-        .task { await model.observeFirstMovement() }
-        .task { await model.observeCurrency() }
+        .modifier(StatisticsObservations(model: model, acceptsPendingPeriod: isHistoryRoot))
     }
 
     // MARK: Controlli
@@ -413,7 +120,7 @@ struct StatisticsView: View {
             Section {
                 Picker("Scegli il periodo", selection: Binding(get: { model.period }, set: { model.show($0) })) {
                     ForEach(model.recentPeriods, id: \.self) { period in
-                        Text(Self.title(of: period)).tag(period)
+                        Text(StatisticsModel.title(of: period)).tag(period)
                     }
                 }
                 .pickerStyle(.inline)
@@ -435,13 +142,6 @@ struct StatisticsView: View {
         }
         .accessibilityLabel("Periodo")
         .accessibilityValue(model.title)
-    }
-
-    private static func title(of period: StatisticsPeriod) -> String {
-        switch period {
-        case .month(let month): DayFormat.monthTitle(month)
-        case .year(let year): String(year)
-        }
     }
 
     // MARK: Riepilogo
@@ -525,6 +225,33 @@ struct StatisticsView: View {
         } else {
             router.historyPath.append(route)
         }
+    }
+}
+
+/// Letture e preferenze comuni alle Statistiche di iPhone e iPad e a quelle del Mac.
+struct StatisticsObservations: ViewModifier {
+    let model: StatisticsModel
+    /// Le Statistiche alla radice applicano il periodo chiesto da fuori, per esempio da "Tutte" in Home.
+    let acceptsPendingPeriod: Bool
+    @Environment(AppRouter.self) private var router
+    /// Ricordata tra un'apertura e l'altra, e uguale per mesi, anni e report CSV (S4).
+    @AppStorage("statisticsIncludesInvestments") private var includesInvestments = false
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: includesInvestments, initial: true) {
+                model.includesInvestments = includesInvestments
+            }
+            .onChange(of: router.pendingStatisticsPeriod, initial: true) {
+                guard acceptsPendingPeriod, let period = router.pendingStatisticsPeriod else { return }
+                router.pendingStatisticsPeriod = nil
+                model.show(period)
+            }
+            .task(id: model.period) { await model.observeTotals() }
+            .task(id: model.comparison) { await model.observeComparisonTotals() }
+            .task(id: model.comparedRange) { await model.observeComparedTotals() }
+            .task { await model.observeFirstMovement() }
+            .task { await model.observeCurrency() }
     }
 }
 

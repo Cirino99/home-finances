@@ -46,4 +46,19 @@ struct AppRouterHistoryTests {
         #expect(router.historyPath.isEmpty)
         #expect(router.pendingStatisticsPeriod == (try december()))
     }
+
+    /// Un mese della vista Anno delle Statistiche del Mac (MIGLIORIE-GRAFICHE M6).
+    @Test func monthFromTheStatisticsOpensTheMovements() throws {
+        let month = try #require(YearMonth(year: 2026, month: 3))
+        let router = AppRouter()
+        router.historySegment = .statistics
+        router.historyPath = [.year(2026)]
+
+        router.showMovements(in: month)
+
+        #expect(router.selectedTab == .history)
+        #expect(router.historySegment == .operations)
+        #expect(router.historyPath.isEmpty)
+        #expect(router.pendingMovementsMonth == month)
+    }
 }

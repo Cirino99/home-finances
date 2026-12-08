@@ -143,3 +143,72 @@ extension HistoryModelsTests {
         #expect(model.totalChange == nil)
     }
 }
+
+/// Statistiche del Mac (MIGLIORIE-GRAFICHE M6): variazione in euro, periodo precedente, andamento e vista Anno.
+/// "Oggi" è il 15 dicembre 2026.
+extension HistoryModelsTests {
+    @Test func pastMonthShowsDifferenceAverageAndPreviousMonth() async throws {
+        try await add(.expense, amount: 100, on: "2026-08-05")
+        try await add(.expense, amount: 100, on: "2026-09-05")
+        try await add(.expense, amount: 40, on: "2026-10-05")
+        try await add(.expense, amount: 160, on: "2026-11-05")
+
+        let model = try statisticsModel(.month(try month(2026, 11)))
+        let first = Task { await model.observeFirstMovement() }
+        try await waitUntil { model.firstMovement != nil }
+        let tasks = [
+            first,
+            Task { await model.observeTotals() },
+            Task { await model.observeComparisonTotals() },
+            Task { await model.observePreviousTotals() },
+        ]
+        defer { tasks.forEach { $0.cancel() } }
+        let row = try await waitForRow(model)
+        try await waitUntil { model.totalChange != nil && model.previousAmount(of: row) != nil }
+
+        // Agosto, settembre e ottobre: media 80; novembre 160, cioè +80 €.
+        #expect(model.averageTotal == 80)
+        #expect(model.totalDifference == 80)
+        #expect(model.totalChange == .percent(100))
+        #expect(model.average(of: row) == 80)
+        // La colonna facoltativa: ottobre intero.
+        #expect(model.previousAmount(of: row) == 40)
+    }
+
+    @Test func trendFollowsTheShownPeriod() async throws {
+        try await add(.income, amount: 1_000, on: "2026-03-10")
+        try await add(.expense, amount: 200, on: "2026-03-11")
+        try await add(.expense, amount: 50, on: "2025-12-01")
+
+        let model = try statisticsModel(.month(try month(2026, 12)))
+        let tasks = [
+            Task { await model.observeMonthlyTotals() },
+            Task { await model.observeYearlyTotals() },
+        ]
+        defer { tasks.forEach { $0.cancel() } }
+        try await waitUntil { model.monthlyTotals.count == 2 && model.yearlyTotals.count == 2 }
+
+        // I 12 mesi fino a quello mostrato, anche vuoti.
+        #expect(model.trendMonths.first?.month == (try month(2026, 1)))
+        #expect(model.trendMonths.last?.month == (try month(2026, 12)))
+        #expect(model.trendMonths.count == 12)
+        let marchMonth = try month(2026, 3)
+        let march = try #require(model.trendMonths.first { $0.month == marchMonth })
+        #expect(march.totals == PeriodTotals(income: 1_000, expense: 200))
+
+        model.goToPrevious()
+        #expect(model.trendMonths.first?.month == (try month(2025, 12)))
+        #expect(model.trendMonths.first?.totals.expense == 50)
+
+        // Vista Anno: gennaio-dicembre dell'anno, e i mesi fino a quello in corso nella tabella.
+        model.show(.year(2026))
+        #expect(model.trendMonths.map(\.month) == (1...12).compactMap { YearMonth(year: 2026, month: $0) })
+        #expect(model.monthsOfYear.count == 12)
+        #expect(model.yearlyTotals.map(\.year) == [2026, 2025])
+    }
+
+    private func waitForRow(_ model: StatisticsModel) async throws -> CategoryTotal {
+        try await waitUntil { !model.rows.isEmpty }
+        return try #require(model.rows.first)
+    }
+}

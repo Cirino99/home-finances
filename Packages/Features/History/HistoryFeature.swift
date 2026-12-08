@@ -30,10 +30,11 @@ public struct HistoryView: View {
     public var body: some View {
         @Bindable var router = router
         #if os(macOS)
-        // Sul Mac un solo stack: Operazioni è la tabella con l'inspector, Mesi e Anni le viste di sempre, che
-        // aprono il periodo sopra di sé (MIGLIORIE-GRAFICHE M2).
+        // Sul Mac un solo stack con la tabella dei movimenti e l'inspector (MIGLIORIE-GRAFICHE M2). Mesi e Anni non
+        // ci sono: i loro totali stanno nella vista Anno delle Statistiche (M6).
         NavigationStack(path: $router.historyPath) {
-            MacHistoryRoot(repositories: repositories)
+            MacMovementsView(repositories: repositories)
+                .toolbar { NewItemToolbarItem() }
                 .navigationDestination(for: HistoryRoute.self) { route in
                     HistoryDestination(route: route, repositories: repositories)
                 }
@@ -52,43 +53,6 @@ public struct HistoryView: View {
     }
 }
 
-#if os(macOS)
-/// I segmenti del Mac nella toolbar: Operazioni (la tabella), Mesi e Anni. Le Statistiche sono una voce della
-/// sidebar (M1).
-private struct MacHistoryRoot: View {
-    let repositories: HistoryRepositories
-    @Environment(AppRouter.self) private var router
-
-    var body: some View {
-        @Bindable var router = router
-        Group {
-            switch router.historySegment {
-            case .months:
-                MonthsListView(year: nil, repositories: repositories, selection: nil)
-                    .navigationTitle("Mesi")
-            case .years:
-                YearsListView(repositories: repositories, selection: nil)
-                    .navigationTitle("Anni")
-            case .operations, .statistics:
-                MacMovementsView(repositories: repositories)
-            }
-        }
-        .toolbar {
-            NewItemToolbarItem()
-            ToolbarItem(placement: .principal) {
-                Picker("Vista", selection: $router.historySegment) {
-                    Text("Operazioni").tag(HistorySegment.operations)
-                    Text("Mesi").tag(HistorySegment.months)
-                    Text("Anni").tag(HistorySegment.years)
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .fixedSize()
-            }
-        }
-    }
-}
-#endif
 
 /// Ciò che apre una route dello Storico: un movimento, un mese, un anno, le Statistiche o i movimenti di una
 /// categoria. La stessa nello Storico e nelle Statistiche del Mac (MIGLIORIE-GRAFICHE M1).
@@ -133,43 +97,6 @@ struct HistoryDestination: View {
     }
 }
 
-#if os(macOS)
-/// Le Statistiche come voce della sidebar del Mac (MIGLIORIE-GRAFICHE M1, M6): una categoria apre i suoi movimenti
-/// nello stesso stack, e "Indietro" riporta alle Statistiche.
-public struct MacStatisticsView: View {
-    private let repositories: HistoryRepositories
-    @Environment(AppRouter.self) private var router
-
-    public init(
-        operations: any OperationRepository,
-        transfers: any TransferRepository,
-        movements: any MovementRepository,
-        categories: any CategoryRepository,
-        accounts: any AccountRepository,
-        assets: any AssetRepository
-    ) {
-        repositories = HistoryRepositories(
-            operations: operations,
-            transfers: transfers,
-            movements: movements,
-            categories: categories,
-            accounts: accounts,
-            assets: assets
-        )
-    }
-
-    public var body: some View {
-        @Bindable var router = router
-        NavigationStack(path: $router.historyPath) {
-            StatisticsView(period: .month(YearMonth(containing: Date())), repositories: repositories, isHistoryRoot: true)
-                .navigationTitle("Statistiche")
-                .navigationDestination(for: HistoryRoute.self) { route in
-                    HistoryDestination(route: route, repositories: repositories)
-                }
-        }
-    }
-}
-#endif
 
 /// Apre le Statistiche di un mese o di un anno (§ 8.10): si aggiungono al percorso, e "indietro" riporta lì.
 /// Le Statistiche del periodo corrente sono la quarta vista dello Storico (MIGLIORIE-GRAFICHE S1).

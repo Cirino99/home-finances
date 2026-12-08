@@ -56,6 +56,13 @@ struct MacMovementsView: View {
         .movementDeletionAlert($deleteError)
         .onAppear(perform: focusSearchIfPending)
         .onChange(of: router.isSearchPending) { focusSearchIfPending() }
+        // Un mese aperto dalla vista Anno delle Statistiche (M6): quel mese, senza la ricerca di prima.
+        .onChange(of: router.pendingMovementsMonth, initial: true) {
+            guard let month = router.pendingMovementsMonth else { return }
+            router.pendingMovementsMonth = nil
+            model.searchText = ""
+            model.select(month)
+        }
         // Le righe che non ci sono più non restano selezionate.
         .onChange(of: model.items) { _, items in
             let ids = Set(items.map(\.id))

@@ -4,8 +4,9 @@
 
 > Documento base per lo sviluppo. Raccoglie le decisioni prese su piattaforme, stack, sicurezza, modello dati, navigazione e schermate.
 > Le voci marcate **[DA CONFERMARE]** sono proposte non ancora approvate.
-> Versione 1.31 — 8 dicembre 2026
+> Versione 1.32 — 8 dicembre 2026
 > **Modifiche:**
+> - 1.32 — migliorie grafiche, passo 7d (M6): Statistiche del Mac con riepilogo, barre, andamento di 12 mesi e tabella delle categorie; nella vista Anno le tabelle dei mesi e degli anni; Movimenti del Mac senza i segmenti Mesi e Anni (§ 7.4, § 8.10).
 > - 1.31 — migliorie grafiche, passo 7c (M5): conto del Mac come estratto conto con grafico, colonna Saldo, tabella degli asset e inspector; menu Conto; azioni del conto condivise con Gestisci conti (§ 7.4, § 8.7).
 > - 1.30 — migliorie grafiche, passi 7a e 7b (M1, M2): finestra del Mac con sidebar (Riepilogo, Movimenti, Statistiche, conti, Strumenti, patrimonio); Movimenti in tabella con ricerca su tutti i periodi e inspector; dettagli dei movimenti in un contenitore comune; categoria dalla Home sempre sulle Statistiche (§ 7.4, § 8.3).
 > - 1.29 — migliorie grafiche, passo 6 (M3): Impostazioni del Mac nella scena `Settings` con i riquadri Generale, Sicurezza, Dati, Conti e Categorie; conti e categorie con + e −; versione e licenze in "Informazioni su Home Finances" (§ 7.4, § 8.6).
@@ -544,7 +545,7 @@ Il trasferimento sta nello stesso menu "+": dal dettaglio di un conto parte già
 | | iPhone | iPad | Mac |
 |---|---|---|---|
 | Navigazione principale | Tab bar in basso | Tab bar in alto, comprimibile in sidebar | `NavigationSplitView` (MIGLIORIE-GRAFICHE M1): sidebar con Riepilogo, Movimenti, Statistiche, i conti con il saldo, gli archiviati con un saldo (richiudibili), Strumenti, e il patrimonio in fondo; al centro la voce scelta. "Gestisci conti…" dal menu contestuale di un conto |
-| Storico | Stack: elenco → dettaglio | `NavigationSplitView` | Movimenti (M2): segmenti Operazioni, Mesi, Anni nella toolbar, senza Statistiche (voce della sidebar). Operazioni è una tabella di un mese alla volta con l'inspector a destra; Mesi e Anni aprono il periodo nello stesso stack |
+| Storico | Stack: elenco → dettaglio | `NavigationSplitView` | Movimenti (M2): una tabella di un mese alla volta con l'inspector a destra. Niente segmenti: le Statistiche sono una voce della sidebar, e i totali per mese e per anno stanno nella loro vista Anno (M6, § 8.10) |
 | Conti | Stack: elenco → dettaglio conto | `NavigationSplitView` | Il conto scelto nella sidebar al centro come estratto conto, con l'inspector (M5, § 8.7); le pagine che apre si sfogliano con le frecce ‹ › (⌘[ ⌘]) |
 | Editor | Sheet `.large` | Sheet `.formSheet` | Sheet sulla finestra, di due sole misure minime: modulo (460 × 560) e modulo breve (420 × 320) |
 | Impostazioni | Ingranaggio in toolbar Home → sheet | Come iPhone | Scena `Settings` (⌘,) con i riquadri a schede, senza navigazione (MIGLIORIE-GRAFICHE M3, § 8.6) |
@@ -815,6 +816,14 @@ Quanto è entrato o uscito in un periodo, categoria per categoria.
 - Il saldo del mese, in Home e nei segmenti Mesi e Anni, conta sempre acquisti e vendite (§ 6.4): la liquidità cambia comunque. Cambia solo come le Statistiche dividono le spese.
 - Lettura reattiva come le altre (§ 6.3): una modifica si vede subito.
 - Toolbar: **Esporta CSV** crea il report del periodo mostrato (§ 10.5); disattivato se il periodo non ha entrate né uscite.
+
+**Mac** (MIGLIORIE-GRAFICHE M6): voce della sidebar, con gli stessi dati in un'altra forma.
+
+- Toolbar: **Mese | Anno**, ‹ periodo › (il periodo è un menu), **Uscite | Entrate**, **Esporta CSV…**.
+- Riepilogo su una riga: totale, variazione sulla media in percentuale e in euro, la media, la casella "Includi investimenti" con l'importo.
+- Due riquadri: le categorie in barre con la variazione, e l'andamento di entrate e uscite (i 12 mesi fino a quello mostrato, o i mesi dell'anno; con i totali del § 6.4).
+- Tabella delle categorie con Movimenti, Importo, Quota, media e Variazione, ordinabili; la colonna del periodo precedente è facoltativa e nascosta di default. Doppio clic: i movimenti della categoria.
+- Vista Anno: tabelle Categorie | Mesi | Anni. Doppio clic su un mese lo apre nei Movimenti; su un anno ne mostra i mesi.
 
 ---
 

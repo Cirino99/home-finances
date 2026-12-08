@@ -416,8 +416,8 @@ Ogni punto va provato in chiaro e in scuro, con le dimensioni di testo per l'acc
 | 6 | M3 | fatto | `039c84a` |
 | 7a | M1: sidebar e colonne del Mac | fatto | `fb2825b` |
 | 7b | M2: Movimenti in tabella, inspector | fatto | `3b3a361` |
-| 7c | M5: conti del Mac | fatto, da provare sul Mac | – |
-| 7d | M6, e via Mesi e Anni dai Movimenti del Mac | da fare | – |
+| 7c | M5: conti del Mac | fatto | `f24ea75` |
+| 7d | M6, e via Mesi e Anni dai Movimenti del Mac | fatto | – |
 | 8–9 | C2, C3, S5, G4, M4 | da fare | – |
 
 ### 7.1 Decisioni prese durante lo sviluppo
@@ -490,3 +490,12 @@ Ogni punto va provato in chiaro e in scuro, con le dimensioni di testo per l'acc
 - Inspector: il movimento o l'asset scelto, altrimenti il conto con Modifica conto… e Rimuovi conto…; Esc toglie la selezione.
 - Le azioni del conto passano dal router (`AccountAction`) e le esegue la radice con lo stesso editor e la stessa rimozione di Gestisci conti (`AccountRemoval`, estratto da `CatalogViews.swift`). Le stesse voci sono nel menu contestuale della sidebar e nel menu Conto.
 - `MovementTableRow` e `MovementTotals` sono passati nel DesignSystem: li usano la tabella dei Movimenti e quella del conto, che vede i trasferimenti dal conto.
+
+**7d – Statistiche del Mac**
+- `StatisticsModel` è in un file suo, separato dalla vista (PULIZIA-CODICE § 3); le letture comuni a iPhone, iPad e Mac sono in `StatisticsObservations`. Le Statistiche del Mac sono `MacStatisticsView`, con lo stesso modello.
+- Toolbar: Mese | Anno, ‹ periodo ›, Uscite | Entrate, Esporta CSV…. Il periodo è un menu con il periodo corrente e gli ultimi 12 mesi o 5 anni, come su iPhone.
+- Riepilogo: totale, variazione sulla media in percentuale e in euro ("↓ 8% (−115,30 €)"), la media stessa ("Media 3 mesi", o l'anno precedente), e la casella "Includi investimenti" con l'importo. La spiegazione del confronto è nel tooltip.
+- Due riquadri: le categorie in barre con la variazione (un clic apre i movimenti) e l'andamento di entrate e uscite: i 12 mesi fino a quello mostrato, o i mesi dell'anno. L'andamento usa i totali di Home e Movimenti (§ 6.4), quindi conta sempre acquisti e vendite, anche con "Includi investimenti" spento.
+- Tabella delle categorie con Movimenti, Importo, Quota, Media 3 mesi (o l'anno precedente) e Variazione, ordinabili; "Mese precedente" (o "Anno precedente") è una colonna facoltativa, nascosta di default, che si mostra dal menu delle intestazioni. Colonne e larghezze restano come le si lascia. Doppio clic: i movimenti della categoria nello stesso stack.
+- Vista Anno: sopra la tabella Categorie | Mesi | Anni. Mesi ha i mesi dell'anno fino a quello in corso con entrate, uscite e saldo, e il doppio clic apre quel mese nei Movimenti (`AppRouter.showMovements(in:)`); Anni ha tutti gli anni, e il doppio clic mostra i mesi di quell'anno.
+- I Movimenti del Mac non hanno più i segmenti Mesi e Anni: resta solo la tabella con l'inspector. Su iPhone e iPad lo Storico non cambia.
