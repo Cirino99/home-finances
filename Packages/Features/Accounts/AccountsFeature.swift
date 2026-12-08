@@ -213,8 +213,12 @@ typealias AccountsList<Content: View> = SelectableList<AccountsRoute, Content>
 
 /// Saldo totale (o patrimonio, con gli asset), conti attivi e conti archiviati con un saldo (§ 8.7).
 struct AccountsListView: View {
+    /// I mesi del grafico del patrimonio su iPhone e iPad (C2).
+    static let chartMonthCount = 6
+
     let selection: Binding<AccountsRoute?>?
     @State private var model: AccountsModel
+    @State private var netWorth: NetWorthModel
     @State private var showsArchived = false
     @State private var isShowingTooFewAccounts = false
     @Environment(AppRouter.self) private var router
@@ -222,19 +226,27 @@ struct AccountsListView: View {
     init(repositories: AccountsRepositories, selection: Binding<AccountsRoute?>?) {
         self.selection = selection
         _model = State(initialValue: AccountsModel(movements: repositories.movements, instruments: repositories.instruments))
+        _netWorth = State(initialValue: NetWorthModel(monthCount: Self.chartMonthCount, movements: repositories.movements))
     }
 
     var body: some View {
         AccountsList(selection: selection) {
             if let currency = model.currency {
+                // Patrimonio con l'andamento degli ultimi 6 mesi, poi liquidità e investimenti (MIGLIORIE-GRAFICHE C2).
                 Section {
-                    if model.hasAssets {
-                        BalanceHeader(title: "Patrimonio totale", amount: model.netWorth, currency: currency)
-                        AmountRow(title: "Liquidità", amount: model.total, currency: currency)
-                        AmountRow(title: "Investimenti", amount: model.totalAssets, currency: currency, signed: false)
-                    } else {
-                        BalanceHeader(title: "Saldo totale", amount: model.total, currency: currency)
-                    }
+                    NetWorthCard(
+                        title: model.hasAssets ? String(localized: "Patrimonio totale") : String(localized: "Saldo totale"),
+                        amount: model.netWorth,
+                        trend: netWorth.trend,
+                        monthCount: Self.chartMonthCount,
+                        currency: currency,
+                        figures: model.hasAssets
+                            ? [
+                                NetWorthCard.Figure(String(localized: "Liquidità"), amount: model.total),
+                                NetWorthCard.Figure(String(localized: "Investimenti"), amount: model.totalAssets),
+                            ]
+                            : []
+                    )
                 }
             }
             if !model.activeBalances.isEmpty {
@@ -320,6 +332,7 @@ struct AccountsListView: View {
         .tooFewAccountsAlert(isPresented: $isShowingTooFewAccounts)
         .task { await model.observeBalances() }
         .task { await model.observeInstruments() }
+        .task { await netWorth.observeHistory() }
     }
 
     /// Valore, profitto e strumenti (MIGLIORIE-GRAFICHE C4): solo con almeno un asset.
@@ -370,6 +383,8 @@ struct AccountsListView: View {
 /// stesso stack di Conti (§ 8.7, MIGLIORIE-GRAFICHE C1).
 struct AccountDetailView: View {
     @State private var model: AccountDetailModel
+    /// Il saldo, o il patrimonio, del conto negli ultimi 6 mesi (MIGLIORIE-GRAFICHE C2).
+    @State private var netWorth: NetWorthModel
     @State private var movements: AccountMovementsModel
     @State private var isShowingTooFewAccounts = false
     @State private var pendingDeletion: MovementID?
@@ -381,6 +396,9 @@ struct AccountDetailView: View {
 
     init(accountID: AccountID, repositories: AccountsRepositories) {
         deleter = repositories.deleter
+        _netWorth = State(initialValue: NetWorthModel(
+            account: accountID, monthCount: AccountsListView.chartMonthCount, movements: repositories.movements
+        ))
         _model = State(initialValue: AccountDetailModel(
             accountID: accountID, movements: repositories.movements, assets: repositories.assets
         ))
@@ -419,21 +437,37 @@ struct AccountDetailView: View {
         .task { await model.observeBalance() }
         .task(id: movements.query) { await movements.observe() }
         .task { await model.observeHoldings() }
+        .task { await model.observeMonthTotals() }
+        .task { await netWorth.observeHistory() }
+    }
+
+    private func figures(_ balance: AccountBalance) -> [NetWorthCard.Figure] {
+        var figures: [NetWorthCard.Figure] = []
+        if let totals = model.monthTotals {
+            let month = DayFormat.periodName(.month(model.today.yearMonth))
+            figures.append(NetWorthCard.Figure(String(localized: "Entrate di \(month)"), amount: totals.income, color: .income))
+            figures.append(NetWorthCard.Figure(String(localized: "Uscite di \(month)"), amount: totals.expense, color: .expense))
+        }
+        if balance.hasAssets {
+            figures.append(NetWorthCard.Figure(String(localized: "Liquidità"), amount: balance.balance))
+            figures.append(NetWorthCard.Figure(String(localized: "Investimenti"), amount: balance.assetsValue))
+        }
+        return figures
     }
 
     private func details(_ balance: AccountBalance) -> some View {
         List {
             Section {
-                // Lo stesso schema dell'elenco dei conti (PIANO-GRAFICA § 2.4): patrimonio, poi liquidità e investimenti.
-                if balance.hasAssets {
-                    BalanceHeader(title: "Patrimonio", amount: balance.netWorth, currency: balance.account.currency)
-                    AmountRow(title: "Liquidità", amount: balance.balance, currency: balance.account.currency)
-                    AmountRow(
-                        title: "Investimenti", amount: balance.assetsValue, currency: balance.account.currency, signed: false
-                    )
-                } else {
-                    BalanceHeader(title: "Saldo", amount: balance.balance, currency: balance.account.currency)
-                }
+                // Lo stesso riquadro dell'elenco dei conti, con la linea del conto e sotto entrate e uscite del mese
+                // (MIGLIORIE-GRAFICHE C2); con asset anche liquidità e investimenti.
+                NetWorthCard(
+                    title: balance.hasAssets ? String(localized: "Patrimonio") : String(localized: "Saldo"),
+                    amount: balance.netWorth,
+                    trend: netWorth.trend,
+                    monthCount: AccountsListView.chartMonthCount,
+                    currency: balance.account.currency,
+                    figures: figures(balance)
+                )
                 if balance.account.isArchived {
                     Label("Conto archiviato", systemImage: "archivebox")
                         .foregroundStyle(.secondary)
@@ -547,31 +581,6 @@ struct AmountRow: View {
 
 // MARK: Componenti
 
-/// Saldo in evidenza, con il segno sempre esplicito: negativo in rosso (§ 6.4).
-struct BalanceHeader: View {
-    let title: LocalizedStringKey
-    let amount: Int64
-    let currency: String
-
-    var body: some View {
-        VStack(spacing: 4) {
-            Text(title)
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-            Text(MoneyFormat.string(minorUnits: amount, currency: currency, signed: true))
-                .font(.largeTitle.bold())
-                .monospacedDigit()
-                .foregroundStyle(amount < 0 ? Color.expense : Color.primary)
-                .minimumScaleFactor(0.5)
-                .lineLimit(1)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 8)
-        .accessibilityElement(children: .combine)
-    }
-}
-
-/// Nome e saldo di un conto nell'elenco.
 /// Un conto nell'elenco (§ 8.7, MIGLIORIE-GRAFICHE C3): icona del tipo, nome e tipo sotto; a destra il saldo.
 /// Con asset a destra c'è il valore complessivo, e sotto il nome anche la liquidità ("Broker · liquidità 1.230,00 €").
 struct AccountBalanceRow: View {

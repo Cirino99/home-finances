@@ -61,4 +61,17 @@ struct AppRouterHistoryTests {
         #expect(router.historyPath.isEmpty)
         #expect(router.pendingMovementsMonth == month)
     }
+
+    /// Il patrimonio in fondo alla sidebar del Mac (MIGLIORIE-GRAFICHE C2).
+    @Test func netWorthOpensTheSummary() {
+        let router = AppRouter()
+        router.selectedTab = .accounts
+        router.homePath = [.operation(OperationID())]
+
+        router.showNetWorth()
+
+        #expect(router.selectedTab == .home)
+        #expect(router.homePath.isEmpty)
+        #expect(router.isNetWorthPending)
+    }
 }

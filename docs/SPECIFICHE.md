@@ -4,8 +4,9 @@
 
 > Documento base per lo sviluppo. Raccoglie le decisioni prese su piattaforme, stack, sicurezza, modello dati, navigazione e schermate.
 > Le voci marcate **[DA CONFERMARE]** sono proposte non ancora approvate.
-> Versione 1.33 — 8 dicembre 2026
+> Versione 1.34 — 8 dicembre 2026
 > **Modifiche:**
+> - 1.34 — migliorie grafiche, passo 8b (C2): patrimonio con l'andamento a fine mese (6 mesi su iPhone e iPad, 12 sul Mac), asset valutati con l'ultimo prezzo noto o al costo di carico; riquadro Patrimonio nel Riepilogo del Mac, aperto dal totale in fondo alla sidebar; grafico del conto del Mac con il valore degli asset (§ 6.4, § 8.2, § 8.7).
 > - 1.33 — migliorie grafiche, passo 8a (C3, S5): tipo e colore del conto con la migrazione `v2`, icona del tipo nelle righe dei conti, negli editor e nei trasferimenti; colori delle categorie predefinite (§ 6.2, § 8.6, § 8.7, § 10.4).
 > - 1.32 — migliorie grafiche, passo 7d (M6): Statistiche del Mac con riepilogo, barre, andamento di 12 mesi e tabella delle categorie; nella vista Anno le tabelle dei mesi e degli anni; Movimenti del Mac senza i segmenti Mesi e Anni (§ 7.4, § 8.10).
 > - 1.31 — migliorie grafiche, passo 7c (M5): conto del Mac come estratto conto con grafico, colonna Saldo, tabella degli asset e inspector; menu Conto; azioni del conto condivise con Gestisci conti (§ 7.4, § 8.7).
@@ -598,7 +599,8 @@ Il database viene aperto e migrato all'avvio. Il passo della valuta compare finc
    - riga: icona categoria, nome categoria, nota troncata, data relativa ("Oggi", "Ieri", "12 ott"), importo con segno;
    - tap sulla riga → dettaglio operazione (push nel tab Home);
    - link "Vedi tutti" → tab Storico.
-4. **Stato vuoto:** senza movimenti compare `ContentUnavailableView` con il messaggio "Nessun movimento" e il pulsante "Nuova operazione". Lo stesso messaggio vale per gli elenchi vuoti dello Storico.
+4. **Patrimonio, solo sul Mac** (MIGLIORIE-GRAFICHE C2), che non ha una pagina Conti: lo stesso riquadro di Conti (§ 8.7) con l'andamento degli ultimi 12 mesi e gli assi. Un clic sul patrimonio in fondo alla sidebar apre il Riepilogo e scorre fino a qui.
+5. **Stato vuoto:** senza movimenti compare `ContentUnavailableView` con il messaggio "Nessun movimento" e il pulsante "Nuova operazione". Lo stesso messaggio vale per gli elenchi vuoti dello Storico.
 
 **Toolbar:** il mese come pulsante con menu ("Ottobre 2026 ▾": mese corrente, precedente, successivo, ultimi 12 mesi; niente mesi futuri) · "+" dove non c'è l'accessorio della tab bar (§ 7.2) · ingranaggio Impostazioni (iOS/iPadOS). Non c'è più l'aggiunta rapida Entrata/Uscita nell'elenco: l'aggiunta sta nell'accessorio della tab bar.
 
@@ -718,7 +720,8 @@ Versione e licenze stanno nella finestra standard **"Informazioni su Home Financ
 
 **Titolo:** "Conti", grande ma fisso nella barra su iOS (§ 9).
 
-- **Card del patrimonio totale**, con il segno esplicito, e sotto liquidità e investimenti (senza segno). Senza asset resta il saldo totale di prima.
+- **Card del patrimonio totale** (MIGLIORIE-GRAFICHE C2): il patrimonio grande, con il segno esplicito, e accanto la variazione degli ultimi 6 mesi ("+1.840,00 € in 6 mesi": patrimonio di oggi meno quello alla fine del mese prima dei 6); sotto un grafico ad area del patrimonio a fine mese, senza assi, e due riquadri con liquidità e investimenti. Toccando il grafico si vedono mese, patrimonio, liquidità e investimenti. Senza asset il titolo è "Saldo totale" e i riquadri non ci sono.
+- **Patrimonio a fine mese:** la liquidità a fine mese più il valore degli asset di allora: le quote possedute quel giorno (acquisti, vendite, carichi e trasferimenti di quote fino a quel giorno) per l'ultimo prezzo noto fino a quel giorno, dallo storico dei prezzi. Gli **asset già posseduti** (carichi) contano da sempre, come il saldo iniziale di un conto: registrarli non è un guadagno e il patrimonio non salta il giorno del carico. Nei mesi prima del carico valgono il prezzo del giorno del carico, o il primo registrato dopo, e il tooltip lo dice ("1 asset valutato al prezzo del giorno del carico"); il prezzo medio inserito nel carico serve solo al profitto dell'asset. Un asset senza nessun prezzo vale il costo di carico ("1 asset valutato al costo di carico"). Il mese in corso arriva fino alla sua fine, quindi coincide con il numero in testa salvo movimenti registrati per i mesi dopo.
 - **Elenco dei conti attivi**, nell'ordine scelto in Gestisci conti (MIGLIORIE-GRAFICHE C3): icona del tipo nel colore del conto, nome e sotto il tipo; a destra il saldo. Con asset, a destra il valore complessivo e sotto il nome anche la liquidità ("Broker · liquidità 1.230,00 €"). Tap → dettaglio del conto. Le stesse icone sono nei menu dei conti degli editor e dei trasferimenti, nella sidebar del Mac e nell'inspector del conto ("Tipo").
 - **Investimenti** (MIGLIORIE-GRAFICHE C4), solo con almeno un asset: **Valore** degli asset, **Profitto** non realizzato in euro e in percentuale sul costo di carico ("+962,00 € · +9,4%", sempre con il segno), e la riga **Strumenti** con il numero degli strumenti non archiviati, che apre l'anagrafica (§ 8.9). Il profitto viene dall'anagrafica: valore attuale meno costo di carico degli strumenti posseduti; uno strumento senza prezzo vale il suo costo.
 - **Strumenti finanziari:** senza asset resta una riga da sola che apre l'anagrafica, per creare strumenti prima del primo acquisto.
@@ -727,7 +730,7 @@ Versione e licenze stanno nella finestra standard **"Informazioni su Home Financ
 - Con un solo conto attivo, "Nuovo trasferimento" apre l'avviso "Serve un altro conto", con il pulsante "Aggiungi un conto". Lo stesso titolo hanno gli editor dei trasferimenti senza un altro conto.
 
 **Dettaglio conto:**
-- come nell'elenco dei conti: con asset, il patrimonio grande e sotto liquidità e investimenti; senza, il saldo;
+- lo stesso riquadro dell'elenco (C2), per il conto: il saldo (o, con asset, il patrimonio) con la variazione e la linea degli ultimi 6 mesi; sotto entrate e uscite del mese in corso (senza trasferimenti) e, con asset, liquidità e investimenti;
 - **sezione Asset** (§ 8.9), con "Mostra chiusi" per gli asset a quantità zero;
 - **Movimenti** (MIGLIORIE-GRAFICHE C1): filtri a pillola **Tutti · Entrate · Uscite · Trasferimenti**, poi gli **ultimi 10** movimenti del filtro scelto, raggruppati per mese ("Dicembre 2026") → dettaglio. I trasferimenti hanno titolo e segno visti dal conto: "Verso Risparmi −200,00 €", "Da Conto principale +200,00 €";
 - **"Mostra tutti"**, se i movimenti sono più di 10 → **Movimenti** del conto nello stesso stack di Conti, con lo stesso filtro: tutti i movimenti, a pagine, raggruppati per mese. "Indietro" riporta al conto. Non si passa più dallo Storico;
@@ -736,7 +739,7 @@ Versione e licenze stanno nella finestra standard **"Informazioni su Home Financ
   - su iPad e Mac: menu **"+"** (§ 7.2) con **Nuova operazione**, **Nuovo trasferimento** (dal conto) e **Compra asset** · **Aggiungi asset posseduto**.
 
 **Sul Mac** (MIGLIORIE-GRAFICHE M5) il conto scelto nella sidebar è un estratto conto (`MacAccountView`):
-- in testa il saldo (con gli asset, il valore totale e accanto la liquidità), le entrate e le uscite del mese in corso; sotto il grafico della liquidità a fine mese degli ultimi 12 mesi ("Saldo negli ultimi 12 mesi", o "Liquidità negli ultimi 12 mesi" per i conti con asset);
+- in testa il saldo (con gli asset, il valore totale e accanto la liquidità), le entrate e le uscite del mese in corso; sotto il grafico del conto a fine mese degli ultimi 12 mesi, con il valore degli asset (C2): "Saldo negli ultimi 12 mesi", o "Valore negli ultimi 12 mesi" per i conti con asset. Il tooltip di un mese ha liquidità e investimenti;
 - la tabella dei movimenti del conto con Data, Descrizione, Categoria, Importo e **Saldo**, il saldo dopo ogni movimento come in un estratto conto; i trasferimenti hanno titolo e segno visti dal conto. Ricerca "Cerca nel conto" in tutti i periodi; doppio clic modifica, ⌫ elimina;
 - per i conti con asset, "Movimenti | Asset" nella toolbar, ricordato per conto: Asset è una tabella con Nome, Quote, Prezzo medio, Valore, Profitto (€ e %) e "Mostra chiusi". Un clic mostra l'asset nell'inspector; doppio clic o Invio apre la sua pagina al posto della tabella;
 - le pagine aperte da qui si sfogliano con le frecce di cronologia ‹ › nella toolbar, con ⌘[ e ⌘], come nel Finder;

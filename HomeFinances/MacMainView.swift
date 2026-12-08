@@ -118,18 +118,25 @@ struct MacMainView: View {
             let amount = hasAssets ? AccountBalance.totalNetWorth(of: balances) : AccountBalance.total(of: balances)
             VStack(spacing: 0) {
                 Divider()
-                HStack {
-                    Text(hasAssets ? "Patrimonio" : "Saldo totale")
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                    Text(MoneyFormat.string(minorUnits: amount, currency: currency, signed: true))
-                        .monospacedDigit()
-                        .fontWeight(.semibold)
-                        .foregroundStyle(amount < 0 ? Color.expense : Color.primary)
+                // Un clic apre il riquadro Patrimonio del Riepilogo, con l'andamento (MIGLIORIE-GRAFICHE C2).
+                Button(action: router.showNetWorth) {
+                    HStack {
+                        Text(hasAssets ? "Patrimonio" : "Saldo totale")
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Text(MoneyFormat.string(minorUnits: amount, currency: currency, signed: true))
+                            .monospacedDigit()
+                            .fontWeight(.semibold)
+                            .foregroundStyle(amount < 0 ? Color.expense : Color.primary)
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
+                    .contentShape(Rectangle())
                 }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 10)
+                .buttonStyle(.plain)
                 .accessibilityElement(children: .combine)
+                .accessibilityHint("Mostra l'andamento nel Riepilogo")
+                .help("Mostra l'andamento nel Riepilogo")
             }
         }
     }

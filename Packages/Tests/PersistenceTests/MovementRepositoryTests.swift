@@ -211,3 +211,41 @@ extension MovementRepositoryTests {
         #expect(value == .some(nil))
     }
 }
+
+/// Liquidità e asset di tutti i conti, o di uno, a fine mese (MIGLIORIE-GRAFICHE C2).
+extension MovementRepositoryTests {
+    @Test func netWorthHistoryValuesAssetsWithTheirPrices() async throws {
+        let fixture = try await Fixture()
+        let broker = try await fixture.addAccount("Broker", initialBalance: 1_000)
+        // 2 quote per 2,00 €, poi 1,50 € a quota il 10 novembre.
+        let asset = try await fixture.database.assets.createAsset(
+            AssetDraft(name: "ETF", symbol: "ETF", kind: .etf),
+            in: broker.id,
+            firstTrade: AssetTradeDraft(
+                kind: .buy, quantity: 2 * AssetUnits.perUnit, amount: 200, date: try #require(Day(string: "2026-11-02"))
+            )
+        )
+        try await fixture.database.instruments.setPrice(
+            asset.instrumentID, price: 150_000_000, date: try #require(Day(string: "2026-11-10"))
+        )
+        try await fixture.addOperation(.expense, amount: 50, on: "2026-11-03")
+        // Un trasferimento tra conti non cambia il totale.
+        try await fixture.addTransfer(amount: 100, on: "2026-11-04", from: broker, to: fixture.account)
+        let november = try #require(YearMonth(year: 2026, month: 11))
+
+        let all = try #require(try await fixture.database.movements.observeBalanceHistory(account: nil).firstValue() ?? nil)
+        let total = try #require(all.monthEndNetWorth(count: 1, through: november).first)
+        #expect(total.liquidity == 1_000 - 200 - 50)
+        #expect(total.investments == 300)
+        #expect(total.costValuedAssets == 0)
+
+        let account = try #require(try await fixture.database.movements.observeBalanceHistory(account: broker.id).firstValue() ?? nil)
+        let point = try #require(account.monthEndNetWorth(count: 1, through: november).first)
+        #expect(point.liquidity == 1_000 - 200 - 100)
+        #expect(point.investments == 300)
+
+        // Il conto senza asset non ne conta.
+        let main = try #require(try await fixture.database.movements.observeBalanceHistory(account: fixture.account.id).firstValue() ?? nil)
+        #expect(main.monthEndNetWorth(count: 1, through: november).first?.investments == 0)
+    }
+}

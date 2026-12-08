@@ -418,8 +418,8 @@ Ogni punto va provato in chiaro e in scuro, con le dimensioni di testo per l'acc
 | 7b | M2: Movimenti in tabella, inspector | fatto | `3b3a361` |
 | 7c | M5: conti del Mac | fatto | `f24ea75` |
 | 7d | M6, e via Mesi e Anni dai Movimenti del Mac | fatto | `5bb4b03` |
-| 8a | S5, C3: colori predefiniti, tipo e colore del conto | fatto | – |
-| 8b | C2: patrimonio con andamento | da fare | – |
+| 8a | S5, C3: colori predefiniti, tipo e colore del conto | fatto | `0ee3f35` |
+| 8b | C2: patrimonio con andamento | fatto | – |
 | 9 | G4, M4 | da fare | – |
 
 ### 7.1 Decisioni prese durante lo sviluppo
@@ -510,3 +510,12 @@ Ogni punto va provato in chiaro e in scuro, con le dimensioni di testo per l'acc
 - Migrazione nuova `v2`, la `v1` non si tocca: `kind` NOT NULL con CHECK sui valori e default `checking`, `color` NOT NULL con default `blue`. I conti con almeno una riga in `asset`, anche chiusa, diventano Broker.
 - Import (§ 10.4): un file v1 si accetta e si migra; in un file v2 un tipo sconosciuto rende il file non valido. Un colore sconosciuto prende quello del tipo, come per le categorie.
 - Righe dei conti: icona del tipo (`AccountIcon`, il cerchio delle categorie), nome e tipo; con asset a destra il valore complessivo e sotto "Broker · liquidità …". Nei menu degli editor e dei trasferimenti `AccountLabel`, con il simbolo del tipo.
+
+**8b – Patrimonio con andamento**
+- Il calcolo sta in `BalanceHistory`, come previsto in 7c: `observeBalanceHistory(account:)` accetta `nil` per tutti i conti (senza i trasferimenti, che si annullano) e porta con sé gli asset (`AssetValuation`): movimenti, trasferimenti di quote e storico dei prezzi. `monthEndNetWorth` e `netWorthTrend` danno i punti e la variazione.
+- Valutazione a fine mese: le quote di quel giorno per l'ultimo prezzo noto fino a quel giorno; il costo di carico solo per un asset senza nessun prezzo fino ad allora. Non "nessun prezzo nel mese": un mese senza aggiornamenti varrebbe il costo e il grafico salterebbe, e il mese in corso non tornerebbe con il valore in testata. Arrotondato asset per asset, come `AssetHolding.value`.
+- Asset già posseduti (carichi): contano da sempre, come il saldo iniziale di un conto, così il giorno del carico il patrimonio non salta e la variazione "in N mesi" mostra solo movimenti veri e variazioni di prezzo. Prima della data del carico valgono l'ultimo prezzo noto fino a quel giorno se c'è, altrimenti il prezzo del giorno del carico o il primo registrato dopo; senza nessun prezzo il valore del carico stesso. Il prezzo medio del carico serve solo al profitto. Gli acquisti normali restano come sono: spostano denaro tra liquidità e investimenti.
+- Il tooltip di un mese dice come sono valutati gli asset senza un prezzo di quel mese ("1 asset valutato al prezzo del giorno del carico", "2 asset valutati al costo di carico").
+- Un solo componente, `NetWorthCard` con `NetWorthChart` (DesignSystem), e un solo modello, `NetWorthModel` (Core): Conti su iPhone e iPad (6 mesi, senza assi), dettaglio del conto (6 mesi, con entrate e uscite del mese), Riepilogo del Mac (12 mesi, con gli assi). Il grafico del conto del Mac usa `NetWorthChart`.
+- Il totale in fondo alla sidebar del Mac è un pulsante: `AppRouter.showNetWorth()` apre il Riepilogo e lo fa scorrere fino al riquadro.
+- Variazione: patrimonio alla fine del mese in corso meno quello alla fine del mese prima della finestra ("+1.840,00 € in 6 mesi", "Invariato in 6 mesi").

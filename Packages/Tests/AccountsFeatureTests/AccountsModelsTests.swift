@@ -500,8 +500,8 @@ extension AccountsModelsTests {
         #expect(model.monthTotals?.expense == 50)
         #expect(model.monthTotals?.income == 0)
         #expect(model.chartPoints.count == AccountLedgerModel.chartMonthCount)
-        #expect(model.chartPoints.last?.balance == 1_150)
-        #expect(model.chartPoints.dropLast().last?.balance == 900)
+        #expect(model.chartPoints.last?.total == 1_150)
+        #expect(model.chartPoints.dropLast().last?.liquidity == 900)
     }
 
     @Test func ledgerSearchStaysInTheAccount() async throws {
@@ -512,5 +512,74 @@ extension AccountsModelsTests {
         #expect(model.query.searchText == "spesa")
         #expect(model.query.period == nil, "Nel conto si cerca in tutti i periodi")
         #expect(model.isSearching)
+    }
+}
+
+/// Il patrimonio con l'andamento (MIGLIORIE-GRAFICHE C2). "Oggi" è il 15 dicembre 2026.
+extension AccountsModelsTests {
+    @Test func netWorthTrendCoversTheLastMonths() async throws {
+        let savings = try await addAccount("Risparmi", initialBalance: 1_000)
+        try await spend(100, on: "2026-11-02", from: savings)
+        try await transfer(300, on: "2026-12-03", from: main, to: savings)
+
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try #require(TimeZone(identifier: "Europe/Rome"))
+        let now = try #require(calendar.date(from: DateComponents(year: 2026, month: 12, day: 15, hour: 12)))
+        let all = NetWorthModel(monthCount: 6, movements: database.movements, now: now, calendar: calendar)
+        let account = NetWorthModel(account: savings.id, monthCount: 6, movements: database.movements, now: now, calendar: calendar)
+        let tasks = [
+            Task { await all.observeBalances() },
+            Task { await all.observeHistory() },
+            Task { await account.observeBalances() },
+            Task { await account.observeHistory() },
+        ]
+        defer { tasks.forEach { $0.cancel() } }
+        try await waitUntil { all.trend != nil && account.trend != nil && all.hasLoaded && account.hasLoaded }
+
+        // Tutti i conti: il trasferimento non cambia il totale, la spesa sì.
+        let allTrend = try #require(all.trend)
+        #expect(allTrend.points.count == 6)
+        #expect(allTrend.points.last?.month == YearMonth(year: 2026, month: 12))
+        #expect(allTrend.points.last?.total == all.total)
+        #expect(allTrend.change == -100)
+
+        // Il conto: −100 a novembre, +300 a dicembre.
+        let accountTrend = try #require(account.trend)
+        #expect(accountTrend.points.last?.total == account.total)
+        #expect(account.total == 1_200)
+        #expect(accountTrend.change == 200)
+    }
+}
+
+/// Gli asset già posseduti non sono un guadagno: il patrimonio non salta il giorno del carico (C2).
+extension AccountsModelsTests {
+    @Test func assetAlreadyOwnedDoesNotChangeTheTrend() async throws {
+        let broker = try await addAccount("Broker")
+        let day = try #require(Day(string: "2026-12-06"))
+        // Valore 10.000,00 €, prezzo medio di carico 5.000,00 €: conta solo per il profitto.
+        let asset = try await database.assets.createAsset(
+            AssetDraft(name: "ETF", symbol: "ETF", kind: .etf),
+            in: broker.id,
+            firstTrade: AssetTradeDraft(kind: .opening, quantity: AssetUnits.perUnit, amount: 500_000, date: day)
+        )
+        try await database.instruments.setPrice(asset.instrumentID, price: 10_000 * AssetUnits.perUnit, date: day)
+
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try #require(TimeZone(identifier: "Europe/Rome"))
+        let now = try #require(calendar.date(from: DateComponents(year: 2026, month: 12, day: 15, hour: 12)))
+        let model = NetWorthModel(monthCount: 6, movements: database.movements, now: now, calendar: calendar)
+        let tasks = [
+            Task { await model.observeBalances() },
+            Task { await model.observeHistory() },
+        ]
+        defer { tasks.forEach { $0.cancel() } }
+        try await waitUntil { model.hasLoaded && model.trend != nil && model.investments > 0 }
+
+        let trend = try #require(model.trend)
+        #expect(Set(trend.points.map(\.total)).count == 1, "Nessun salto nel grafico")
+        #expect(trend.points.last?.total == model.total)
+        #expect(trend.change == 0)
+        #expect(trend.points.first?.openingPricedAssets == 1)
+        #expect(trend.points.last?.openingPricedAssets == 0)
     }
 }

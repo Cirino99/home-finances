@@ -9,6 +9,12 @@ public struct HomeView: View {
     private let transfers: any TransferRepository
     private let assets: any AssetRepository
     @State private var model: HomeModel
+    #if os(macOS)
+    /// Il riquadro Patrimonio, solo nel Riepilogo del Mac, che non ha una pagina Conti (MIGLIORIE-GRAFICHE C2).
+    @State private var netWorth: NetWorthModel
+    private static let netWorthMonthCount = 12
+    private static let netWorthID = "netWorth"
+    #endif
     @State private var pendingDeletion: MovementID?
     @State private var deleteError: String?
     @Environment(AppRouter.self) private var router
@@ -33,9 +39,61 @@ public struct HomeView: View {
         self.transfers = transfers
         self.assets = assets
         _model = State(initialValue: HomeModel(operations: operations, movements: movements, accounts: accounts))
+        #if os(macOS)
+        _netWorth = State(initialValue: NetWorthModel(monthCount: Self.netWorthMonthCount, movements: movements))
+        #endif
     }
 
     public var body: some View {
+        #if os(macOS)
+        ScrollViewReader { proxy in
+            content
+                .onChange(of: router.isNetWorthPending, initial: true) { scrollToNetWorthIfPending(proxy) }
+                .onChange(of: netWorth.currency) { scrollToNetWorthIfPending(proxy) }
+                .task { await netWorth.observeBalances() }
+                .task { await netWorth.observeHistory() }
+        }
+        #else
+        content
+        #endif
+    }
+
+    #if os(macOS)
+    /// Dal patrimonio in fondo alla sidebar: si scorre quando il riquadro c'è.
+    private func scrollToNetWorthIfPending(_ proxy: ScrollViewProxy) {
+        guard router.isNetWorthPending, netWorth.currency != nil else { return }
+        router.isNetWorthPending = false
+        withAnimation {
+            proxy.scrollTo(Self.netWorthID, anchor: .top)
+        }
+    }
+
+    @ViewBuilder
+    private var netWorthSection: some View {
+        if let currency = netWorth.currency {
+            Section {
+                NetWorthCard(
+                    title: netWorth.hasAssets ? String(localized: "Patrimonio") : String(localized: "Saldo totale"),
+                    amount: netWorth.total,
+                    trend: netWorth.trend,
+                    monthCount: Self.netWorthMonthCount,
+                    currency: currency,
+                    figures: netWorth.hasAssets
+                        ? [
+                            NetWorthCard.Figure(String(localized: "Liquidità"), amount: netWorth.liquidity),
+                            NetWorthCard.Figure(String(localized: "Investimenti"), amount: netWorth.investments),
+                        ]
+                        : [],
+                    style: .full
+                )
+                // Sulla riga e non sulla sezione: `scrollTo` trova le righe dell'elenco.
+                .id(Self.netWorthID)
+            }
+        }
+    }
+    #endif
+
+    private var content: some View {
         List {
             if let currency = model.currency {
                 Section {
@@ -51,6 +109,9 @@ public struct HomeView: View {
                 categorySection(currency: currency)
             }
             recentSection
+            #if os(macOS)
+            netWorthSection
+            #endif
         }
         // Non `.inset` su Mac: le righe della Home, che arrivano dopo il primo disegno, restavano schiacciate.
         .splitListStyle()

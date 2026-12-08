@@ -1,5 +1,4 @@
 #if os(macOS)
-import Charts
 import Core
 import DesignSystem
 import OperationEditorFeature
@@ -139,44 +138,19 @@ struct MacAccountView: View {
         .accessibilityElement(children: .combine)
     }
 
-    /// La liquidità a fine mese: per i conti con asset si chiama così, per non sembrare in contrasto con il valore
-    /// totale in testata (M5). Il valore degli asset nel tempo arriva con C2.
+    /// Il valore del conto a fine mese, liquidità più asset ai prezzi di allora (MIGLIORIE-GRAFICHE C2): lo stesso
+    /// numero della testata per il mese in corso.
     @ViewBuilder
     private func chart(balance: AccountBalance, currency: String) -> some View {
         let points = ledger.chartPoints
-        if !points.isEmpty {
+        if points.count > 1 {
             VStack(alignment: .leading, spacing: 6) {
-                Text(balance.hasAssets ? "Liquidità negli ultimi 12 mesi" : "Saldo negli ultimi 12 mesi")
+                Text(balance.hasAssets ? "Valore negli ultimi 12 mesi" : "Saldo negli ultimi 12 mesi")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                Chart(points) { point in
-                    AreaMark(
-                        x: .value("Mese", point.month.firstDay.date(in: .current) ?? Date()),
-                        y: .value("Saldo", Self.chartValue(point.balance))
-                    )
-                    .foregroundStyle(Color.accentColor.opacity(0.12))
-                    LineMark(
-                        x: .value("Mese", point.month.firstDay.date(in: .current) ?? Date()),
-                        y: .value("Saldo", Self.chartValue(point.balance))
-                    )
-                    .foregroundStyle(Color.accentColor)
-                    .accessibilityLabel(DayFormat.monthTitle(point.month))
-                    .accessibilityValue(MoneyFormat.string(minorUnits: point.balance, currency: currency))
-                }
-                .chartXAxis {
-                    AxisMarks(values: .stride(by: .month, count: 2)) { _ in
-                        AxisGridLine()
-                        AxisValueLabel(format: .dateTime.month(.abbreviated))
-                    }
-                }
-                .frame(height: 120)
+                NetWorthChart(points: points, currency: currency, style: .full)
             }
         }
-    }
-
-    /// Charts non disegna `Decimal`: il saldo in valuta come `Double`, solo per il grafico.
-    private static func chartValue(_ minorUnits: Int64) -> Double {
-        (MinorUnits.decimal(minorUnits) as NSDecimalNumber).doubleValue
     }
 
     // MARK: Movimenti

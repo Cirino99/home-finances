@@ -158,6 +158,9 @@ public final class AppRouter {
     public var transferMessage: String?
     /// ⌘F: il campo di ricerca prende il focus appena è sullo schermo.
     public var isSearchPending = false
+    /// Il patrimonio in fondo alla sidebar del Mac: il Riepilogo scorre fino al suo riquadro (MIGLIORIE-GRAFICHE C2).
+    /// Il Riepilogo lo legge, scorre e lo azzera.
+    public var isNetWorthPending = false
 
     public init() {}
 
@@ -216,6 +219,13 @@ public final class AppRouter {
         pendingMovementsMonth = month
     }
 
+    /// Il riquadro Patrimonio del Riepilogo del Mac (C2).
+    public func showNetWorth() {
+        selectedTab = .home
+        homePath = []
+        isNetWorthPending = true
+    }
+
     /// Al blocco si chiude ciò che è aperto sopra il contenuto (§ 5.4). Tab e percorso restano,
     /// così dopo lo sblocco l'utente ritrova la stessa posizione.
     public func dismissPresentations() {
@@ -235,6 +245,7 @@ public final class AppRouter {
         accountsPath = []
         pendingStatisticsPeriod = nil
         pendingMovementsMonth = nil
+        isNetWorthPending = false
     }
 }
 

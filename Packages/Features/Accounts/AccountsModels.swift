@@ -132,13 +132,24 @@ final class AccountDetailModel {
     private(set) var loadFailed = false
     private var activeAccountCount = 0
 
+    /// Entrate e uscite del conto nel mese in corso, sotto il grafico del saldo (MIGLIORIE-GRAFICHE C2).
+    private(set) var monthTotals: MovementTotals?
+    let today: Day
+
     private let movements: any MovementRepository
     private let assets: (any AssetRepository)?
 
-    init(accountID: AccountID, movements: any MovementRepository, assets: (any AssetRepository)? = nil) {
+    init(
+        accountID: AccountID,
+        movements: any MovementRepository,
+        assets: (any AssetRepository)? = nil,
+        now: Date = Date(),
+        calendar: Calendar = .current
+    ) {
         self.accountID = accountID
         self.movements = movements
         self.assets = assets
+        today = Day(containing: now, calendar: calendar)
     }
 
     /// Asset posseduti e non archiviati, nell'ordine in cui sono stati aggiunti (§ 8.9).
@@ -176,6 +187,18 @@ final class AccountDetailModel {
                 balance = value.first { $0.account.id == accountID }
                 activeAccountCount = value.count(where: { !$0.account.isArchived })
                 hasLoadedBalance = true
+            }
+        } catch {
+            loadFailed = true
+        }
+    }
+
+    /// I movimenti del conto nel mese in corso; i trasferimenti non contano tra entrate e uscite.
+    func observeMonthTotals() async {
+        let query = MovementQuery(period: .month(today.yearMonth), accountID: accountID, limit: .max)
+        do {
+            for try await value in movements.observeMovements(query) {
+                monthTotals = MovementTotals(value)
             }
         } catch {
             loadFailed = true
@@ -289,7 +312,7 @@ final class AccountMovementsModel {
 }
 
 /// L'estratto conto del Mac (MIGLIORIE-GRAFICHE M5): i movimenti del conto a pagine, con la ricerca nel conto e il
-/// saldo dopo ogni movimento; la liquidità a fine mese degli ultimi 12 mesi; entrate e uscite del mese; quanti
+/// saldo dopo ogni movimento; il valore del conto a fine mese degli ultimi 12 mesi (C2); entrate e uscite del mese; quanti
 /// movimenti ha il conto.
 @MainActor
 @Observable
@@ -352,9 +375,10 @@ final class AccountLedgerModel {
         history?.balance(after: movement)
     }
 
-    /// I punti del grafico: la liquidità a fine mese degli ultimi 12 mesi, fino al mese in corso.
-    var chartPoints: [MonthBalance] {
-        history?.monthEndBalances(count: Self.chartMonthCount, through: today.yearMonth) ?? []
+    /// I punti del grafico: liquidità e valore degli asset a fine mese degli ultimi 12 mesi, fino al mese in corso
+    /// (MIGLIORIE-GRAFICHE C2).
+    var chartPoints: [MonthNetWorth] {
+        history?.monthEndNetWorth(count: Self.chartMonthCount, through: today.yearMonth) ?? []
     }
 
     // MARK: Letture

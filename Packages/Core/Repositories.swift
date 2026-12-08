@@ -162,8 +162,10 @@ public protocol MovementRepository: Sendable {
     /// storico per la media del confronto (MIGLIORIE-GRAFICHE, `docs/CONFRONTO-MEDIA.md`).
     func observeFirstMovementDay() -> AsyncThrowingStream<Day?, any Error>
     /// La liquidità di un conto movimento per movimento, per la colonna Saldo e per i saldi a fine mese
-    /// (MIGLIORIE-GRAFICHE M5). `nil` se il conto non c'è.
-    func observeBalanceHistory(account: AccountID) -> AsyncThrowingStream<BalanceHistory?, any Error>
+    /// (MIGLIORIE-GRAFICHE M5), con i suoi asset, i loro movimenti e i prezzi per valutarli a fine mese (C2).
+    /// Con `account` `nil` tutti i conti, archiviati compresi: i trasferimenti tra conti non cambiano il totale.
+    /// `nil` se il conto non c'è.
+    func observeBalanceHistory(account: AccountID?) -> AsyncThrowingStream<BalanceHistory?, any Error>
 }
 
 public extension MovementRepository {

@@ -247,3 +247,101 @@ struct BalanceHistoryTests {
         #expect(history.balance(atEndOf: try day("2026-11-05")) == 120)
     }
 }
+
+/// Patrimonio a fine mese: liquidità e valore degli asset ai prezzi di allora (MIGLIORIE-GRAFICHE C2).
+struct NetWorthHistoryTests {
+    func day(_ text: String) throws -> Day {
+        try #require(Day(string: text))
+    }
+
+    func trade(_ asset: AssetID, _ kind: AssetTradeKind, units: Int64, amount: Int64, on date: String) throws -> AssetTrade {
+        AssetTrade(
+            id: AssetTradeID(), assetID: asset, kind: kind, quantity: units * AssetUnits.perUnit, amount: amount,
+            date: try day(date), note: nil, createdAt: Date(timeIntervalSince1970: 0), updatedAt: Date(timeIntervalSince1970: 0)
+        )
+    }
+
+    @Test func assetsUseTheLastPriceOrTheirCost() throws {
+        let etf = AssetID()
+        let gold = AssetID()
+        let elsewhere = AssetID()
+        let etfInstrument = InstrumentID()
+        let goldInstrument = InstrumentID()
+        // ETF: 2 quote per 200,00 € a settembre, prezzo 120,00 € da metà ottobre, una quota spostata a novembre su un
+        // altro conto. Oro: già posseduto, registrato a ottobre, mai un prezzo: conta da sempre, al costo.
+        let trades = [
+            try trade(etf, .buy, units: 2, amount: 20_000, on: "2026-09-10"),
+            try trade(gold, .opening, units: 1, amount: 5_000, on: "2026-10-01"),
+        ]
+        let transfer = AssetTransfer(
+            id: AssetTransferID(), fromAssetID: etf, toAssetID: elsewhere, quantity: AssetUnits.perUnit,
+            date: try day("2026-11-20"), note: nil,
+            createdAt: Date(timeIntervalSince1970: 0), updatedAt: Date(timeIntervalSince1970: 0)
+        )
+        let price = InstrumentPrice(
+            instrumentID: etfInstrument, date: try day("2026-10-15"), price: 120 * AssetUnits.perUnit,
+            source: .manual, updatedAt: Date(timeIntervalSince1970: 0)
+        )
+        let valuation = AssetValuation(
+            trades: trades,
+            transfers: [transfer],
+            assets: [etf: etfInstrument, gold: goldInstrument],
+            prices: [etfInstrument: [price]]
+        )
+        let history = BalanceHistory(
+            initialBalance: 100_000,
+            steps: [BalanceStep(movement: .assetTrade(trades[0].id), date: try day("2026-09-10"), balance: 80_000)],
+            assets: valuation
+        )
+
+        let points = history.monthEndNetWorth(count: 3, through: try #require(YearMonth(year: 2026, month: 11)))
+        #expect(points.map(\.liquidity) == [80_000, 80_000, 80_000])
+        // Settembre: ETF senza prezzo, al costo, e l'oro già posseduto. Ottobre: 2 × 120 € più l'oro. Novembre: una
+        // quota sola.
+        #expect(points.map(\.investments) == [25_000, 29_000, 17_000])
+        #expect(points.map(\.costValuedAssets) == [2, 1, 1])
+        #expect(points.map(\.total) == [105_000, 109_000, 97_000])
+
+        let trend = history.netWorthTrend(months: 2, through: try #require(YearMonth(year: 2026, month: 11)))
+        #expect(trend.points.map(\.month.month) == [10, 11])
+        #expect(trend.change == 97_000 - 105_000)
+    }
+
+    /// Un carico prima della sua data vale il prezzo del giorno del carico, o il primo dopo; mai il prezzo medio del
+    /// carico, che serve solo al profitto.
+    @Test func assetsAlreadyOwnedCountFromTheStartAtTheirFirstPrice() throws {
+        let asset = AssetID()
+        let instrument = InstrumentID()
+        let opening = try trade(asset, .opening, units: 1, amount: 500_000, on: "2026-12-06")
+        let price = InstrumentPrice(
+            instrumentID: instrument, date: try day("2026-12-08"), price: 10_000 * AssetUnits.perUnit,
+            source: .manual, updatedAt: Date(timeIntervalSince1970: 0)
+        )
+        let history = BalanceHistory(
+            initialBalance: 0,
+            steps: [],
+            assets: AssetValuation(trades: [opening], transfers: [], assets: [asset: instrument], prices: [instrument: [price]])
+        )
+        let points = history.monthEndNetWorth(count: 3, through: try #require(YearMonth(year: 2026, month: 12)))
+        #expect(points.map(\.investments) == [1_000_000, 1_000_000, 1_000_000])
+        #expect(points.map(\.openingPricedAssets) == [1, 1, 0])
+        #expect(points.map(\.costValuedAssets) == [0, 0, 0])
+
+        // Senza nessun prezzo: il valore del carico stesso.
+        let unpriced = BalanceHistory(
+            initialBalance: 0,
+            steps: [],
+            assets: AssetValuation(trades: [opening], transfers: [], assets: [asset: instrument], prices: [:])
+        )
+        let costPoints = unpriced.monthEndNetWorth(count: 2, through: try #require(YearMonth(year: 2026, month: 12)))
+        #expect(costPoints.map(\.investments) == [500_000, 500_000])
+        #expect(costPoints.map(\.costValuedAssets) == [1, 1])
+    }
+
+    @Test func withoutAssetsTheNetWorthIsTheLiquidity() throws {
+        let history = BalanceHistory(initialBalance: 500, steps: [])
+        let points = history.monthEndNetWorth(count: 2, through: try #require(YearMonth(year: 2026, month: 12)))
+        #expect(points.map(\.total) == [500, 500])
+        #expect(points.allSatisfy { $0.costValuedAssets == 0 })
+    }
+}

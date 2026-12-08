@@ -19,33 +19,41 @@ struct GRDBMovementRepository: MovementRepository {
         }
     }
 
-    func observeBalanceHistory(account: AccountID) -> AsyncThrowingStream<BalanceHistory?, any Error> {
+    func observeBalanceHistory(account: AccountID?) -> AsyncThrowingStream<BalanceHistory?, any Error> {
         database.observe { db in
-            let id = account.databaseValue
-            guard let initial = try Int64.fetchOne(db, sql: "SELECT initial_balance FROM account WHERE id = ?", arguments: [id]) else {
+            let id = account?.databaseValue
+            let initialSQL = id == nil
+                ? "SELECT COALESCE(SUM(initial_balance), 0) FROM account"
+                : "SELECT initial_balance FROM account WHERE id = ?"
+            guard let initial = try Int64.fetchOne(db, sql: initialSQL, arguments: id.map { StatementArguments([$0]) } ?? StatementArguments()) else {
                 return nil
             }
-            // Un movimento per riga con il suo effetto sulla liquidità del conto, poi la somma progressiva
-            // nell'ordine degli elenchi: data, creazione, id (M5).
+            // Un movimento per riga con il suo effetto sulla liquidità, poi la somma progressiva nell'ordine degli
+            // elenchi: data, creazione, id (M5). Per tutti i conti i trasferimenti tra conti si annullano e restano fuori.
+            let accountFilter = id == nil ? "1" : "account_id = :id"
+            let transfers = id == nil ? "" : """
+                UNION ALL
+                SELECT 'transfer', id, date, created_at, -amount FROM transfer WHERE from_account_id = :id
+                UNION ALL
+                SELECT 'transfer', id, date, created_at, amount FROM transfer WHERE to_account_id = :id
+                """
             let sql = """
                 WITH flow(type, id, date, created_at, delta) AS (
                     SELECT 'operation', id, date, created_at, CASE kind WHEN 'income' THEN amount ELSE -amount END
-                    FROM operation WHERE account_id = ?
-                    UNION ALL
-                    SELECT 'transfer', id, date, created_at, -amount FROM transfer WHERE from_account_id = ?
-                    UNION ALL
-                    SELECT 'transfer', id, date, created_at, amount FROM transfer WHERE to_account_id = ?
+                    FROM operation WHERE \(accountFilter)
+                    \(transfers)
                     UNION ALL
                     SELECT 'trade', t.id, t.date, t.created_at, CASE t.kind WHEN 'sell' THEN t.amount ELSE -t.amount END
                     FROM asset_trade t JOIN asset s ON s.id = t.asset_id
-                    WHERE s.account_id = ? AND t.kind IN ('buy', 'sell')
+                    WHERE \(id == nil ? "1" : "s.account_id = :id") AND t.kind IN ('buy', 'sell')
                 )
                 SELECT type, id, date,
                        SUM(delta) OVER (ORDER BY date, created_at, id ROWS UNBOUNDED PRECEDING) AS total
                 FROM flow
                 ORDER BY date, created_at, id
                 """
-            let steps = try Row.fetchAll(db, sql: sql, arguments: [id, id, id, id]).map { row -> BalanceStep in
+            let arguments = id.map { StatementArguments(["id": $0]) } ?? StatementArguments()
+            let steps = try Row.fetchAll(db, sql: sql, arguments: arguments).map { row -> BalanceStep in
                 let type: String = row["type"]
                 let movement: MovementID = switch type {
                 case "operation": .operation(try row.entityID("id"))
@@ -57,8 +65,31 @@ struct GRDBMovementRepository: MovementRepository {
                 let total: Int64 = row["total"]
                 return BalanceStep(movement: movement, date: date, balance: initial + total)
             }
-            return BalanceHistory(initialBalance: initial, steps: steps)
+            return BalanceHistory(initialBalance: initial, steps: steps, assets: try Self.assetValuation(account: id, in: db))
         }
+    }
+
+    /// Gli asset del conto, o di tutti, con tutti i movimenti di asset e i prezzi dei loro strumenti (C2).
+    private static func assetValuation(account id: String?, in db: Database) throws -> AssetValuation {
+        let filter = id == nil ? "" : "WHERE account_id = ?"
+        var assets: [AssetID: InstrumentID] = [:]
+        let arguments = id.map { StatementArguments([$0]) } ?? StatementArguments()
+        for row in try Row.fetchAll(db, sql: "SELECT id, instrument_id FROM asset \(filter)", arguments: arguments) {
+            assets[try row.entityID("id")] = try row.entityID("instrument_id")
+        }
+        guard !assets.isEmpty else { return .empty }
+        let trades = try Row.fetchAll(db, sql: "SELECT * FROM asset_trade").map(AssetTrade.init(row:))
+        let transfers = try Row.fetchAll(db, sql: "SELECT * FROM asset_transfer").map(AssetTransfer.init(row:))
+        let instruments = Set(assets.values)
+        let prices = try Row.fetchAll(db, sql: "SELECT * FROM instrument_price ORDER BY date")
+            .map(InstrumentPrice.init(row:))
+            .filter { instruments.contains($0.instrumentID) }
+        return AssetValuation(
+            trades: trades,
+            transfers: transfers,
+            assets: assets,
+            prices: Dictionary(grouping: prices, by: \.instrumentID)
+        )
     }
 
     func observeFirstMovementDay() -> AsyncThrowingStream<Day?, any Error> {
