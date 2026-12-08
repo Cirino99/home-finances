@@ -36,6 +36,9 @@ public protocol OperationRepository: Sendable {
     /// Entrate e uscite del periodo per categoria, dalla più alta (§ 8.10). Solo le categorie con almeno
     /// un'operazione nel periodo; acquisti e vendite di asset in due righe senza categoria.
     func observeCategoryTotals(for period: StatisticsPeriod) -> AsyncThrowingStream<[CategoryTotal], any Error>
+    /// Numero di operazioni per categoria dal giorno `since` compreso: ordina le categorie più usate
+    /// dell'inserimento rapido (MIGLIORIE-GRAFICHE G3). Le categorie senza operazioni non ci sono.
+    func categoryUsage(since: Day) async throws -> [CategoryID: Int]
 }
 
 public protocol CategoryRepository: Sendable {

@@ -101,3 +101,38 @@ public enum MoneyFormat {
         string(minorUnits: kind == .income ? amount : -amount, currency: currency, locale: locale, signed: true)
     }
 }
+
+/// Tasto del tastierino dell'inserimento rapido (MIGLIORIE-GRAFICHE G3).
+public enum AmountKey: Hashable, Sendable {
+    case digit(Int)
+    case decimalSeparator
+    case delete
+}
+
+public extension AmountInput {
+    /// Cifre prima dei decimali: fino a 999.999.999, ben oltre qualunque movimento di una famiglia.
+    static let maxIntegerDigits = 9
+
+    /// Il testo dopo aver premuto `key`. Al massimo un separatore e due decimali; uno "0" iniziale
+    /// lascia il posto alla prima cifra. Un tasto che non si può applicare lascia il testo com'è.
+    static func applying(_ key: AmountKey, to text: String, separator: String = Locale.current.decimalSeparator ?? ",") -> String {
+        // Un importo già scritto (modifica, incolla) può avere l'altro separatore: `minorUnits` li accetta entrambi.
+        let separatorIndex = text.firstIndex { $0 == "," || $0 == "." }
+        switch key {
+        case .delete:
+            return String(text.dropLast())
+        case .decimalSeparator:
+            guard separatorIndex == nil else { return text }
+            return (text.isEmpty ? "0" : text) + separator
+        case .digit(let digit):
+            guard (0...9).contains(digit) else { return text }
+            if let separatorIndex {
+                guard text[text.index(after: separatorIndex)...].count < 2 else { return text }
+            } else {
+                if text == "0" { return String(digit) }
+                guard text.count < maxIntegerDigits else { return text }
+            }
+            return text + String(digit)
+        }
+    }
+}

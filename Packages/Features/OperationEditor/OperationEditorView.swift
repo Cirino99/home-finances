@@ -3,6 +3,8 @@ import DesignSystem
 import SwiftUI
 
 /// Nuova o modifica operazione (§ 8.5). Presentata in uno sheet dalla radice dell'app.
+/// Su iPhone e iPad una nuova operazione usa l'inserimento rapido (MIGLIORIE-GRAFICHE G3); il modulo completo
+/// resta per la modifica e per il Mac.
 public struct OperationEditorView: View {
     @State private var model: OperationEditorModel
     @State private var isConfirmingDiscard = false
@@ -34,6 +36,15 @@ public struct OperationEditorView: View {
                                 Button("Continua a modificare", role: .cancel) {}
                             }
                     }
+                    #if os(iOS)
+                    if isQuickEntry {
+                        // Il tipo tra Annulla e Salva, al posto del titolo.
+                        ToolbarItem(placement: .principal) {
+                            kindPicker
+                                .fixedSize()
+                        }
+                    }
+                    #endif
                     ToolbarItem(placement: .confirmationAction) {
                         Button("Salva", action: save)
                             .keyboardShortcut(.defaultAction)
@@ -61,20 +72,37 @@ public struct OperationEditorView: View {
                 description: Text("Non è stato possibile caricare i dati.")
             )
         case .ready:
+            #if os(iOS)
+            if isQuickEntry {
+                QuickEntryForm(model: model)
+            } else {
+                form
+            }
+            #else
             form
+            #endif
         }
+    }
+
+    private var isQuickEntry: Bool {
+        !model.isEditing && model.loadState == .ready
+    }
+
+    private var kindPicker: some View {
+        @Bindable var model = model
+        return Picker("Tipo", selection: $model.kind) {
+            Text("Uscita").tag(OperationKind.expense)
+            Text("Entrata").tag(OperationKind.income)
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
     }
 
     private var form: some View {
         @Bindable var model = model
         return Form {
             Section {
-                Picker("Tipo", selection: $model.kind) {
-                    Text("Uscita").tag(OperationKind.expense)
-                    Text("Entrata").tag(OperationKind.income)
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
+                kindPicker
 
                 AmountField(text: $model.amountText, currency: model.currency)
             }

@@ -70,3 +70,45 @@ struct AppRouterTests {
         #expect(router.historyPath == [.year(2026)])
     }
 }
+
+/// Tastierino dell'inserimento rapido (MIGLIORIE-GRAFICHE G3).
+struct AmountKeypadTests {
+    func type(_ keys: [AmountKey], from text: String = "") -> String {
+        keys.reduce(text) { AmountInput.applying($1, to: $0, separator: ",") }
+    }
+
+    @Test func typesDigitsAndOneSeparator() {
+        #expect(type([.digit(6), .digit(2), .decimalSeparator, .digit(3)]) == "62,3")
+        #expect(type([.digit(6), .decimalSeparator, .decimalSeparator, .digit(5)]) == "6,5")
+    }
+
+    @Test func atMostTwoDecimals() {
+        #expect(type([.digit(1), .decimalSeparator, .digit(2), .digit(3), .digit(4)]) == "1,23")
+    }
+
+    @Test func separatorFirstAddsZero() {
+        #expect(type([.decimalSeparator, .digit(5)]) == "0,5")
+    }
+
+    @Test func leadingZeroIsReplaced() {
+        #expect(type([.digit(0), .digit(0), .digit(7)]) == "7")
+    }
+
+    @Test func deleteRemovesLastCharacter() {
+        #expect(type([.delete], from: "12,5") == "12,")
+        #expect(type([.delete], from: "") == "")
+    }
+
+    @Test func limitsIntegerDigits() {
+        let nines = Array(repeating: AmountKey.digit(9), count: AmountInput.maxIntegerDigits + 2)
+        #expect(type(nines).count == AmountInput.maxIntegerDigits)
+    }
+
+    @Test func respectsAnExistingPointSeparator() {
+        #expect(type([.decimalSeparator, .digit(1), .digit(2)], from: "3.4") == "3.41")
+    }
+
+    @Test func typedTextIsAValidAmount() {
+        #expect(AmountInput.minorUnits(from: type([.digit(6), .digit(2), .decimalSeparator, .digit(3)])) == 6230)
+    }
+}

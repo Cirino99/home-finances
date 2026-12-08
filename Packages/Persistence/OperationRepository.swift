@@ -186,6 +186,21 @@ struct GRDBOperationRepository: OperationRepository {
         }
     }
 
+    func categoryUsage(since day: Day) async throws -> [CategoryID: Int] {
+        try await database.writer.read { db in
+            let rows = try Row.fetchAll(
+                db,
+                sql: "SELECT category_id, COUNT(*) AS count FROM operation WHERE date >= ? GROUP BY category_id",
+                arguments: [day.string]
+            )
+            var usage: [CategoryID: Int] = [:]
+            for row in rows {
+                usage[try row.entityID("category_id")] = row["count"]
+            }
+            return usage
+        }
+    }
+
     // MARK: Supporto
 
     /// Entrate e uscite del mese (§ 6.4): le operazioni, più gli acquisti di asset come uscite e le vendite

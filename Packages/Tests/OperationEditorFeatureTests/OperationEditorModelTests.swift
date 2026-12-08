@@ -207,3 +207,59 @@ struct OperationEditorModelTests {
         #expect(!model.hasChanges)
     }
 }
+
+/// Inserimento rapido (MIGLIORIE-GRAFICHE G3).
+extension OperationEditorModelTests {
+    func save(_ kind: OperationKind, category: CategoryID, account: AccountID? = nil) async throws {
+        let model = await makeModel(.new(kind: kind))
+        model.amountText = "1"
+        model.categoryID = category
+        if let account { model.accountID = account }
+        #expect(await model.save())
+    }
+
+    @Test func quickCategoriesFollowRecentUse() async throws {
+        let probe = await makeModel(.new(kind: .expense))
+        let categories = probe.visibleCategories
+        try #require(categories.count > OperationEditorModel.quickCategoryCount)
+        let mostUsed = categories[2]
+        let secondUsed = categories[4]
+        try await save(.expense, category: mostUsed.id)
+        try await save(.expense, category: mostUsed.id)
+        try await save(.expense, category: secondUsed.id)
+
+        let model = await makeModel(.new(kind: .expense))
+        let quick = model.quickCategories
+        #expect(quick.count == OperationEditorModel.quickCategoryCount)
+        #expect(quick.prefix(2).map(\.id) == [mostUsed.id, secondUsed.id])
+        // Poi le altre nell'ordine dell'elenco.
+        #expect(quick[2].id == categories[0].id)
+
+        // Una categoria scelta da "Tutte…" entra in testa.
+        let other = try #require(categories.last { cat in !quick.contains { $0.id == cat.id } })
+        model.categoryID = other.id
+        #expect(model.quickCategories.first?.id == other.id)
+        #expect(model.quickCategories.count == OperationEditorModel.quickCategoryCount)
+    }
+
+    @Test func changingKindProposesLastUsedCategoryOfThatKind() async throws {
+        let incomeModel = await makeModel(.new(kind: .income))
+        let salary = try #require(incomeModel.visibleCategories.last)
+        try await save(.income, category: salary.id)
+
+        let model = await makeModel(.new(kind: .expense))
+        model.kind = .income
+        #expect(model.categoryID == salary.id)
+    }
+
+    @Test func proposedAccountIsTheLastUsed() async throws {
+        let savings = try await database.accounts.create(name: "Risparmi", currency: "EUR", initialBalance: 0)
+        let probe = await makeModel(.new(kind: .expense))
+        let category = try #require(probe.visibleCategories.first)
+        try await save(.expense, category: category.id, account: savings.id)
+
+        let model = await makeModel(.new(kind: .expense))
+        #expect(model.accountID == savings.id)
+        #expect(model.selectedAccount?.name == "Risparmi")
+    }
+}

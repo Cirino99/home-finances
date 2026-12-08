@@ -21,6 +21,10 @@ public final class OperationEditorModel {
             if let categoryID, !visibleCategories.contains(where: { $0.id == categoryID }) {
                 self.categoryID = nil
             }
+            // Nell'inserimento rapido la categoria proposta è l'ultima usata del nuovo tipo (G3).
+            if categoryID == nil, !isEditing {
+                categoryID = lastUsedCategories[kind]
+            }
         }
     }
     public var amountText = ""
@@ -35,6 +39,9 @@ public final class OperationEditorModel {
 
     private var categories: [OperationCategory] = []
     private var accounts: [Account] = []
+    /// Operazioni per categoria negli ultimi `usageWindowDays` giorni: ordina le categorie più usate.
+    private var categoryUsage: [CategoryID: Int] = [:]
+    private var lastUsedCategories: [OperationKind: CategoryID] = [:]
     /// Una categoria o un conto archiviati restano selezionabili per l'operazione che già li usa.
     private var originalCategoryID: CategoryID?
     private var originalAccountID: AccountID?
@@ -44,6 +51,10 @@ public final class OperationEditorModel {
     private let categoryRepository: any CategoryRepository
     private let accountRepository: any AccountRepository
     private let calendar: Calendar
+
+    /// Categorie in evidenza nell'inserimento rapido, e giorni su cui se ne conta l'uso (G3).
+    public static let quickCategoryCount = 5
+    static let usageWindowDays = 90
 
     public init(
         request: EditorRequest,
@@ -80,6 +91,27 @@ public final class OperationEditorModel {
         accounts.filter { !$0.isArchived || $0.id == originalAccountID }
     }
 
+    /// Le categorie a pulsante dell'inserimento rapido (G3): le più usate del tipo negli ultimi 90 giorni, poi le
+    /// altre nell'ordine dell'elenco. Una categoria scelta da "Tutte…" entra in testa, così si vede che è scelta.
+    public var quickCategories: [OperationCategory] {
+        let ranked = visibleCategories.filter { !$0.isArchived }.enumerated().sorted { lhs, rhs in
+            let lhsUsage = categoryUsage[lhs.element.id] ?? 0
+            let rhsUsage = categoryUsage[rhs.element.id] ?? 0
+            return lhsUsage != rhsUsage ? lhsUsage > rhsUsage : lhs.offset < rhs.offset
+        }.map(\.element)
+        var quick = Array(ranked.prefix(Self.quickCategoryCount))
+        if let categoryID, !quick.contains(where: { $0.id == categoryID }),
+           let selected = visibleCategories.first(where: { $0.id == categoryID }) {
+            if quick.count == Self.quickCategoryCount { quick.removeLast() }
+            quick.insert(selected, at: 0)
+        }
+        return quick
+    }
+
+    public var selectedAccount: Account? {
+        accounts.first { $0.id == accountID }
+    }
+
     /// Valuta del conto scelto, mostrata accanto all'importo.
     public var currency: String? {
         accounts.first { $0.id == accountID }?.currency
@@ -108,8 +140,13 @@ public final class OperationEditorModel {
 
             switch request {
             case .new:
-                accountID = visibleAccounts.first?.id
-                categoryID = try await lastUsedCategory()
+                accountID = try await lastUsedAccount() ?? visibleAccounts.first?.id
+                for kind in [OperationKind.expense, .income] {
+                    lastUsedCategories[kind] = try await lastUsedCategory(of: kind)
+                }
+                categoryID = lastUsedCategories[kind]
+                let since = calendar.date(byAdding: .day, value: -Self.usageWindowDays, to: date) ?? date
+                categoryUsage = try await operations.categoryUsage(since: Day(containing: since, calendar: calendar))
             case .edit(let id):
                 guard let operation = try await operations.operation(id) else {
                     loadState = .failed
@@ -134,6 +171,11 @@ public final class OperationEditorModel {
         } catch {
             loadState = .failed
         }
+    }
+
+    /// Un tasto del tastierino dell'inserimento rapido, o della tastiera fisica (G3).
+    public func press(_ key: AmountKey) {
+        amountText = AmountInput.applying(key, to: amountText)
     }
 
     /// `true` se il salvataggio è riuscito e l'editor può chiudersi.
@@ -197,11 +239,19 @@ public final class OperationEditorModel {
         return (try? draft.validate()) == nil ? nil : draft
     }
 
-    /// Categoria dell'ultima operazione di questo tipo (§ 8.5), se non è stata archiviata.
-    private func lastUsedCategory() async throws -> CategoryID? {
+    /// Categoria dell'ultima operazione del tipo (§ 8.5), se non è stata archiviata.
+    private func lastUsedCategory(of kind: OperationKind) async throws -> CategoryID? {
         let latest = try await operations.observeItems(OperationQuery(kind: kind, limit: 1)).currentValue()
         guard let id = latest.first?.operation.categoryID,
-              visibleCategories.contains(where: { $0.id == id }) else { return nil }
+              categories.contains(where: { $0.id == id && $0.kind == kind && !$0.isArchived }) else { return nil }
+        return id
+    }
+
+    /// Conto dell'ultima operazione, di qualunque tipo (G3), se non è stato archiviato.
+    private func lastUsedAccount() async throws -> AccountID? {
+        let latest = try await operations.observeItems(OperationQuery(limit: 1)).currentValue()
+        guard let id = latest.first?.operation.accountID,
+              visibleAccounts.contains(where: { $0.id == id }) else { return nil }
         return id
     }
 }
