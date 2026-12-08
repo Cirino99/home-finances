@@ -72,8 +72,10 @@ public struct HistoryView: View {
                 .toolbar { StatisticsButton(period: .year(year)) }
         case .statistics(let period):
             // Il titolo sta qui: come vista dello Storico le Statistiche stanno sotto "Storico" (S1).
-            StatisticsView(period: period, repositories: repositories)
+            StatisticsView(period: period, repositories: repositories, isHistoryRoot: false)
                 .navigationTitle("Statistiche")
+        case .category(let id, let period):
+            OperationListView(category: id, period: period, repositories: repositories)
         }
     }
 }
@@ -119,7 +121,7 @@ private struct HistoryRoot: View {
             case .years:
                 YearsListView(repositories: repositories, selection: selection)
             case .statistics:
-                StatisticsView(period: .month(YearMonth(containing: Date())), repositories: repositories)
+                StatisticsView(period: .month(YearMonth(containing: Date())), repositories: repositories, isHistoryRoot: true)
             }
         }
         #if os(iOS)

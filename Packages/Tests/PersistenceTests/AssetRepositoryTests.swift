@@ -368,7 +368,7 @@ struct AssetMovementListTests {
         #expect(try await fixture.movements(MovementQuery(accountID: fixture.account.id)).count == 1)
         #expect(try await fixture.movements(MovementQuery(categoryID: fixture.expenseCategory.id)).count == 1)
         let month = try #require(YearMonth(year: 2026, month: 12))
-        #expect(try await fixture.movements(MovementQuery(month: month, kind: .investment)).count == 2)
+        #expect(try await fixture.movements(MovementQuery(period: .month(month), kind: .investment)).count == 2)
     }
 
     @Test func searchFindsTradesBySymbolAndName() async throws {

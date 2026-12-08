@@ -34,8 +34,9 @@ public protocol OperationRepository: Sendable {
     /// Anni con almeno un'operazione, dal più recente.
     func observeYearlyTotals() -> AsyncThrowingStream<[YearTotals], any Error>
     /// Entrate e uscite del periodo per categoria, dalla più alta (§ 8.10). Solo le categorie con almeno
-    /// un'operazione nel periodo; acquisti e vendite di asset in due righe senza categoria.
-    func observeCategoryTotals(for period: StatisticsPeriod) -> AsyncThrowingStream<[CategoryTotal], any Error>
+    /// un'operazione nel periodo; acquisti e vendite di asset in due righe senza categoria. Con più intervalli
+    /// i totali sono la somma su tutti, come serve alla media del confronto (MIGLIORIE-GRAFICHE G2, S3).
+    func observeCategoryTotals(in ranges: [DayRange]) -> AsyncThrowingStream<[CategoryTotal], any Error>
     /// Numero di operazioni per categoria dal giorno `since` compreso: ordina le categorie più usate
     /// dell'inserimento rapido (MIGLIORIE-GRAFICHE G3). Le categorie senza operazioni non ci sono.
     func categoryUsage(since: Day) async throws -> [CategoryID: Int]
@@ -144,6 +145,9 @@ public protocol MovementRepository: Sendable {
     func observeMovements(_ query: MovementQuery) -> AsyncThrowingStream<[MovementListItem], any Error>
     /// Saldi di tutti i conti, archiviati compresi, nell'ordine dei conti.
     func observeBalances() -> AsyncThrowingStream<[AccountBalance], any Error>
+    /// Il giorno del primo movimento registrato, di qualunque tipo; `nil` senza movimenti. Da lì parte lo
+    /// storico per la media del confronto (MIGLIORIE-GRAFICHE, `docs/CONFRONTO-MEDIA.md`).
+    func observeFirstMovementDay() -> AsyncThrowingStream<Day?, any Error>
 }
 
 public extension MovementRepository {
@@ -229,5 +233,12 @@ public struct MovementDeleter: Sendable {
         default:
             return String(localized: "Senza questo movimento, una vendita successiva supererebbe la quantità posseduta. Elimina prima la vendita.")
         }
+    }
+}
+
+public extension OperationRepository {
+    /// Totali per categoria di un mese o di un anno (§ 8.10).
+    func observeCategoryTotals(for period: StatisticsPeriod) -> AsyncThrowingStream<[CategoryTotal], any Error> {
+        observeCategoryTotals(in: [period.range])
     }
 }

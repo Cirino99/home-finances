@@ -156,25 +156,26 @@ struct GRDBOperationRepository: OperationRepository {
         }
     }
 
-    func observeCategoryTotals(for period: StatisticsPeriod) -> AsyncThrowingStream<[CategoryTotal], any Error> {
-        database.observe { db in
+    func observeCategoryTotals(in ranges: [DayRange]) -> AsyncThrowingStream<[CategoryTotal], any Error> {
+        // Intervalli di periodi diversi, che non si sovrappongono: nessun movimento si conta due volte.
+        let dates = ranges.isEmpty ? "0" : "(" + Array(repeating: "date BETWEEN ? AND ?", count: ranges.count).joined(separator: " OR ") + ")"
+        let bounds = ranges.flatMap { [$0.first.string, $0.last.string] }
+        return database.observe { db in
             // Gli asset non hanno categoria: `category_id` è NULL e acquisti e vendite fanno ciascuno un gruppo.
             let sql = """
                 SELECT f.kind AS kind, SUM(f.amount) AS amount, COUNT(*) AS count,
                        c.id AS c_id, c.name AS c_name, c.kind AS c_kind, c.symbol AS c_symbol, c.color AS c_color,
                        c.is_archived AS c_is_archived, c.sort_order AS c_sort_order,
                        c.created_at AS c_created_at, c.updated_at AS c_updated_at
-                FROM (SELECT kind, amount, category_id FROM operation WHERE date BETWEEN ? AND ?
+                FROM (SELECT kind, amount, category_id FROM operation WHERE \(dates)
                       UNION ALL
                       SELECT CASE kind WHEN 'buy' THEN 'expense' ELSE 'income' END, amount, NULL
-                      FROM asset_trade WHERE kind IN ('buy', 'sell') AND date BETWEEN ? AND ?) f
+                      FROM asset_trade WHERE kind IN ('buy', 'sell') AND \(dates)) f
                 LEFT JOIN category c ON c.id = f.category_id
                 GROUP BY f.kind, f.category_id
                 ORDER BY amount DESC, c.sort_order, c.name
                 """
-            let first = period.firstDay.string
-            let last = period.lastDay.string
-            return try Row.fetchAll(db, sql: sql, arguments: [first, last, first, last]).map { row in
+            return try Row.fetchAll(db, sql: sql, arguments: StatementArguments(bounds + bounds)).map { row in
                 let categoryID: String? = row["c_id"]
                 return CategoryTotal(
                     category: try categoryID.map { _ in try OperationCategory(row: row, prefix: "c_") },

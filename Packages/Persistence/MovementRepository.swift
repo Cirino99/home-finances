@@ -19,6 +19,21 @@ struct GRDBMovementRepository: MovementRepository {
         }
     }
 
+    func observeFirstMovementDay() -> AsyncThrowingStream<Day?, any Error> {
+        database.observe { db in
+            let sql = """
+                SELECT MIN(first) FROM (
+                    SELECT MIN(date) AS first FROM operation
+                    UNION ALL SELECT MIN(date) FROM transfer
+                    UNION ALL SELECT MIN(date) FROM asset_trade
+                    UNION ALL SELECT MIN(date) FROM asset_transfer)
+                """
+            guard let text = try String.fetchOne(db, sql: sql) else { return nil }
+            guard let day = Day(string: text) else { throw PersistenceError.corruptedValue(column: "date") }
+            return day
+        }
+    }
+
     /// Colonne di `AccountBalance(row:)`: saldo iniziale + entrate − uscite + trasferimenti ricevuti − inviati
     /// − acquisti + vendite. I carichi di asset già posseduti non contano.
     private static let balanceSelect = """
@@ -151,9 +166,9 @@ struct GRDBMovementRepository: MovementRepository {
 
         if query.includesOperations {
             var conditions: [String] = []
-            if let month = query.month {
+            if let period = query.period {
                 conditions.append("o.date BETWEEN ? AND ?")
-                arguments += [month.firstDay.string, month.lastDay.string]
+                arguments += [period.firstDay.string, period.lastDay.string]
             }
             if let kind = query.kind?.operationKind {
                 conditions.append("o.kind = ?")
@@ -178,9 +193,9 @@ struct GRDBMovementRepository: MovementRepository {
 
         if query.includesTransfers {
             var conditions: [String] = []
-            if let month = query.month {
+            if let period = query.period {
                 conditions.append("t.date BETWEEN ? AND ?")
-                arguments += [month.firstDay.string, month.lastDay.string]
+                arguments += [period.firstDay.string, period.lastDay.string]
             }
             if let accountID = query.accountID {
                 conditions.append("(t.from_account_id = ? OR t.to_account_id = ?)")
@@ -196,9 +211,9 @@ struct GRDBMovementRepository: MovementRepository {
 
         if query.includesAssetTrades {
             var conditions = ["t.kind IN ('buy', 'sell')"]
-            if let month = query.month {
+            if let period = query.period {
                 conditions.append("t.date BETWEEN ? AND ?")
-                arguments += [month.firstDay.string, month.lastDay.string]
+                arguments += [period.firstDay.string, period.lastDay.string]
             }
             if let accountID = query.accountID {
                 conditions.append("s.account_id = ?")
@@ -214,9 +229,9 @@ struct GRDBMovementRepository: MovementRepository {
 
         if query.includesAssetTransfers {
             var conditions: [String] = []
-            if let month = query.month {
+            if let period = query.period {
                 conditions.append("x.date BETWEEN ? AND ?")
-                arguments += [month.firstDay.string, month.lastDay.string]
+                arguments += [period.firstDay.string, period.lastDay.string]
             }
             if let accountID = query.accountID {
                 // Per entrambi i conti, come i trasferimenti di liquidità.

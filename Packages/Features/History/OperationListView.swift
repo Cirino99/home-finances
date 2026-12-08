@@ -91,10 +91,17 @@ struct OperationListView: View {
         _model = State(initialValue: OperationListModel(month: month, repositories: repositories))
     }
 
+    /// I movimenti di una categoria in un mese o in un anno, da una riga delle Statistiche (S3).
+    init(category: CategoryID, period: StatisticsPeriod, repositories: HistoryRepositories) {
+        selection = nil
+        searchText = nil
+        _model = State(initialValue: OperationListModel(period: period, category: category, repositories: repositories))
+    }
+
     var body: some View {
         @Bindable var model = model
         HistoryList(selection: selection) {
-            if model.month != nil, let currency = model.currency {
+            if model.month != nil, !model.isCategoryView, let currency = model.currency {
                 Section {
                     PeriodSummary(totals: model.totals, currency: currency)
                 }
@@ -118,6 +125,7 @@ struct OperationListView: View {
             }
         }
         .overlay { emptyState }
+        .modifier(CategoryViewTitle(title: categoryViewTitle))
         #if os(macOS)
         .searchable(text: $model.searchText, prompt: "Nota, categoria o conto")
         .searchFocused($isSearchFocused)
@@ -164,17 +172,29 @@ struct OperationListView: View {
         Day(containing: Date())
     }
 
+    /// "Spesa · Dicembre 2026" per i movimenti di una categoria (S3); `nil` nelle altre viste, che hanno il
+    /// titolo da chi le mostra.
+    private var categoryViewTitle: String? {
+        guard model.isCategoryView, let period = model.period else { return nil }
+        let periodTitle = switch period {
+        case .month(let month): DayFormat.monthTitle(month)
+        case .year(let year): String(year)
+        }
+        guard let name = model.categories.first(where: { $0.id == model.categoryID })?.name else { return periodTitle }
+        return "\(name) · \(periodTitle)"
+    }
+
     /// Solo dall'elenco completo, non da "Operazioni del mese". Se la ricerca sta nella barra di
     /// `HistoryRoot`, il focus lo dà lei.
     private func focusSearchIfPending() {
-        guard router.isSearchPending, model.month == nil, searchText == nil else { return }
+        guard router.isSearchPending, model.period == nil, searchText == nil else { return }
         router.isSearchPending = false
         isSearchFocused = true
     }
 
     /// "Vedi tutti nello Storico" da un conto (§ 8.7). Come la ricerca, vale per l'elenco completo.
     private func applyPendingAccountFilter() {
-        guard model.month == nil, let account = router.pendingHistoryAccountFilter else { return }
+        guard model.period == nil, let account = router.pendingHistoryAccountFilter else { return }
         router.pendingHistoryAccountFilter = nil
         // Anche il campo della barra comune: altrimenti mostrerebbe un testo che non filtra più nulla.
         searchText?.wrappedValue = ""
@@ -284,5 +304,18 @@ private struct AccountFilterLabel: View {
                 .foregroundStyle(.secondary)
         }
         .font(.subheadline)
+    }
+}
+
+/// Titolo della vista solo quando è lei a deciderlo (S3): altrimenti resta quello di chi la mostra.
+private struct CategoryViewTitle: ViewModifier {
+    let title: String?
+
+    func body(content: Content) -> some View {
+        if let title {
+            content.navigationTitle(title)
+        } else {
+            content
+        }
     }
 }

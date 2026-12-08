@@ -136,7 +136,7 @@ struct HomeModelTests {
         task.cancel()
     }
 
-    @Test func recentAreAbsoluteAndLimitedToThree() async throws {
+    @Test func recentAreAbsoluteAndLimitedToTwo() async throws {
         try await add(.expense, amount: 1, on: "2026-07-01")
         try await add(.expense, amount: 2, on: "2026-08-01")
         try await add(.expense, amount: 3, on: "2026-09-01")
@@ -146,12 +146,12 @@ struct HomeModelTests {
         let task = Task { await model.observeRecent() }
         defer { task.cancel() }
         try await waitUntil { model.hasLoadedRecent }
-        #expect(model.recent.map { $0.signedAmount(for: nil) } == [-4, -3, -2])
+        #expect(model.recent.map { $0.signedAmount(for: nil) } == [-4, -3])
 
         // Cambiare mese non cambia le ultime operazioni.
         model.goToPreviousMonth()
         model.goToPreviousMonth()
-        #expect(model.recent.map { $0.signedAmount(for: nil) } == [-4, -3, -2])
+        #expect(model.recent.map { $0.signedAmount(for: nil) } == [-4, -3])
     }
 
     /// Le ultime operazioni mostrano anche i trasferimenti, che però non toccano il riepilogo del mese (§ 8.2).
@@ -204,5 +204,142 @@ final class TestClock: Sendable {
     var date: Date {
         get { current.withLock { $0 } }
         set { current.withLock { $0 = newValue } }
+    }
+}
+
+/// "Spese per categoria" e confronto con la media degli ultimi 3 mesi (MIGLIORIE-GRAFICHE G2, `docs/CONFRONTO-MEDIA.md`). "Oggi" è il 30 ottobre.
+extension HomeModelTests {
+    func expenseCategories() async throws -> [OperationCategory] {
+        try await Self.first(database.categories.observeCategories(includingArchived: false)).filter { $0.kind == .expense }
+    }
+
+    func spend(_ amount: Int64, on category: OperationCategory, date: String = "2026-10-10") async throws {
+        try await database.operations.create(OperationDraft(
+            kind: .expense,
+            amount: amount,
+            date: try #require(Day(string: date)),
+            accountID: account.id,
+            categoryID: category.id
+        ))
+    }
+
+    /// Come la vista: il confronto si legge quando si conosce il primo movimento, che decide i mesi di riferimento.
+    func loadedModel(expectingCategories count: Int, month: YearMonth? = nil) async throws -> (HomeModel, [Task<Void, Never>]) {
+        let model = makeModel()
+        if let month { model.select(month) }
+        let first = Task { await model.observeFirstMovement() }
+        try await waitUntil { model.firstMovement != nil }
+        let tasks = [
+            first,
+            Task { await model.observeCategoryTotals() },
+            Task { await model.observeComparisonTotals() },
+        ]
+        try await waitUntil { model.expenseCategories.count == count }
+        return (model, tasks)
+    }
+
+    @Test func categoriesWithinTheLimitAreAllShown() async throws {
+        let categories = try await expenseCategories()
+        for (index, category) in categories.prefix(4).enumerated() {
+            try await spend(Int64(100 * (index + 1)), on: category)
+        }
+        let (model, tasks) = try await loadedModel(expectingCategories: 4)
+        defer { tasks.forEach { $0.cancel() } }
+
+        let rows = model.categoryRows(limit: 4)
+        #expect(rows.shown.map(\.amount) == [400, 300, 200, 100])
+        #expect(rows.others == nil, "Con 4 categorie e 4 righe non serve raggruppare")
+    }
+
+    @Test func extraCategoriesAreGroupedAtTheBottom() async throws {
+        let categories = try await expenseCategories()
+        for (index, category) in categories.prefix(6).enumerated() {
+            try await spend(Int64(100 * (index + 1)), on: category)
+        }
+        let (model, tasks) = try await loadedModel(expectingCategories: 6)
+        defer { tasks.forEach { $0.cancel() } }
+
+        let rows = model.categoryRows(limit: 4)
+        #expect(rows.shown.map(\.amount) == [600, 500, 400])
+        #expect(rows.others == CategoryRows.Others(count: 3, amount: 600))
+        #expect(model.largestCategoryAmount == 600)
+
+        let accessible = model.categoryRows(limit: 3)
+        #expect(accessible.shown.count == 2)
+        #expect(accessible.others?.count == 4)
+    }
+
+    @Test func equalAmountsAreOrderedByName() async throws {
+        let categories = try await expenseCategories()
+        let pair = Array(categories.prefix(2))
+        for category in pair {
+            try await spend(100, on: category)
+        }
+        let (model, tasks) = try await loadedModel(expectingCategories: 2)
+        defer { tasks.forEach { $0.cancel() } }
+
+        let sortedNames = pair.map(\.name).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+        #expect(model.expenseCategories.map(\.name) == sortedNames)
+    }
+
+    @Test func spendingComparesWithTheAverageOfThreeMonths() async throws {
+        let category = try #require(try await expenseCategories().first)
+        // Settembre, agosto e luglio fino al 30: 100 + 200 + 300, media 200.
+        try await spend(100, on: category, date: "2026-09-05")
+        try await spend(200, on: category, date: "2026-08-05")
+        try await spend(300, on: category, date: "2026-07-05")
+        try await spend(999, on: category, date: "2026-07-31")
+        try await spend(150, on: category, date: "2026-10-05")
+
+        let (model, tasks) = try await loadedModel(expectingCategories: 1)
+        defer { tasks.forEach { $0.cancel() } }
+        try await waitUntil { model.spendingChange == .percent(-25) }
+        #expect(model.comparison?.isPartial == true)
+    }
+}
+
+extension HomeModelTests {
+    @Test func noHistoryMeansNoComparison() async throws {
+        let category = try #require(try await expenseCategories().first)
+        try await spend(150, on: category, date: "2026-10-05")
+        let (model, tasks) = try await loadedModel(expectingCategories: 1)
+        defer { tasks.forEach { $0.cancel() } }
+        #expect(model.comparison == nil)
+        #expect(model.spendingChange == nil)
+    }
+
+    @Test func categoryChangesOnlyForConcludedMonths() async throws {
+        let category = try #require(try await expenseCategories().first)
+        try await spend(100, on: category, date: "2026-08-05")
+        try await spend(100, on: category, date: "2026-09-05")
+        try await spend(112, on: category, date: "2026-10-05")
+        let (model, tasks) = try await loadedModel(expectingCategories: 1)
+        defer { tasks.forEach { $0.cancel() } }
+        try await waitUntil { model.spendingChange != nil }
+        // Ottobre è in corso: la variazione sta nel riepilogo, non nelle righe.
+        let october = try #require(model.expenseCategories.first)
+        #expect(model.change(of: october) == nil)
+
+        // Settembre è concluso, con il solo agosto come storico: 100 contro 100.
+        let (september, septemberTasks) = try await loadedModel(
+            expectingCategories: 1,
+            month: YearMonth(year: 2026, month: 9)
+        )
+        defer { septemberTasks.forEach { $0.cancel() } }
+        try await waitUntil { september.spendingChange != nil }
+        let septemberRow = try #require(september.expenseCategories.first)
+        #expect(september.change(of: septemberRow) == .percent(0))
+    }
+}
+
+extension HomeModelTests {
+    /// Con il mese in corso le categorie contano fino a oggi (`docs/HOME-CATEGORIE.md`). "Oggi" è il 30 ottobre.
+    @Test func currentMonthCategoriesStopAtToday() async throws {
+        let category = try #require(try await expenseCategories().first)
+        try await spend(100, on: category, date: "2026-10-10")
+        try await spend(500, on: category, date: "2026-10-31")
+        let (model, tasks) = try await loadedModel(expectingCategories: 1)
+        defer { tasks.forEach { $0.cancel() } }
+        #expect(model.spending == 100)
     }
 }

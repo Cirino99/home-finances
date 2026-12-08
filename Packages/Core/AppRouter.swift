@@ -70,6 +70,8 @@ public enum HistoryRoute: Hashable, Sendable {
     case year(Int)
     /// Entrate e uscite per categoria (§ 8.10); il periodo è quello di partenza, poi si cambia nella vista.
     case statistics(StatisticsPeriod)
+    /// I movimenti di una categoria in un mese o in un anno, da una riga delle Statistiche (MIGLIORIE-GRAFICHE S3).
+    case category(CategoryID, StatisticsPeriod)
 }
 
 /// Dettagli aperti dalla Home (§ 8.2): le ultime operazioni comprendono trasferimenti, acquisti e vendite.
@@ -119,6 +121,9 @@ public final class AppRouter {
     /// Filtro per conto chiesto da fuori dallo Storico, per esempio dal dettaglio di un conto (§ 7.3).
     /// L'elenco lo legge, lo applica come gli altri filtri e lo azzera.
     public var pendingHistoryAccountFilter: AccountID?
+    /// Periodo chiesto alle Statistiche dello Storico da fuori, per esempio da "Tutte" in Home (G2).
+    /// Le Statistiche lo leggono, lo applicano e lo azzerano.
+    public var pendingStatisticsPeriod: StatisticsPeriod?
     /// Come `historyPath`: su iPad e Mac il primo elemento è il conto selezionato.
     public var accountsPath: [AccountsRoute] = []
     public var isSettingsPresented = false
@@ -162,6 +167,21 @@ public final class AppRouter {
         historyPath = []
     }
 
+    /// "Tutte" sotto le spese per categoria in Home (MIGLIORIE-GRAFICHE G2): le Statistiche dello Storico
+    /// sul mese che la Home sta mostrando.
+    public func showStatistics(_ period: StatisticsPeriod) {
+        selectedTab = .history
+        historySegment = .statistics
+        historyPath = []
+        pendingStatisticsPeriod = period
+    }
+
+    /// Una categoria delle spese in Home (G2): i suoi movimenti nel mese, nello Storico.
+    public func showCategory(_ category: CategoryID, in period: StatisticsPeriod) {
+        selectedTab = .history
+        historyPath = [.category(category, period)]
+    }
+
     /// "Vedi tutti nello Storico" dal dettaglio di un conto (§ 8.7).
     public func showHistory(account: AccountID) {
         showAllOperations()
@@ -185,6 +205,7 @@ public final class AppRouter {
         historyPath = []
         accountsPath = []
         pendingHistoryAccountFilter = nil
+        pendingStatisticsPeriod = nil
     }
 }
 

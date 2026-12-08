@@ -75,7 +75,7 @@ struct PerformanceTests {
         #expect(!found.isEmpty, "La nota cercata esiste")
         _ = try await report.measure("Storico, un mese", budget: Budget.read) {
             try await database.writer.read { db in
-                try GRDBMovementRepository.fetchMovements(MovementQuery(month: YearMonth(year: 2026, month: 6)), in: db)
+                try GRDBMovementRepository.fetchMovements(MovementQuery(period: YearMonth(year: 2026, month: 6).map(StatisticsPeriod.month)), in: db)
             }
         }
 

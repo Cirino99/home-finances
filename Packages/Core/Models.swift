@@ -209,7 +209,7 @@ public struct YearTotals: Equatable, Sendable {
 /// Totale di una categoria in un periodo, per le Statistiche (§ 8.10). Acquisti e vendite di asset contano nei
 /// totali del periodo (§ 6.4) ma non hanno categoria: per loro `category` è `nil`, una riga per gli acquisti
 /// e una per le vendite. Così la somma delle righe di un tipo è il totale del periodo.
-public struct CategoryTotal: Equatable, Sendable {
+public struct CategoryTotal: Identifiable, Equatable, Sendable {
     public let category: OperationCategory?
     public let kind: OperationKind
     /// Sempre positivo, in unità minori.
@@ -222,6 +222,11 @@ public struct CategoryTotal: Equatable, Sendable {
         self.kind = kind
         self.amount = amount
         self.count = count
+    }
+
+    /// Una riga per categoria, e una per tipo tra quelle degli asset.
+    public var id: String {
+        category.map { $0.id.rawValue.uuidString } ?? "asset-\(kind.rawValue)"
     }
 
     /// Acquisti o vendite di asset: non hanno una categoria (§ 8.10).

@@ -20,6 +20,13 @@ public extension CategoryColor {
     }
 }
 
+public extension CategoryTotal {
+    /// Il colore della categoria; quello degli investimenti per acquisti e vendite di asset.
+    var color: Color {
+        category?.color.color ?? .investment
+    }
+}
+
 public extension OperationKind {
     /// Colore degli importi. Mai da solo: il segno è sempre presente (§ 9).
     var color: Color {

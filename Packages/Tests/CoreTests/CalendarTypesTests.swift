@@ -93,3 +93,131 @@ struct CalendarTypesTests {
         #expect(YearMonth(containing: instant, calendar: newYork) == YearMonth(year: 2026, month: 12))
     }
 }
+
+/// Confronto con la media degli ultimi 3 mesi, o con l'anno precedente (`docs/CONFRONTO-MEDIA.md`).
+struct PeriodComparisonTests {
+    func day(_ text: String) throws -> Day {
+        try #require(Day(string: text))
+    }
+
+    func range(_ first: String, _ last: String) throws -> DayRange {
+        DayRange(first: try day(first), last: try day(last))
+    }
+
+    func december() throws -> StatisticsPeriod {
+        .month(try #require(YearMonth(year: 2026, month: 12)))
+    }
+
+    @Test func concludedMonthUsesThreeWholeMonths() throws {
+        let november = StatisticsPeriod.month(try #require(YearMonth(year: 2026, month: 11)))
+        let comparison = try #require(november.comparison(today: try day("2026-12-08"), firstMovement: try day("2020-01-01")))
+        #expect(comparison.ranges == [
+            try range("2026-10-01", "2026-10-31"),
+            try range("2026-09-01", "2026-09-30"),
+            try range("2026-08-01", "2026-08-31"),
+        ])
+        #expect(!comparison.isPartial)
+        #expect(comparison.isMonthly)
+    }
+
+    @Test func currentMonthUsesTheSameDayOfEachMonth() throws {
+        let comparison = try #require(try december().comparison(today: try day("2026-12-15"), firstMovement: try day("2020-01-01")))
+        #expect(comparison.ranges == [
+            try range("2026-11-01", "2026-11-15"),
+            try range("2026-10-01", "2026-10-15"),
+            try range("2026-09-01", "2026-09-15"),
+        ])
+        #expect(comparison.isPartial)
+        #expect(comparison.lastDay == (try day("2026-11-15")))
+    }
+
+    @Test func shortMonthUsesItsLastDay() throws {
+        let may = StatisticsPeriod.month(try #require(YearMonth(year: 2026, month: 5)))
+        let comparison = try #require(may.comparison(today: try day("2026-05-30"), firstMovement: try day("2020-01-01")))
+        #expect(comparison.ranges.map(\.last) == [try day("2026-04-30"), try day("2026-03-30"), try day("2026-02-28")])
+    }
+
+    @Test func withoutHistoryThereIsNoComparison() throws {
+        #expect(try december().comparison(today: try day("2026-12-15"), firstMovement: nil) == nil)
+        #expect(try december().comparison(today: try day("2026-12-15"), firstMovement: try day("2026-12-02")) == nil)
+    }
+
+    @Test func shortHistoryUsesOnlyTheAvailableMonths() throws {
+        let one = try #require(try december().comparison(today: try day("2026-12-31"), firstMovement: try day("2026-11-20")))
+        #expect(one.periods.count == 1)
+        let two = try #require(try december().comparison(today: try day("2026-12-31"), firstMovement: try day("2026-10-05")))
+        #expect(two.periods.count == 2)
+        #expect(two.average(of: 300) == 150)
+    }
+
+    @Test func yearComparesWithThePreviousYear() throws {
+        let comparison = try #require(StatisticsPeriod.year(2025).comparison(today: try day("2026-12-08"), firstMovement: try day("2020-01-01")))
+        #expect(comparison.periods == [.year(2024)])
+        #expect(comparison.ranges == [try range("2024-01-01", "2024-12-31")])
+        #expect(!comparison.isMonthly)
+    }
+
+    @Test func averageDividesByThePeriods() throws {
+        let comparison = try #require(try december().comparison(today: try day("2026-12-31"), firstMovement: try day("2020-01-01")))
+        #expect(comparison.average(of: 300) == 100)
+        #expect(comparison.average(of: 100) == 33)
+    }
+
+    @Test func percentChange() {
+        #expect(PercentChange(current: 92, previous: 100) == .percent(-8))
+        #expect(PercentChange(current: 100, previous: 100) == .percent(0))
+        #expect(PercentChange(current: 50, previous: 0) == .new)
+        #expect(PercentChange(current: 0, previous: 0) == nil)
+        #expect(PercentChange(current: 0, previous: 40) == .percent(-100))
+    }
+
+    @Test func rangeUntilTodayStopsTheCurrentPeriod() throws {
+        #expect(try december().range(until: try day("2026-12-15")) == (try range("2026-12-01", "2026-12-15")))
+        #expect(try december().range(until: try day("2026-12-31")) == (try range("2026-12-01", "2026-12-31")))
+        #expect(try december().range(until: try day("2027-01-10")) == (try range("2026-12-01", "2026-12-31")))
+    }
+
+    @Test func changesWithinTwoPercentAreInLine() {
+        #expect(PercentChange.percent(2).isInLine)
+        #expect(PercentChange.percent(-2).isInLine)
+        #expect(!PercentChange.percent(3).isInLine)
+        #expect(!PercentChange.new.isInLine)
+    }
+}
+
+/// Medie e variazioni per categoria, con e senza investimenti (`docs/CONFRONTO-MEDIA.md`).
+struct ComparisonTotalsTests {
+    func category(_ name: String) -> OperationCategory {
+        OperationCategory(
+            id: CategoryID(), name: name, kind: .expense, symbol: "cart", color: .green,
+            isArchived: false, sortOrder: 0, createdAt: Date(), updatedAt: Date()
+        )
+    }
+
+    func comparison() throws -> PeriodComparison {
+        let december = StatisticsPeriod.month(try #require(YearMonth(year: 2026, month: 12)))
+        let today = try #require(Day(string: "2026-12-31"))
+        return try #require(december.comparison(today: today, firstMovement: Day(string: "2020-01-01")))
+    }
+
+    @Test func absentCategoryCountsZeroAndNewOnesAreNew() throws {
+        let groceries = category("Spesa")
+        let gifts = category("Regali")
+        let totals = ComparisonTotals(comparison: try comparison(), sums: [
+            CategoryTotal(category: groceries, kind: .expense, amount: 300, count: 3),
+        ])
+        #expect(totals.average(of: CategoryTotal(category: groceries, kind: .expense, amount: 0, count: 0)) == 100)
+        #expect(totals.change(of: CategoryTotal(category: groceries, kind: .expense, amount: 112, count: 1)) == .percent(12))
+        #expect(totals.change(of: CategoryTotal(category: gifts, kind: .expense, amount: 50, count: 1)) == .new)
+    }
+
+    @Test func investmentsFollowTheSwitch() throws {
+        let groceries = category("Spesa")
+        let totals = ComparisonTotals(comparison: try comparison(), sums: [
+            CategoryTotal(category: groceries, kind: .expense, amount: 300, count: 3),
+            CategoryTotal(category: nil, kind: .expense, amount: 600, count: 1),
+        ])
+        #expect(totals.average(of: .expense, includingInvestments: false) == 100)
+        #expect(totals.average(of: .expense, includingInvestments: true) == 300)
+    }
+}

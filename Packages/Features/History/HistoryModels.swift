@@ -17,7 +17,7 @@ struct HistoryRepositories {
 }
 
 /// Operazioni e trasferimenti raggruppati per giorno, con ricerca, filtri e pagine (§ 8.3).
-/// Con `month` è la vista "Operazioni del mese".
+/// Con `period` è la vista "Operazioni del mese", o i movimenti di una categoria in un mese o in un anno (S3).
 @MainActor
 @Observable
 final class OperationListModel {
@@ -28,7 +28,14 @@ final class OperationListModel {
         var id: Day { day }
     }
 
-    let month: YearMonth?
+    let period: StatisticsPeriod?
+    /// Aperta da una riga delle Statistiche: la categoria è il soggetto della vista, non un filtro in più.
+    let isCategoryView: Bool
+
+    /// Il mese di "Operazioni del mese", con il suo riepilogo.
+    var month: YearMonth? {
+        if case .month(let month) = period { month } else { nil }
+    }
 
     var searchText = "" {
         didSet { pages = 1 }
@@ -67,13 +74,25 @@ final class OperationListModel {
     /// Il testo dell'ultima ricerca eseguita: cambiare filtri o pagine con lo stesso testo non fa aspettare.
     private var searchedText = ""
 
-    init(
+    convenience init(
         month: YearMonth?,
         repositories: HistoryRepositories,
         pageSize: Int = MovementQuery.defaultPageSize,
         searchDelay: Duration = .milliseconds(300)
     ) {
-        self.month = month
+        self.init(period: month.map(StatisticsPeriod.month), category: nil, repositories: repositories, pageSize: pageSize, searchDelay: searchDelay)
+    }
+
+    init(
+        period: StatisticsPeriod?,
+        category: CategoryID?,
+        repositories: HistoryRepositories,
+        pageSize: Int = MovementQuery.defaultPageSize,
+        searchDelay: Duration = .milliseconds(300)
+    ) {
+        self.period = period
+        isCategoryView = category != nil
+        categoryID = category
         self.repositories = repositories
         self.pageSize = pageSize
         self.searchDelay = searchDelay
@@ -82,7 +101,7 @@ final class OperationListModel {
     /// La vista riavvia la lettura quando cambia: ricerca, filtri o numero di pagine.
     var query: MovementQuery {
         MovementQuery(
-            month: month,
+            period: period,
             searchText: searchText,
             kind: kind,
             categoryID: categoryID,

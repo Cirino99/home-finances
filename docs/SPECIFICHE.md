@@ -4,8 +4,14 @@
 
 > Documento base per lo sviluppo. Raccoglie le decisioni prese su piattaforme, stack, sicurezza, modello dati, navigazione e schermate.
 > Le voci marcate **[DA CONFERMARE]** sono proposte non ancora approvate.
-> Versione 1.26 — 7 dicembre 2026
+> Versione 1.27 — 8 dicembre 2026
 > **Modifiche:**
+> - 1.27 — migliorie grafiche, passi 1–4 di [MIGLIORIE-GRAFICHE.md](MIGLIORIE-GRAFICHE.md):
+>   - "Nuovo movimento" nell'accessorio della tab bar, icone su fondo tinto, colori per "Aumenta contrasto" (§ 7.2, § 9);
+>   - Statistiche come quarto segmento dello Storico, investimenti esclusi di default (§ 8.3, § 8.10, § 10.5);
+>   - inserimento rapido delle nuove operazioni su iPhone e iPad (§ 8.5);
+>   - Home con saldo, barra, confronto e spese per categoria; Statistiche con periodo in un menu e barre ordinate; movimenti di una categoria in un periodo (§ 8.2, § 8.3, § 8.10);
+>   - confronto con la media degli ultimi 3 mesi o con l'anno precedente ([CONFRONTO-MEDIA.md](CONFRONTO-MEDIA.md)); righe di "Spese per categoria" in Home ([HOME-CATEGORIE.md](HOME-CATEGORIE.md)).
 > - 1.26 — report CSV di un mese o di un anno dalle Statistiche: riepilogo per categoria, totali e saldo, poi i movimenti del periodo (§ 8.10, § 10.5).
 > - 1.25 — backup di sistema esclusi di default: l'utente li include nelle Impostazioni. Le installazioni di prima restano incluse (§ 5.5, decisione 7).
 > - 1.24 — Statistiche: entrate e uscite di un mese o di un anno per categoria, con grafico a ciambella e quote, aperte dalla toolbar dello Storico, di un mese o di un anno (§ 8.3, § 8.10).
@@ -459,18 +465,22 @@ App
 │     Face ID / Touch ID → in alternativa PIN
 │
 └── TabView (.sidebarAdaptable)
+     ├── Accessorio della tab bar (iPhone): "Nuovo movimento" → sheet Inserimento rapido
+     │
      ├── Tab "Home"            (SF Symbol: house)
-     │    ├── Card del mese: Entrate · Uscite · Saldo
-     │    ├── Ultime 3 operazioni → Dettaglio operazione
-     │    │                       → "Vedi tutti": tab Storico
-     │    ├── Aggiunta rapida: [+ Entrata] [+ Uscita] → sheet Editor
-     │    └── Toolbar: Impostazioni (solo iOS/iPadOS)
+     │    ├── Riepilogo del mese: Saldo · barra · Entrate · Uscite · confronto con la media
+     │    ├── Spese per categoria → movimenti della categoria (tab Storico)
+     │    │                       → "Tutte": Statistiche del mese (tab Storico)
+     │    ├── Ultimi 2 movimenti → Dettaglio operazione
+     │    │                     → "Vedi tutti": tab Storico
+     │    └── Toolbar: mese ▾ · Impostazioni (solo iOS/iPadOS)
      │
      ├── Tab "Storico"         (SF Symbol: list.bullet.rectangle)
-     │    ├── Picker a segmenti: Operazioni | Mesi | Anni
+     │    ├── Picker a segmenti: Operazioni | Mesi | Anni | Statistiche
      │    ├── Operazioni → Dettaglio operazione
      │    ├── Mesi → Operazioni del mese → Dettaglio
-     │    └── Anni → Mesi dell'anno → Operazioni del mese → Dettaglio
+     │    ├── Anni → Mesi dell'anno → Operazioni del mese → Dettaglio
+     │    └── Statistiche → movimenti di una categoria nel periodo → Dettaglio
      │
      ├── Tab "Conti"           (SF Symbol: building.columns)
      │    ├── Card: Patrimonio totale (liquidità e investimenti)
@@ -494,7 +504,9 @@ Le HIG riservano la tab bar alla **navigazione tra sezioni**, non alle azioni. D
 
 - **Opzione A — conforme alle HIG (scelta)**
   - Tab bar con le sole sezioni: Home e Storico, poi Conti dalla 1.16.
-  - Pulsante "+" (`plus`) come `ToolbarItem(placement: .primaryAction)` in Home, Storico e Conti. È un menu (`NewItemMenu`), uguale ovunque: **Nuova operazione** · **Nuovo trasferimento**; nel dettaglio di un conto attivo anche **Compra asset** · **Aggiungi asset posseduto**, che partono da quel conto.
+  - **Con la tab bar in basso** (iPhone, iPad stretto): **"Nuovo movimento"** nell'accessorio della tab bar (`tabViewBottomAccessory`, `NewItemAccessory`), visibile da ogni tab e raggiungibile col pollice (MIGLIORIE-GRAFICHE G1). Un tocco apre l'inserimento rapido (§ 8.5); la pressione prolungata propone **Nuova entrata** · **Nuova uscita** · **Nuovo trasferimento**. Le toolbar non ripetono il "+".
+  - **Con la sidebar** (iPad a tutto schermo) e su Mac: pulsante "+" (`plus`) come `ToolbarItem(placement: .primaryAction)` in Home, Storico e Conti (`NewItemToolbarItem`). È un menu (`NewItemMenu`), uguale ovunque: **Nuova operazione** · **Nuovo trasferimento**.
+  - Nel dettaglio di un conto attivo il menu "+" c'è sempre, con anche **Compra asset** · **Aggiungi asset posseduto**, che partono da quel conto.
 - **Opzione B — "+" al centro della tab bar (richiesta originale, scartata)**
   - Tab centrale "finto" con icona `plus.circle.fill`. Alla selezione si apre lo sheet e si torna al tab precedente.
   - **Solo su iPhone** (size class compatta). Su iPad e Mac si applica comunque l'Opzione A, perché una voce-azione in sidebar non è accettabile.
@@ -561,26 +573,26 @@ Il database viene aperto e migrato all'avvio. Il passo della valuta compare finc
 
 **Titolo:** "Home", grande ma fisso nella barra su iOS (§ 9).
 
-**Contenuto, dall'alto verso il basso:**
+**Contenuto, dall'alto verso il basso** (MIGLIORIE-GRAFICHE G2):
 
-1. **Selettore del mese:** "‹ Ottobre 2026 ›". Le frecce cambiano mese, il tap sul titolo torna al mese corrente. Freccia "›" disabilitata oltre il mese corrente.
-2. **Card riepilogo** (con acquisti e vendite di asset, § 6.4):
-   - Entrate (verde, `arrow.down.circle`);
-   - Uscite (rosso, `arrow.up.circle`);
-   - Saldo del mese (evidenziato).
-3. **Aggiunta rapida:** due pulsanti affiancati **[+ Entrata]** e **[+ Uscita]**, che aprono l'editor con il tipo già impostato.
-4. **Ultimi movimenti:**
-   - le **3 più recenti in assoluto**, non filtrate per il mese selezionato, trasferimenti e acquisti e vendite di asset compresi;
+1. **Riepilogo del mese** (con acquisti e vendite di asset, § 6.4):
+   - "Saldo di ottobre" in grande, rosso se negativo;
+   - una barra con la parte delle entrate andata in uscite (rossa) e quella che resta (verde), tutta rossa se si è speso di più;
+   - entrate (verde) e uscite (rosso) affiancate;
+   - una riga con la variazione delle spese sulla media degli ultimi 3 mesi, per esempio "↓ 8% rispetto alla media degli ultimi 3 mesi" ([CONFRONTO-MEDIA.md](CONFRONTO-MEDIA.md)). Toccandola si apre la spiegazione con i mesi usati e la loro media.
+2. **Spese per categoria:** le categorie più alte con una barra relativa alla più alta, poi "Altre N categorie"; "Tutte" apre le Statistiche del mese. Regole in [HOME-CATEGORIE.md](HOME-CATEGORIE.md).
+3. **Ultimi movimenti:**
+   - i **2 più recenti in assoluto**, non filtrati per il mese selezionato, trasferimenti e acquisti e vendite di asset compresi;
    - riga: icona categoria, nome categoria, nota troncata, data relativa ("Oggi", "Ieri", "12 ott"), importo con segno;
    - tap sulla riga → dettaglio operazione (push nel tab Home);
    - link "Vedi tutti" → tab Storico.
-5. **Stato vuoto:** senza movimenti compare `ContentUnavailableView` con il messaggio "Nessun movimento" e il pulsante "Nuova operazione". Lo stesso messaggio vale per gli elenchi vuoti dello Storico.
+4. **Stato vuoto:** senza movimenti compare `ContentUnavailableView` con il messaggio "Nessun movimento" e il pulsante "Nuova operazione". Lo stesso messaggio vale per gli elenchi vuoti dello Storico.
 
-**Toolbar:** "+" (Opzione A) · ingranaggio Impostazioni (iOS/iPadOS).
+**Toolbar:** il mese come pulsante con menu ("Ottobre 2026 ▾": mese corrente, precedente, successivo, ultimi 12 mesi; niente mesi futuri) · "+" dove non c'è l'accessorio della tab bar (§ 7.2) · ingranaggio Impostazioni (iOS/iPadOS). Non c'è più l'aggiunta rapida Entrata/Uscita nell'elenco: l'aggiunta sta nell'accessorio della tab bar.
 
 ### 8.3 Storico
 
-**Toolbar:** titolo "Storico" + `Picker` a segmenti **Operazioni | Mesi | Anni** (default: Operazioni) + **Statistiche** (§ 8.10), che parte dal mese corrente. Anche le viste di un mese e di un anno hanno **Statistiche**, che parte da quel periodo. Su iOS il titolo è grande ma fisso nella barra (`.inlineLarge`): con il selettore e la ricerca fissati sotto, un titolo che si comprime si alternava con quello piccolo nel rimbalzo in cima.
+**Toolbar:** titolo "Storico" + `Picker` a segmenti **Operazioni | Mesi | Anni | Statistiche** (default: Operazioni). Il segmento Statistiche (§ 8.10) parte dal mese corrente (MIGLIORIE-GRAFICHE S1). Anche le viste di un mese e di un anno hanno il pulsante **Statistiche**, che parte da quel periodo. Su iOS il titolo è grande ma fisso nella barra (`.inlineLarge`): con il selettore e la ricerca fissati sotto, un titolo che si comprime si alternava con quello piccolo nel rimbalzo in cima.
 
 **Segmento Operazioni:**
 - elenco di tutte le operazioni e dei trasferimenti, raggruppati per giorno con intestazioni ("Oggi", "Ieri", "Lunedì 26 ottobre");
@@ -608,6 +620,8 @@ Il database viene aperto e migrato all'avvio. Il passo della valuta compare finc
 - riga: "2026", entrate, uscite, saldo;
 - tap → **Mesi dell'anno** (stesso formato del segmento Mesi, limitato a quell'anno) → Operazioni del mese.
 
+**Movimenti di una categoria** (MIGLIORIE-GRAFICHE S3): da una riga delle Statistiche, o da una categoria in Home. È la vista del segmento Operazioni filtrata sulla categoria e su un mese o un anno, con titolo "Spesa · Dicembre 2026" e senza riepilogo in testa.
+
 ### 8.4 Dettaglio operazione
 
 - Titolo: "Entrata" o "Uscita".
@@ -631,11 +645,11 @@ Il database viene aperto e migrato all'avvio. Il passo della valuta compare finc
 
 | Campo | Controllo | Default | Validazione |
 |---|---|---|---|
-| Tipo | `Picker` a segmenti Uscita / Entrata | Uscita, oppure quello passato dall'aggiunta rapida | Obbligatorio |
+| Tipo | `Picker` a segmenti Uscita / Entrata | Uscita, oppure quello scelto dal menu di "Nuovo movimento" | Obbligatorio |
 | Importo | Campo grande, tastierino decimale, **nessun focus automatico**: la tastiera si apre solo toccando il campo | Vuoto | > 0, al massimo 2 decimali |
 | Categoria | Griglia o elenco di icone filtrato per tipo | Ultima usata per quel tipo | Obbligatoria, coerente col tipo |
 | Data | `DatePicker` (solo data) | Oggi | Nessun limite in v1 |
-| Conto | `Picker` (nascosto se esiste un solo conto) | Conto principale | Obbligatorio |
+| Conto | `Picker` (nascosto se esiste un solo conto) | Quello dell'ultima operazione, se non archiviato; altrimenti il primo | Obbligatorio |
 | Nota | `TextField` multilinea | Vuota | Facoltativa, massimo 200 caratteri |
 
 **Comportamento:**
@@ -644,6 +658,13 @@ Il database viene aperto e migrato all'avvio. Il passo della valuta compare finc
 - Uscita con modifiche non salvate (Annulla o swipe giù): `confirmationDialog` "Scartare le modifiche?". Si usa `interactiveDismissDisabled` quando il modulo è stato modificato.
 - Dopo il salvataggio: chiusura dello sheet + feedback aptico di successo. Home e Storico si aggiornano da soli tramite observation.
 - Su Mac: ⏎ salva, ⎋ annulla.
+
+**Inserimento rapido** (iPhone e iPad, nuova operazione; MIGLIORIE-GRAFICHE G3): sostituisce il modulo per le nuove operazioni. Il modulo completo resta per la modifica e su Mac.
+- In alto: **Annulla**, il tipo **Uscita | Entrata** al posto del titolo, **Salva**.
+- Importo grande al centro, scritto con un tastierino nel foglio (cifre, separatore dei decimali, cancella; al massimo 2 decimali e 9 cifre intere). Con una tastiera fisica il tastierino sparisce e l'importo si scrive con i tasti.
+- **Categorie a pulsante:** le 5 del tipo più usate negli ultimi 90 giorni, poi le altre nell'ordine dell'elenco; **Tutte…** apre l'elenco completo nello stesso foglio. Una categoria scelta da lì va in testa.
+- **Già compilati:** categoria (l'ultima usata del tipo, anche cambiando tipo), conto (quello dell'ultima operazione, se non archiviato), data (oggi), nota vuota. Il conto si sceglie da un menu, solo con più di un conto.
+- Il conto proposto è l'ultimo usato anche nel modulo completo su Mac.
 
 ### 8.6 Impostazioni
 
@@ -746,10 +767,14 @@ Calcoli nel § 6.4, motivazioni in [PIANO-ASSET.md](PIANO-ASSET.md) e [PIANO-ANA
 
 Quanto è entrato o uscito in un periodo, categoria per categoria.
 
-- In testa: `Picker` a segmenti **Mese | Anno**, il periodo con le frecce come in Home (§ 8.2) e **Uscite | Entrate** (default: Uscite). Niente periodi futuri; il titolo del periodo riporta a quello corrente. Passando da anno a mese si ritrova il mese di prima, nell'anno scelto.
-- Grafico a ciambella delle quote, con il colore di ogni categoria e il totale al centro.
-- Elenco delle categorie con almeno un movimento nel periodo, dalla più alta: icona, nome, numero di movimenti, importo e quota sul totale. Le categorie archiviate compaiono come le altre.
-- Acquisti e vendite di asset contano nei totali (§ 6.4) ma non hanno categoria: compaiono come "Acquisti di asset" tra le uscite e "Vendite di asset" tra le entrate. Così la somma delle righe è il totale del periodo, uguale a quello dei segmenti Mesi e Anni. I trasferimenti non contano.
+È il quarto segmento dello Storico (§ 8.3), e si apre anche dalle viste di un mese o di un anno e da "Tutte" in Home (MIGLIORIE-GRAFICHE S1, S2, S3).
+
+- In testa, su una riga (una sotto l'altra se non ci stanno): il periodo come pulsante con menu ("Dicembre 2026 ▾": **Mese | Anno**, periodo corrente, precedente e successivo, ultimi 12 mesi o 5 anni) e **Uscite | Entrate** (default: Uscite). Niente periodi futuri. Passando da anno a mese si ritrova il mese di prima, nell'anno scelto.
+- **Riepilogo:** "Uscite di dicembre" con il totale, e la variazione sulla media degli ultimi 3 mesi, o sull'anno precedente nella vista Anno ([CONFRONTO-MEDIA.md](CONFRONTO-MEDIA.md)). Toccando la variazione si apre la spiegazione; su Mac è anche il tooltip.
+- **Includi investimenti** (S4): spento di default e ricordato tra un'apertura e l'altra; compare solo se il periodo ha acquisti (tra le uscite) o vendite (tra le entrate), con il loro importo. Vale anche per il confronto e per il report CSV.
+- **Categorie in barre ordinate**, dalla più alta, con la barra relativa alla categoria più alta: icona, nome, importo, numero di movimenti, quota sul totale e variazione sulla propria media ("↑ 12%", "↓ 20%", "= media", "nuova"). Le categorie archiviate compaiono come le altre. Toccando una categoria si aprono i suoi movimenti nel periodo (§ 8.3).
+- Acquisti e vendite di asset, se inclusi, non hanno categoria: compaiono come "Acquisti di asset" tra le uscite e "Vendite di asset" tra le entrate, nel colore degli investimenti. Con l'interruttore acceso la somma delle righe è il totale del periodo, uguale a quello dei segmenti Mesi e Anni. I trasferimenti non contano.
+- Il saldo del mese, in Home e nei segmenti Mesi e Anni, conta sempre acquisti e vendite (§ 6.4): la liquidità cambia comunque. Cambia solo come le Statistiche dividono le spese.
 - Lettura reattiva come le altre (§ 6.3): una modifica si vede subito.
 - Toolbar: **Esporta CSV** crea il report del periodo mostrato (§ 10.5); disattivato se il periodo non ha entrate né uscite.
 
@@ -762,9 +787,10 @@ Quanto è entrato o uscito in un periodo, categoria per categoria.
   - SF Symbols per tutte le icone;
   - su Mac gli elenchi con lo stile `.inset`; fanno eccezione le colonne di Storico e Conti, in stile sidebar, perché con `.inset` il Mac a volte non misura le righe e taglia quelle più alte;
   - componenti comuni del DesignSystem invece di layout copiati: `CircleIcon` per le icone su cerchio colorato, `MovementRowLayout` per le righe dei movimenti, `DetailHeader` per le testate dei dettagli, `ActionButtonRow` per i pulsanti d'azione, `HeroSymbol` per il simbolo grande delle schermate a tutto schermo (64 pt, con il Dynamic Type); misure ripetute in `DesignMetrics` e `sheetFrame()`;
-  - pulsanti principali in vetro: `.glassProminent` per l'azione principale di una schermata, `.glass` per i pulsanti d'azione;
+  - Liquid Glass solo per barre e controlli sopra il contenuto (tab bar, toolbar, accessorio "Nuovo movimento"): `.glassProminent` per l'azione principale delle schermate a tutto schermo; dentro elenchi e schede gli stili standard, come `.bordered` per i pulsanti d'azione (MIGLIORIE-GRAFICHE G1, § 5);
+  - `CircleIcon` su fondo tinto: cerchio molto chiaro e simbolo scuro della stessa tinta, al contrario in modalità scura, leggibile con ogni colore di categoria (G5);
   - colori di stato: rosso per un errore che impedisce di salvare, arancione per un avviso che lo lascia fare (per esempio un trasferimento oltre il saldo). Il colore `transfer` non si usa mai per testi toccabili, perché è vicino al blu dell'accento;
-  - colori semantici di sistema più quattro token del DesignSystem: `income` (verde), `expense` (rosso), `transfer` (blu/indaco) e `investment` (per acquisti e vendite di asset), con varianti chiare e scure.
+  - colori semantici di sistema più quattro token del DesignSystem: `income` (verde), `expense` (rosso), `transfer` (blu/indaco) e `investment` (per acquisti e vendite di asset), con varianti chiare e scure e le due per "Aumenta contrasto" (G5).
 - **Accessibilità:**
   - Dynamic Type supportato fino alle dimensioni di accessibilità;
   - etichette VoiceOver sugli importi (es. "Uscita, 45 euro e 20, Spesa, oggi");
@@ -876,8 +902,8 @@ Con la cifratura (§ 5.7) il file controllato viene cifrato con la chiave del di
 - Non è reimportabile: per spostare i dati tra dispositivi si usa il file `.homefinances`.
 - **Report di un periodo**, da Statistiche › **Esporta CSV** (§ 8.10): `Home Finances 2026-12.csv` per un mese, `Home Finances 2026.csv` per un anno. Stesso formato (separatore `;`, UTF-8 con BOM, virgola decimale), in un solo file:
   - in testa: titolo del periodo, primo e ultimo giorno, valuta;
-  - **Uscite per categoria** e **Entrate per categoria**, con colonne `categoria;movimenti;importo;quota %`, dalla più alta, e una riga di totale. Acquisti e vendite di asset come "Acquisti di asset" e "Vendite di asset", come nelle Statistiche;
-  - **Saldo** del periodo;
+  - **Uscite per categoria** e **Entrate per categoria**, con colonne `categoria;movimenti;importo;quota %`, dalla più alta, e una riga di totale. Acquisti e vendite di asset come "Acquisti di asset" e "Vendite di asset", come nelle Statistiche. Con "Includi investimenti" spento (S4) non entrano nelle categorie né nel totale, e compaiono sotto il totale come "Acquisti di asset (esclusi)" e "Vendite di asset (esclusi)";
+  - **Saldo** del periodo, sempre con acquisti e vendite: con gli investimenti esclusi non è la differenza tra i due totali;
   - **Movimenti**: le righe del periodo con le colonne dell'export completo.
 - Un testo che inizia con `=`, `+`, `-` o `@` viene preceduto da `'`, perché Excel lo eseguirebbe come formula.
 

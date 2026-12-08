@@ -237,6 +237,6 @@ struct AssetTransferMovementListTests {
         #expect(try await fixture.movements(MovementQuery(searchText: "wallet")).count == 1)
         #expect(try await fixture.movements(MovementQuery(searchText: "VWCE")).count == 2)
         let month = try #require(YearMonth(year: 2026, month: 12))
-        #expect(try await fixture.movements(MovementQuery(month: month)).count == 2)
+        #expect(try await fixture.movements(MovementQuery(period: .month(month))).count == 2)
     }
 }

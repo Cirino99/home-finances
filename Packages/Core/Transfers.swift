@@ -215,7 +215,8 @@ public enum MovementKind: String, Sendable, CaseIterable {
 public struct MovementQuery: Equatable, Sendable {
     public static let defaultPageSize = OperationQuery.defaultPageSize
 
-    public var month: YearMonth?
+    /// Un mese o un anno; `nil` per tutti i movimenti.
+    public var period: StatisticsPeriod?
     /// Cerca nella nota, nel nome della categoria e nel nome del conto, o dei due conti di un trasferimento,
     /// e nel nome e nel simbolo dell'asset.
     public var searchText: String?
@@ -227,7 +228,7 @@ public struct MovementQuery: Equatable, Sendable {
     public var offset: Int
 
     public init(
-        month: YearMonth? = nil,
+        period: StatisticsPeriod? = nil,
         searchText: String? = nil,
         kind: MovementKind? = nil,
         categoryID: CategoryID? = nil,
@@ -235,7 +236,7 @@ public struct MovementQuery: Equatable, Sendable {
         limit: Int = MovementQuery.defaultPageSize,
         offset: Int = 0
     ) {
-        self.month = month
+        self.period = period
         self.searchText = searchText
         self.kind = kind
         self.categoryID = categoryID

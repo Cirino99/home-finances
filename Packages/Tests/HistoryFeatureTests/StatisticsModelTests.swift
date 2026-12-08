@@ -101,3 +101,45 @@ extension HistoryModelsTests {
         #expect(model.investmentAmount == 0)
     }
 }
+
+/// Confronto con la media degli ultimi 3 mesi (`docs/CONFRONTO-MEDIA.md`). "Oggi" è il 15 dicembre 2026.
+extension HistoryModelsTests {
+    @Test func currentMonthComparesUpToTodayWithTheAverage() async throws {
+        // Settembre, ottobre e novembre: 100 ciascuno entro il 15, più una spesa dopo il 15 che non conta.
+        try await add(.expense, amount: 100, on: "2026-09-05")
+        try await add(.expense, amount: 100, on: "2026-10-05")
+        try await add(.expense, amount: 100, on: "2026-11-05")
+        try await add(.expense, amount: 900, on: "2026-11-20")
+        // Dicembre: 100 fino a oggi e 500 registrati per il 20.
+        try await add(.expense, amount: 100, on: "2026-12-05")
+        try await add(.expense, amount: 500, on: "2026-12-20")
+
+        let model = try statisticsModel(.month(try month(2026, 12)))
+        let first = Task { await model.observeFirstMovement() }
+        try await waitUntil { model.firstMovement != nil }
+        let tasks = [
+            first,
+            Task { await model.observeTotals() },
+            Task { await model.observeComparisonTotals() },
+            Task { await model.observeComparedTotals() },
+        ]
+        defer { tasks.forEach { $0.cancel() } }
+        try await waitUntil { model.totalChange != nil && model.hasLoaded }
+
+        // Le righe mostrano tutto il mese; il confronto usa solo fino a oggi: 100 contro una media di 100.
+        #expect(model.total == 600)
+        #expect(model.averageTotal == 100)
+        #expect(model.totalChange == .percent(0))
+        #expect(model.comparison?.periods.count == 3)
+    }
+
+    @Test func statisticsWithoutHistoryHaveNoComparison() async throws {
+        try await add(.expense, amount: 100, on: "2026-12-05")
+        let model = try statisticsModel(.month(try month(2026, 12)))
+        let first = Task { await model.observeFirstMovement() }
+        defer { first.cancel() }
+        try await waitUntil { model.firstMovement != nil }
+        #expect(model.comparison == nil)
+        #expect(model.totalChange == nil)
+    }
+}

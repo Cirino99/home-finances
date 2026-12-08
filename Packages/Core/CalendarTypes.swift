@@ -168,3 +168,125 @@ public enum StatisticsPeriod: Hashable, Sendable {
         firstDay <= day && day <= lastDay
     }
 }
+
+/// Intervallo di giorni, estremi compresi.
+public struct DayRange: Hashable, Sendable {
+    public let first: Day
+    public let last: Day
+
+    public init(first: Day, last: Day) {
+        self.first = first
+        self.last = last
+    }
+}
+
+/// Il riferimento del confronto (MIGLIORIE-GRAFICHE G2, S2, S3; regole in `docs/CONFRONTO-MEDIA.md`).
+///
+/// - Mese: la media dei 3 mesi completi prima di quello mostrato, solo quelli dal mese del primo movimento.
+///   Con il mese in corso, ciascuno fino allo stesso giorno: il 15 dicembre l'1–15 di settembre, ottobre e
+///   novembre.
+/// - Anno: l'anno precedente, fino alla stessa data se quello mostrato è in corso.
+public struct PeriodComparison: Hashable, Sendable {
+    /// Quanti mesi entrano al massimo nella media.
+    public static let monthCount = 3
+
+    /// I periodi di riferimento, dal più recente: da 1 a `monthCount` mesi, o un anno.
+    public let periods: [StatisticsPeriod]
+    /// Un intervallo per periodo, nello stesso ordine.
+    public let ranges: [DayRange]
+    /// `true` se il periodo mostrato è in corso e gli intervalli si fermano allo stesso giorno.
+    public let isPartial: Bool
+
+    /// Media di mesi, o anno precedente.
+    public var isMonthly: Bool {
+        if case .month = periods.first { true } else { false }
+    }
+
+    /// Il giorno a cui si fermano gli intervalli, con il periodo in corso.
+    public var lastDay: Day? {
+        isPartial ? ranges.first?.last : nil
+    }
+
+    /// La media di un importo sommato su tutti gli intervalli, arrotondata. Un periodo senza movimenti
+    /// conta 0: si divide sempre per il numero di periodi disponibili.
+    public func average(of sum: Int64) -> Int64 {
+        guard !periods.isEmpty else { return 0 }
+        return Int64((Double(sum) / Double(periods.count)).rounded())
+    }
+}
+
+public extension StatisticsPeriod {
+    var range: DayRange {
+        DayRange(first: firstDay, last: lastDay)
+    }
+
+    /// Dal primo giorno a `today` se il periodo è in corso, altrimenti tutto il periodo: il valore da confrontare
+    /// con la media allo stesso giorno (`docs/CONFRONTO-MEDIA.md`, regola 2). I movimenti con una data futura
+    /// già registrati non contano finché non arriva il loro giorno.
+    func range(until today: Day) -> DayRange {
+        contains(today) && today < lastDay ? DayRange(first: firstDay, last: today) : range
+    }
+
+    /// `nil` senza storico prima del periodo: nessun movimento, o il primo registrato dopo i periodi di riferimento.
+    func comparison(today: Day, firstMovement: Day?) -> PeriodComparison? {
+        guard let firstMovement else { return nil }
+        var candidates: [StatisticsPeriod] = []
+        switch self {
+        case .month:
+            var next = previous
+            while let candidate = next, candidates.count < PeriodComparison.monthCount {
+                candidates.append(candidate)
+                next = candidate.previous
+            }
+        case .year:
+            candidates = previous.map { [$0] } ?? []
+        }
+        // I mesi prima del primo movimento non sono storico: abbasserebbero la media.
+        let periods = candidates.filter { $0.lastDay >= firstMovement }
+        guard !periods.isEmpty else { return nil }
+        let isPartial = contains(today) && today < lastDay
+        let ranges = periods.map { period in
+            isPartial ? DayRange(first: period.firstDay, last: period.sameDay(as: today)) : period.range
+        }
+        return PeriodComparison(periods: periods, ranges: ranges, isPartial: isPartial)
+    }
+
+    /// Lo stesso giorno di `today` in questo periodo; un giorno che non c'è (31 novembre) diventa l'ultimo del mese.
+    private func sameDay(as today: Day) -> Day {
+        switch self {
+        case .month(let month): Day(clamping: today.day, in: month)
+        case .year(let year): Day(clamping: today.day, in: YearMonth(year: year, month: today.month) ?? today.yearMonth)
+        }
+    }
+}
+
+extension Day {
+    init(clamping day: Int, in month: YearMonth) {
+        self.init(uncheckedYear: month.year, month: month.month, day: min(max(day, 1), month.dayCount))
+    }
+}
+
+/// Variazione in percentuale tra due importi positivi (MIGLIORIE-GRAFICHE G2, S3).
+public enum PercentChange: Equatable, Sendable {
+    /// Entro questa percentuale, in più o in meno, il valore è "in linea" con il riferimento.
+    public static let inLineThreshold = 2
+
+    /// Prima non c'era nulla: non c'è una percentuale da mostrare.
+    case new
+    /// Arrotondata all'unità: 0 vuol dire "uguale".
+    case percent(Int)
+
+    /// `nil` se non c'è nulla in nessuno dei due periodi.
+    public init?(current: Int64, previous: Int64) {
+        guard previous > 0 else {
+            if current > 0 { self = .new } else { return nil }
+            return
+        }
+        self = .percent(Int((Double(current - previous) / Double(previous) * 100).rounded()))
+    }
+
+    /// Tra −2% e +2%: "= media".
+    public var isInLine: Bool {
+        if case .percent(let value) = self { abs(value) <= Self.inLineThreshold } else { false }
+    }
+}

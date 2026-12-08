@@ -88,6 +88,22 @@ public enum DayFormat {
         return capitalizingFirstLetter(text, locale: locale)
     }
 
+    /// "novembre" o "2025": il periodo con cui si confronta, dentro una frase (MIGLIORIE-GRAFICHE G2, S2).
+    public static func periodName(
+        _ period: StatisticsPeriod,
+        calendar: Calendar = .current,
+        locale: Locale = .current
+    ) -> String {
+        switch period {
+        case .month(let month):
+            let calendar = calendar.gregorianEquivalent
+            guard let date = month.firstDay.date(in: calendar) else { return month.string }
+            return date.formatted(Date.FormatStyle(locale: locale, calendar: calendar, timeZone: calendar.timeZone).month(.wide))
+        case .year(let year):
+            return String(year)
+        }
+    }
+
     private static func capitalizingFirstLetter(_ text: String, locale: Locale) -> String {
         text.prefix(1).uppercased(with: locale) + text.dropFirst()
     }

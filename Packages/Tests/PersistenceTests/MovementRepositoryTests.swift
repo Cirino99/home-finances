@@ -118,7 +118,7 @@ struct MovementRepositoryTests {
         try await fixture.addTransfer(amount: 100, on: "2026-12-01", from: fixture.account, to: savings)
 
         let month = try #require(YearMonth(year: 2026, month: 11))
-        #expect(try await fixture.movements(MovementQuery(month: month)).map(\.id) == [.transfer(inMonth.id)])
+        #expect(try await fixture.movements(MovementQuery(period: .month(month))).map(\.id) == [.transfer(inMonth.id)])
     }
 
     @Test func updatesAfterWrites() async throws {
