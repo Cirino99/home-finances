@@ -13,3 +13,6 @@ Packages/Package.resolved
 *.csv
 *.sqlite
 *.sqlite-*
+
+# Database di demo generato da scripts/make_demo_database.py.
+demo/

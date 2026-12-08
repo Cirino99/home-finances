@@ -420,7 +420,7 @@ Ogni punto va provato in chiaro e in scuro, con le dimensioni di testo per l'acc
 | 7d | M6, e via Mesi e Anni dai Movimenti del Mac | fatto | `5bb4b03` |
 | 8a | S5, C3: colori predefiniti, tipo e colore del conto | fatto | `0ee3f35` |
 | 8b | C2: patrimonio con andamento | fatto | `b38ea5a` |
-| 9a | G4: Storico con periodo, filtri e totale del giorno | fatto | – |
+| 9a | G4: Storico con periodo, filtri e totale del giorno | fatto | `6c09178` |
 | 9b | M4, accessibilità del PIN, Impostazioni nella sidebar dell'iPad | da fare | – |
 
 ### 7.1 Decisioni prese durante lo sviluppo
