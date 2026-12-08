@@ -1,8 +1,9 @@
 import SwiftUI
 
-/// Riga di pulsanti d'azione in una sezione di `List`, come l'aggiunta rapida in Home e Compra/Vendi
-/// nel dettaglio asset (PIANO-GRAFICA § 2.2). In orizzontale finché ci stanno, altrimenti in colonna.
-/// Senza sfondo della riga: i pulsanti in vetro si allineano ai bordi delle sezioni.
+/// Riga di pulsanti d'azione in una sezione di `List`, come Compra/Vendi nel dettaglio asset
+/// (PIANO-GRAFICA § 2.2). In orizzontale finché ci stanno, altrimenti in colonna.
+/// Senza sfondo della riga: i pulsanti si allineano ai bordi delle sezioni. Stile `.bordered` e non vetro:
+/// Liquid Glass è per barre e controlli sopra il contenuto, non dentro un elenco (MIGLIORIE-GRAFICHE G1, § 5).
 public struct ActionButtonRow<Content: View>: View {
     private let content: Content
 
@@ -19,7 +20,7 @@ public struct ActionButtonRow<Content: View>: View {
             VStack(spacing: 8) { content }
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .buttonStyle(.glass)
+        .buttonStyle(.bordered)
         // Con icona e testo su due righe una capsula diventa un ovale: meglio un rettangolo arrotondato.
         // Raggio esplicito: senza, su iOS 26 gli angoli verso il bordo dello schermo seguono quelli del
         // contenitore e diventano più ampi degli altri, quindi i pulsanti esterni hanno un'altra forma.

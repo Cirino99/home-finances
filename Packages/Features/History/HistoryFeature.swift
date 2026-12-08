@@ -154,10 +154,8 @@ private struct HistoryRoot: View {
         #endif
         .toolbar {
             StatisticsButton(period: .month(YearMonth(containing: Date())), replacesPath: true)
-            // Azione, non sezione: sta nella toolbar e non nella tab bar (§ 7.2, Opzione A).
-            ToolbarItem(placement: .primaryAction) {
-                NewItemMenu()
-            }
+            // Azione, non sezione: sta nella toolbar, o nell'accessorio della tab bar su iPhone (§ 7.2, G1).
+            NewItemToolbarItem()
         }
         // Le righe di un altro segmento non possono restare selezionate.
         .onChange(of: router.historySegment) {

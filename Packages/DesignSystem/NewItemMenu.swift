@@ -40,3 +40,57 @@ public struct NewItemMenu: View {
         }
     }
 }
+
+public extension EnvironmentValues {
+    /// Vero quando "Nuovo movimento" sta nell'accessorio della tab bar (iPhone, MIGLIORIE-GRAFICHE G1):
+    /// le toolbar non ripetono il menu "+", così ogni azione ha un solo posto.
+    @Entry var isNewItemInTabAccessory = false
+}
+
+/// Il menu "+" nella toolbar, dove non c'è l'accessorio della tab bar (iPad a tutto schermo e Mac).
+public struct NewItemToolbarItem: ToolbarContent {
+    private let onNewTransfer: (() -> Void)?
+    @Environment(\.isNewItemInTabAccessory) private var isInTabAccessory
+
+    public init(onNewTransfer: (() -> Void)? = nil) {
+        self.onNewTransfer = onNewTransfer
+    }
+
+    public var body: some ToolbarContent {
+        if !isInTabAccessory {
+            ToolbarItem(placement: .primaryAction) {
+                NewItemMenu(onNewTransfer: onNewTransfer)
+            }
+        }
+    }
+}
+
+#if os(iOS)
+/// "Nuovo movimento" sotto il contenuto, accanto alla tab bar (MIGLIORIE-GRAFICHE G1): raggiungibile col
+/// pollice e visibile da ogni tab. Un tocco apre una nuova operazione; con la pressione prolungata un menu
+/// propone entrata, uscita o trasferimento. Acquisti e vendite partono da un conto, quindi restano nel suo dettaglio.
+public struct NewItemAccessory: View {
+    @Environment(AppRouter.self) private var router
+    @Environment(\.tabViewBottomAccessoryPlacement) private var placement
+
+    public init() {}
+
+    public var body: some View {
+        Menu {
+            Button("Nuova entrata", systemImage: "plus.circle") { router.newOperation(kind: .income) }
+            Button("Nuova uscita", systemImage: "minus.circle") { router.newOperation(kind: .expense) }
+            Button("Nuovo trasferimento", systemImage: "arrow.left.arrow.right") { router.newTransfer() }
+        } label: {
+            // Con la tab bar ridotta l'accessorio sta in linea e ha poco spazio: basta "Nuovo".
+            Label(placement == .inline ? "Nuovo" : "Nuovo movimento", systemImage: "plus")
+                .font(.headline)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .contentShape(Rectangle())
+        } primaryAction: {
+            router.newOperation()
+        }
+        .accessibilityLabel("Nuovo movimento")
+        .accessibilityHint("Tieni premuto per scegliere entrata, uscita o trasferimento")
+    }
+}
+#endif

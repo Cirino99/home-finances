@@ -19,6 +19,19 @@ struct RootTabView: View {
     @SceneStorage("selectedTab") private var storedTab = AppTab.home
     @SceneStorage("historySegment") private var storedSegment = HistorySegment.operations
     @State private var savedCount = 0
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    #endif
+
+    /// "Nuovo movimento" va nell'accessorio della tab bar solo con la tab bar in basso (iPhone, iPad stretto):
+    /// con la sidebar dell'iPad e su Mac resta il "+" nella toolbar (MIGLIORIE-GRAFICHE G1).
+    private var showsNewItemAccessory: Bool {
+        #if os(iOS)
+        horizontalSizeClass == .compact
+        #else
+        false
+        #endif
+    }
 
     var body: some View {
         TabView(selection: $router.selectedTab) {
@@ -40,7 +53,7 @@ struct RootTabView: View {
                             }
                         }
                         #endif
-                        newItemMenu
+                        NewItemToolbarItem()
                     }
                 }
             }
@@ -67,6 +80,12 @@ struct RootTabView: View {
             }
         }
         .tabViewStyle(.sidebarAdaptable)
+        #if os(iOS)
+        .tabViewBottomAccessory(isEnabled: showsNewItemAccessory) {
+            NewItemAccessory()
+        }
+        #endif
+        .environment(\.isNewItemInTabAccessory, showsNewItemAccessory)
         .environment(router)
         .sensoryFeedback(.success, trigger: savedCount)
         .sheet(item: $router.editor) { request in
@@ -169,13 +188,6 @@ struct RootTabView: View {
                 ),
                 onSaved: { savedCount += 1 }
             )
-        }
-    }
-
-    /// Azione, non sezione: sta nella toolbar e non nella tab bar (§ 7.2, Opzione A).
-    private var newItemMenu: some ToolbarContent {
-        ToolbarItem(placement: .primaryAction) {
-            NewItemMenu()
         }
     }
 }

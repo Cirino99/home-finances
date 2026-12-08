@@ -203,13 +203,11 @@ struct AccountsListView: View {
                 }
             }
             if !detailShowsNewItemMenu {
-                ToolbarItem(placement: .primaryAction) {
-                    NewItemMenu {
-                        if model.canTransfer {
-                            router.newTransfer()
-                        } else {
-                            isShowingTooFewAccounts = true
-                        }
+                NewItemToolbarItem {
+                    if model.canTransfer {
+                        router.newTransfer()
+                    } else {
+                        isShowingTooFewAccounts = true
                     }
                 }
             }

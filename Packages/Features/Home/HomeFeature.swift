@@ -3,7 +3,7 @@ import DesignSystem
 import OperationEditorFeature
 import SwiftUI
 
-/// Home (§ 8.2): riepilogo del mese, aggiunta rapida e ultime operazioni.
+/// Home (§ 8.2): riepilogo del mese e ultime operazioni. L'aggiunta sta nell'accessorio della tab bar o nella toolbar (G1).
 public struct HomeView: View {
     private let operations: any OperationRepository
     private let transfers: any TransferRepository
@@ -35,9 +35,6 @@ public struct HomeView: View {
                     PeriodSummary(totals: model.totals, currency: currency)
                         .listRowSeparator(.hidden, edges: .top)
                 }
-            }
-            Section {
-                quickAdd
             }
             recentSection
         }
@@ -118,17 +115,6 @@ public struct HomeView: View {
                 .contentShape(Rectangle())
         }
         .accessibilityLabel(title)
-    }
-
-    private var quickAdd: some View {
-        ActionButtonRow {
-            ActionButton("Entrata", systemImage: "plus", iconColor: OperationKind.income.color) {
-                router.newOperation(kind: .income)
-            }
-            ActionButton("Uscita", systemImage: "plus", iconColor: OperationKind.expense.color) {
-                router.newOperation(kind: .expense)
-            }
-        }
     }
 
     @ViewBuilder

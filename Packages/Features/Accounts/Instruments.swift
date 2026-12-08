@@ -461,7 +461,7 @@ struct InstrumentPositionRow: View {
             detail: holding.unrealized.map { MoneyFormat.string(minorUnits: $0, currency: asset.currency, signed: $0 != 0) },
             accessibilityLabel: "\(holding.accountName), \(subtitle), \(MoneyFormat.string(minorUnits: holding.value, currency: asset.currency))"
         ) {
-            CircleIcon(symbol: "building.columns", color: .secondary)
+            CircleIcon(symbol: "building.columns", color: .gray)
         }
         .opacity(position.isOpen ? 1 : 0.6)
     }
