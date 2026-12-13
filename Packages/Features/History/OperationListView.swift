@@ -145,6 +145,12 @@ struct OperationListView: View {
         }
         .overlay { emptyState }
         .modifier(CategoryViewTitle(title: categoryViewTitle))
+        #if os(iOS)
+        // Titolo piccolo e fisso: con il titolo grande che si comprime e la ricerca propria sotto, un elenco lungo
+        // quasi quanto lo schermo faceva alternare titolo grande e piccolo. `.inlineLarge` non basta qui: con il
+        // pulsante indietro il titolo passa comunque da sotto i pulsanti alla loro riga.
+        .modifier(InlineTitle(isEnabled: searchText == nil))
+        #endif
         #if os(macOS)
         // I movimenti di una categoria si aprono nel dettaglio anche con il segmento Operazioni nella colonna
         // accanto, che ha già la sua ricerca: due `.searchable` nella stessa toolbar fanno chiudere l'app
@@ -212,20 +218,30 @@ struct OperationListView: View {
         Day(containing: Date())
     }
 
-    /// "Spesa · Dicembre 2026" per i movimenti di una categoria (S3), o "Acquisti di asset · Dicembre 2026", che seguono
+    /// Titolo e sottotitolo dei movimenti di una categoria (S3), o degli acquisti o delle vendite di asset, che seguono
     /// i filtri; `nil` nelle altre viste, che hanno il titolo da chi le mostra.
-    private var categoryViewTitle: String? {
+    private var categoryViewTitle: CategoryViewTitle.Title? {
         guard model.isCategoryView else { return nil }
         let subject: String? = switch model.assetTradeKind {
         case .buy: String(localized: "Acquisti di asset")
         case .sell: String(localized: "Vendite di asset")
         case .opening, nil: model.categories.first(where: { $0.id == model.categoryID })?.name
         }
-        let parts = [
-            subject,
-            model.period.map(Self.periodTitle),
-        ].compactMap(\.self)
-        return parts.isEmpty ? String(localized: "Movimenti") : parts.joined(separator: " · ")
+        let period = model.period.map(Self.periodTitle)
+        #if os(iOS)
+        // "Spesa" con sotto "Dicembre 2026": unito in una riga il titolo veniva troncato.
+        if let subject {
+            return CategoryViewTitle.Title(title: subject, subtitle: period)
+        }
+        return CategoryViewTitle.Title(title: period ?? String(localized: "Movimenti"), subtitle: nil)
+        #else
+        // "Spesa · Dicembre 2026".
+        let parts = [subject, period].compactMap(\.self)
+        return CategoryViewTitle.Title(
+            title: parts.isEmpty ? String(localized: "Movimenti") : parts.joined(separator: " · "),
+            subtitle: nil
+        )
+        #endif
     }
 
     private static func periodTitle(_ period: StatisticsPeriod) -> String {
@@ -526,16 +542,43 @@ private struct PeriodChooser: View {
 
 /// Titolo della vista solo quando è lei a deciderlo (S3): altrimenti resta quello di chi la mostra.
 private struct CategoryViewTitle: ViewModifier {
-    let title: String?
+    struct Title {
+        let title: String
+        let subtitle: String?
+    }
+
+    let title: Title?
 
     func body(content: Content) -> some View {
         if let title {
-            content.navigationTitle(title)
+            if let subtitle = title.subtitle {
+                content
+                    .navigationTitle(title.title)
+                    .navigationSubtitle(subtitle)
+            } else {
+                content.navigationTitle(title.title)
+            }
         } else {
             content
         }
     }
 }
+
+#if os(iOS)
+/// Il titolo delle viste con la ricerca propria ("Operazioni del mese", movimenti di una categoria): piccolo, nella
+/// barra, con il periodo nel sottotitolo. Nell'elenco completo lo decide `HistoryRoot`.
+private struct InlineTitle: ViewModifier {
+    let isEnabled: Bool
+
+    func body(content: Content) -> some View {
+        if isEnabled {
+            content.toolbarTitleDisplayMode(.inline)
+        } else {
+            content
+        }
+    }
+}
+#endif
 
 #if os(macOS)
 /// La ricerca nella toolbar della finestra, solo dove non c'è già: una finestra del Mac ne accetta una.
