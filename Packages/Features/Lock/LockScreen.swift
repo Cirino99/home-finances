@@ -13,68 +13,15 @@ struct LockScreen: View {
     @State private var resetFailed = false
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { context in
-            let remaining = appLock.lockedUntil.map { $0.timeIntervalSince(context.date) } ?? 0
-            VStack(spacing: 32) {
-                VStack(spacing: 12) {
-                    HeroSymbol("lock.fill")
-                    Text("Inserisci il PIN")
-                        .font(.title2.bold())
-                    status(remaining: remaining)
-                        .font(.callout)
-                        .multilineTextAlignment(.center)
-                        .frame(minHeight: 44, alignment: .top)
+        Group {
+            // L'orologio che aggiorna ogni secondo serve solo durante l'attesa dopo troppi PIN errati.
+            if let lockedUntil = appLock.lockedUntil {
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    content(remaining: lockedUntil.timeIntervalSince(context.date))
                 }
-
-                PINEntryView(
-                    pin: $pin,
-                    isEnabled: remaining <= 0 && !appLock.isBusy && appLock.loadError == nil,
-                    failureCount: failureCount,
-                    onComplete: submit
-                ) {
-                    if appLock.isBiometricUnlockEnabled {
-                        Button {
-                            Task { await appLock.unlockWithBiometrics() }
-                        } label: {
-                            Image(systemName: appLock.biometry.symbolName)
-                                .font(.title)
-                                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(appLock.isBusy)
-                        .accessibilityLabel("Usa \(appLock.biometry.displayName)")
-                    }
-                }
-
-                if appLock.canResetForgottenPIN {
-                    Button("Hai dimenticato il PIN?") { isConfirmingReset = true }
-                        .buttonStyle(.borderless)
-                        .font(.callout)
-                        // Sul pulsante: su iOS 26 la conferma è un popover che punta a chi la apre.
-                        .confirmationDialog(
-                            appLock.forgottenPINResetErasesData ? "Cancellare tutti i dati?" : "Reimpostare il PIN?",
-                            isPresented: $isConfirmingReset,
-                            titleVisibility: .visible
-                        ) {
-                            if appLock.forgottenPINResetErasesData {
-                                Button("Cancella i dati e scegli un nuovo PIN", role: .destructive, action: resetPIN)
-                            } else {
-                                Button("Continua", action: resetPIN)
-                            }
-                        } message: {
-                            if appLock.forgottenPINResetErasesData {
-                                // § 5.2 e § 5.7: i dati sono cifrati con una chiave che solo il PIN apre.
-                                Text("Senza il PIN i dati non si possono aprire: sono cifrati, e nessuno può recuperarli. Puoi cancellarli, con le loro copie di sicurezza, e ricominciare con un nuovo PIN. Poi potrai importare un file esportato in precedenza. L'operazione non si può annullare.")
-                            } else {
-                                Text("Questa app non contiene dati. Dopo aver confermato la tua identità potrai scegliere un nuovo PIN.")
-                            }
-                        }
-                }
+            } else {
+                content(remaining: 0)
             }
-            .padding()
-            .scrollsIfNeeded()
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .alert("PIN non reimpostato", isPresented: $resetFailed) {
             Button("OK", role: .cancel) {}
@@ -87,6 +34,69 @@ struct LockScreen: View {
                 await appLock.promptBiometricsIfNeeded()
             }
         }
+    }
+
+    private func content(remaining: TimeInterval) -> some View {
+        VStack(spacing: 32) {
+            VStack(spacing: 12) {
+                HeroSymbol("lock.fill")
+                Text("Inserisci il PIN")
+                    .font(.title2.bold())
+                status(remaining: remaining)
+                    .font(.callout)
+                    .multilineTextAlignment(.center)
+                    .frame(minHeight: 44, alignment: .top)
+            }
+
+            PINEntryView(
+                pin: $pin,
+                isEnabled: remaining <= 0 && !appLock.isBusy && appLock.loadError == nil,
+                failureCount: failureCount,
+                onComplete: submit
+            ) {
+                if appLock.isBiometricUnlockEnabled {
+                    Button {
+                        Task { await appLock.unlockWithBiometrics() }
+                    } label: {
+                        Image(systemName: appLock.biometry.symbolName)
+                            .font(.title)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(appLock.isBusy)
+                    .accessibilityLabel("Usa \(appLock.biometry.displayName)")
+                }
+            }
+
+            if appLock.canResetForgottenPIN {
+                Button("Hai dimenticato il PIN?") { isConfirmingReset = true }
+                    .buttonStyle(.borderless)
+                    .font(.callout)
+                    // Sul pulsante: su iOS 26 la conferma è un popover che punta a chi la apre.
+                    .confirmationDialog(
+                        appLock.forgottenPINResetErasesData ? "Cancellare tutti i dati?" : "Reimpostare il PIN?",
+                        isPresented: $isConfirmingReset,
+                        titleVisibility: .visible
+                    ) {
+                        if appLock.forgottenPINResetErasesData {
+                            Button("Cancella i dati e scegli un nuovo PIN", role: .destructive, action: resetPIN)
+                        } else {
+                            Button("Continua", action: resetPIN)
+                        }
+                    } message: {
+                        if appLock.forgottenPINResetErasesData {
+                            // § 5.2 e § 5.7: i dati sono cifrati con una chiave che solo il PIN apre.
+                            Text("Senza il PIN i dati non si possono aprire: sono cifrati, e nessuno può recuperarli. Puoi cancellarli, con le loro copie di sicurezza, e ricominciare con un nuovo PIN. Poi potrai importare un file esportato in precedenza. L'operazione non si può annullare.")
+                        } else {
+                            Text("Questa app non contiene dati. Dopo aver confermato la tua identità potrai scegliere un nuovo PIN.")
+                        }
+                    }
+            }
+        }
+        .padding()
+        .scrollsIfNeeded()
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     @ViewBuilder
@@ -123,10 +133,22 @@ struct LockScreen: View {
             case .wrong, .lockedOut:
                 lastAttemptFailed = true
                 failureCount += 1
+                announceFailure()
             case .success, nil:
                 lastAttemptFailed = false
             }
         }
+    }
+
+    /// Chi usa VoiceOver non vede i pallini scuotersi né il testo rosso: l'esito si annuncia.
+    private func announceFailure() {
+        let message: String
+        if let lockedUntil = appLock.lockedUntil, lockedUntil > Date() {
+            message = String(localized: "Troppi tentativi errati. \(Self.retryMessage(remaining: lockedUntil.timeIntervalSinceNow))")
+        } else {
+            message = String(localized: "PIN errato")
+        }
+        AccessibilityNotification.Announcement(message).post()
     }
 
     static func retryMessage(remaining: TimeInterval) -> String {

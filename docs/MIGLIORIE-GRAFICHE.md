@@ -421,7 +421,7 @@ Ogni punto va provato in chiaro e in scuro, con le dimensioni di testo per l'acc
 | 8a | S5, C3: colori predefiniti, tipo e colore del conto | fatto | `0ee3f35` |
 | 8b | C2: patrimonio con andamento | fatto | `b38ea5a` |
 | 9a | G4: Storico con periodo, filtri e totale del giorno | fatto | `6c09178` |
-| 9b | M4, accessibilità del PIN, Impostazioni nella sidebar dell'iPad | da fare | – |
+| 9b | M4, accessibilità del PIN, Impostazioni nella sidebar dell'iPad | fatto | – |
 
 ### 7.1 Decisioni prese durante lo sviluppo
 
@@ -529,3 +529,10 @@ Ogni punto va provato in chiaro e in scuro, con le dimensioni di testo per l'acc
 - Totale netto del giorno nell'intestazione, da `observeDayTotals` con gli stessi filtri dell'elenco e senza pagine: completo anche quando il giorno continua nella pagina dopo. Operazioni e acquisti e vendite di asset; trasferimenti solo con il filtro per conto; nessun totale con i soli trasferimenti senza conto.
 - Movimenti del Mac: pillole Categoria e Conto accanto ai filtri per tipo; il periodo resta quello della toolbar. Totali e filtri stanno su una riga se c'è spazio; altrimenti i filtri vanno sotto entrate, uscite e saldo (e scorrono, se nemmeno lì bastano).
 - Il campo di ricerca non usa più `glassEffect`: ha il fondo dei campi di sistema.
+
+**9b – Controlli nativi e rifiniture**
+- Data sul Mac: il `DatePicker` di sistema, come su iPhone e iPad: si scrive da tastiera e un clic apre il calendario di sistema. Graficamente meno curato del calendario dell'app, ma coerente con macOS e più pratico. Un pulsante calendario accanto al campo è stato scartato: con il calendario del campo i calendari diventavano due. `CalendarPicker`, `MonthGrid` e il giorno della settimana sono eliminati; resta `Day.adding(days:)`, usato dai test di prestazione.
+- PIN sul Mac: `PINEntryView` senza tastierino, con i pallini, "Digita il PIN con la tastiera" e l'accessorio (Touch ID). Vale per sblocco, creazione e cambio del PIN.
+- Accessibilità: annuncio VoiceOver per il PIN errato e per il blocco dopo troppi tentativi; il tasto Cancella invisibile è nascosto anche a VoiceOver.
+- Sblocco: la `TimelineView` che aggiorna ogni secondo c'è solo durante l'attesa (`lockedUntil` presente) (code review P4). Onboarding: gli errori nel log con privacy `.private` (code review S5).
+- iPad: le Impostazioni in fondo alla sidebar (`tabViewSidebarBottomBar`); con la tab bar stretta resta l'ingranaggio nella Home. Con la sidebar chiusa nella barra in alto si riapre dal suo pulsante.

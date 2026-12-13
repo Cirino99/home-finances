@@ -4,8 +4,9 @@
 
 > Documento base per lo sviluppo. Raccoglie le decisioni prese su piattaforme, stack, sicurezza, modello dati, navigazione e schermate.
 > Le voci marcate **[DA CONFERMARE]** sono proposte non ancora approvate.
-> Versione 1.35 — 8 dicembre 2026
+> Versione 1.36 — 13 dicembre 2026
 > **Modifiche:**
+> - 1.36 — migliorie grafiche, passo 9b (M4): sul Mac data con il `DatePicker` di sistema e PIN senza tastierino; annuncio VoiceOver per il PIN errato e il blocco; Impostazioni in fondo alla sidebar dell'iPad (§ 7.4, § 8.1, § 8.5).
 > - 1.35 — migliorie grafiche, passo 9a (G4): Storico con ricerca sempre in vista, filtro Periodo (mese o anno qualsiasi con movimenti) e totale netto di ogni giorno; filtri nel menu su iPhone e iPad, a pillola sul Mac, anche nei Movimenti (§ 8.3).
 > - 1.34 — migliorie grafiche, passo 8b (C2): patrimonio con l'andamento a fine mese (6 mesi su iPhone e iPad, 12 sul Mac), asset valutati con l'ultimo prezzo noto o al costo di carico; riquadro Patrimonio nel Riepilogo del Mac, aperto dal totale in fondo alla sidebar; grafico del conto del Mac con il valore degli asset (§ 6.4, § 8.2, § 8.7).
 > - 1.33 — migliorie grafiche, passo 8a (C3, S5): tipo e colore del conto con la migrazione `v2`, icona del tipo nelle righe dei conti, negli editor e nei trasferimenti; colori delle categorie predefinite (§ 6.2, § 8.6, § 8.7, § 10.4).
@@ -557,7 +558,7 @@ Il trasferimento sta nello stesso menu "+": dal dettaglio di un conto parte già
 | Storico | Stack: elenco → dettaglio | `NavigationSplitView` | Movimenti (M2): una tabella di un mese alla volta con l'inspector a destra. Niente segmenti: le Statistiche sono una voce della sidebar, e i totali per mese e per anno stanno nella loro vista Anno (M6, § 8.10) |
 | Conti | Stack: elenco → dettaglio conto | `NavigationSplitView` | Il conto scelto nella sidebar al centro come estratto conto, con l'inspector (M5, § 8.7); le pagine che apre si sfogliano con le frecce ‹ › (⌘[ ⌘]) |
 | Editor | Sheet `.large` | Sheet `.formSheet` | Sheet sulla finestra, di due sole misure minime: modulo (460 × 560) e modulo breve (420 × 320) |
-| Impostazioni | Ingranaggio in toolbar Home → sheet | Come iPhone | Scena `Settings` (⌘,) con i riquadri a schede, senza navigazione (MIGLIORIE-GRAFICHE M3, § 8.6) |
+| Impostazioni | Ingranaggio in toolbar Home → sheet | In fondo alla sidebar → sheet; con la tab bar stretta l'ingranaggio nella Home come su iPhone | Scena `Settings` (⌘,) con i riquadri a schede, senza navigazione (MIGLIORIE-GRAFICHE M3, § 8.6) |
 | Blocco | Overlay a tutto schermo | Overlay a tutto schermo | Overlay sulla finestra + ⌃⌘L |
 | Scorciatoie | — | Tastiera esterna: ⌘N, ⇧⌘N, ⌘F, ⌘1/⌘2/⌘3 | ⌘N nuova operazione, ⇧⌘N nuovo trasferimento, ⌘F cerca, ⌘1/⌘2/⌘3 cambia sezione, ⌫ elimina selezione, ⇧⌘E esporta DB, ⇧⌘I importa DB |
 | Multi-finestra | No | No in v1 | Una sola finestra principale in v1 (`Window`, non `WindowGroup`) **[DA CONFERMARE]** |
@@ -578,9 +579,10 @@ Il database viene aperto e migrato all'avvio. Il passo della valuta compare finc
 
 **Avvii successivi:**
 - Se la biometria è attiva, il prompt biometrico parte **automaticamente** quando appare la schermata.
-- Tastierino numerico PIN: 6 indicatori a pallino e pulsante "Usa Face ID" per ritentare.
-- Errore: animazione di scossa dei pallini + feedback aptico di errore.
-- Durante l'attesa per i troppi tentativi: messaggio "Riprova tra X minuti" e tastierino disabilitato.
+- Tastierino numerico PIN: 6 indicatori a pallino e pulsante "Usa Face ID" per ritentare. Il tasto Cancella compare, anche per VoiceOver, solo con almeno una cifra.
+- **Sul Mac** (MIGLIORIE-GRAFICHE M4) niente tastierino: i 6 pallini, "Digita il PIN con la tastiera" e sotto il pulsante Touch ID. Lo stesso nella creazione e nel cambio del PIN.
+- Errore: animazione di scossa dei pallini + feedback aptico di errore, e un annuncio VoiceOver ("PIN errato", o "Troppi tentativi errati. Riprova tra X minuti").
+- Durante l'attesa per i troppi tentativi: messaggio "Riprova tra X minuti" e tastierino disabilitato. Il conto alla rovescia si aggiorna ogni secondo solo durante l'attesa.
 - Nessun dato finanziario visibile prima dello sblocco.
 
 ### 8.2 Home
@@ -673,7 +675,7 @@ Il database viene aperto e migrato all'avvio. Il passo della valuta compare finc
 | Tipo | `Picker` a segmenti Uscita / Entrata | Uscita, oppure quello scelto dal menu di "Nuovo movimento" | Obbligatorio |
 | Importo | Campo grande, tastierino decimale, **nessun focus automatico**: la tastiera si apre solo toccando il campo | Vuoto | > 0, al massimo 2 decimali |
 | Categoria | Griglia o elenco di icone filtrato per tipo | Ultima usata per quel tipo | Obbligatoria, coerente col tipo |
-| Data | `DatePicker` (solo data) | Oggi | Nessun limite in v1 |
+| Data | `DatePicker` (solo data); anche sul Mac, per coerenza con il sistema: si scrive da tastiera e un clic apre il calendario di sistema (MIGLIORIE-GRAFICHE M4) | Oggi | Nessun limite in v1 |
 | Conto | `Picker` (nascosto se esiste un solo conto) | Quello dell'ultima operazione, se non archiviato; altrimenti il primo | Obbligatorio |
 | Nota | `TextField` multilinea | Vuota | Facoltativa, massimo 200 caratteri |
 

@@ -94,10 +94,13 @@ struct RootTabView: View {
                     )
                     .toolbar {
                         #if os(iOS)
-                        // Su Mac le Impostazioni hanno una propria finestra, con ⌘, (§ 7.4).
-                        ToolbarItem(placement: .topBarLeading) {
-                            Button("Impostazioni", systemImage: "gearshape") {
-                                router.isSettingsPresented = true
+                        // Su Mac le Impostazioni hanno una propria finestra, con ⌘, (§ 7.4); sull'iPad largo stanno
+                        // in fondo alla sidebar (MIGLIORIE-GRAFICHE § 1).
+                        if horizontalSizeClass == .compact {
+                            ToolbarItem(placement: .topBarLeading) {
+                                Button("Impostazioni", systemImage: "gearshape") {
+                                    router.isSettingsPresented = true
+                                }
                             }
                         }
                         #endif
@@ -131,6 +134,20 @@ struct RootTabView: View {
         #if os(iOS)
         .tabViewBottomAccessory(isEnabled: showsNewItemAccessory) {
             NewItemAccessory()
+        }
+        // iPad largo: le Impostazioni in fondo alla sidebar, al posto dell'ingranaggio nella Home. Con la sidebar
+        // chiusa nella barra in alto si riapre dal suo pulsante.
+        .tabViewSidebarBottomBar {
+            Button {
+                router.isSettingsPresented = true
+            } label: {
+                Label("Impostazioni", systemImage: "gearshape")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal)
+            .padding(.vertical, 12)
         }
         #endif
     }

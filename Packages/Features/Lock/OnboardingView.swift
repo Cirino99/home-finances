@@ -180,7 +180,9 @@ struct OnboardingView: View {
             do {
                 try await action()
             } catch {
-                Logger(subsystem: "HomeFinances", category: "Onboarding").error("Onboarding non riuscito: \(String(describing: error), privacy: .public)")
+                // Privato: l'errore può contenere percorsi o dettagli del dispositivo, e il log di sistema lo legge chiunque
+                // colleghi il Mac o l'iPhone (code review S5).
+                Logger(subsystem: "HomeFinances", category: "Onboarding").error("Onboarding non riuscito: \(String(describing: error), privacy: .private)")
                 #if DEBUG
                 message = "Operazione non riuscita. Riprova.\n\(String(describing: error))"
                 #else

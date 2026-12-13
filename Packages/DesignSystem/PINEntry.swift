@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// Inserimento di un PIN numerico: pallini, tastierino e tastiera fisica (§ 8.1).
+/// Inserimento di un PIN numerico: pallini, tastierino e tastiera fisica (§ 8.1). Sul Mac niente tastierino da
+/// iPhone (MIGLIORIE-GRAFICHE M4): i pallini, la tastiera e sotto l'accessorio, per esempio il pulsante Touch ID.
 ///
 /// `onComplete` riceve il PIN quando sono state inserite tutte le cifre; svuotare `pin` spetta a chi lo usa.
 /// Incrementare `failureCount` fa scuotere i pallini con feedback aptico di errore.
@@ -46,6 +47,15 @@ public struct PINEntryView<Accessory: View>: View {
                 }
                 .sensoryFeedback(.error, trigger: failureCount)
 
+            #if os(macOS)
+            VStack(spacing: 16) {
+                Text("Digita il PIN con la tastiera")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                accessory
+                    .frame(width: 44, height: 44)
+            }
+            #else
             PINKeypad(
                 isEnabled: isEnabled,
                 canDelete: !pin.isEmpty,
@@ -53,6 +63,7 @@ public struct PINEntryView<Accessory: View>: View {
                 onDelete: deleteLast,
                 accessory: accessory
             )
+            #endif
         }
         // Sempre attivabile: se il focus si perdesse durante la verifica, la tastiera fisica smetterebbe di funzionare.
         .focusable()
@@ -168,6 +179,8 @@ struct PINKeypad<Accessory: View>: View {
                 .disabled(!isEnabled || !canDelete)
                 .opacity(canDelete ? 1 : 0)
                 .accessibilityLabel("Cancella")
+                // Invisibile senza cifre da cancellare: anche VoiceOver non lo deve trovare.
+                .accessibilityHidden(!canDelete)
             }
         }
     }
