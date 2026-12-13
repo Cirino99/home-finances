@@ -32,8 +32,17 @@ final class OperationListModel {
     var period: StatisticsPeriod? {
         didSet { updateFilter() }
     }
-    /// Aperta da una riga delle Statistiche: la categoria è il soggetto della vista, non un filtro in più.
+    /// Aperta da una riga delle Statistiche: la categoria, o gli acquisti o le vendite di asset, sono il soggetto della
+    /// vista, non un filtro in più.
     let isCategoryView: Bool
+    /// Gli acquisti o le vendite di asset, da "Acquisti di asset" o "Vendite di asset" nelle Statistiche: senza i
+    /// filtri Tipo e Categoria, che li escluderebbero.
+    let assetTradeKind: AssetTradeKind?
+
+    /// Tipo e Categoria non servono quando la vista mostra solo acquisti o vendite di asset.
+    var showsKindAndCategoryFilters: Bool {
+        assetTradeKind == nil
+    }
     /// "Operazioni del mese", aperta da un mese: il periodo è quello della vista, con il suo riepilogo.
     let isMonthView: Bool
 
@@ -103,6 +112,7 @@ final class OperationListModel {
     init(
         period: StatisticsPeriod?,
         category: CategoryID?,
+        assetTradeKind: AssetTradeKind? = nil,
         repositories: HistoryRepositories,
         pageSize: Int = MovementQuery.defaultPageSize,
         searchDelay: Duration = .milliseconds(300),
@@ -110,14 +120,15 @@ final class OperationListModel {
         calendar: Calendar = .current
     ) {
         self.period = period
-        isCategoryView = category != nil
-        isMonthView = category == nil && period != nil
+        isCategoryView = category != nil || assetTradeKind != nil
+        self.assetTradeKind = assetTradeKind
+        isMonthView = category == nil && assetTradeKind == nil && period != nil
         categoryID = category
         self.repositories = repositories
         self.searchDelay = searchDelay
         currentMonth = YearMonth(containing: now, calendar: calendar)
         pager = MovementPager(
-            filter: MovementQuery(period: period, searchText: "", categoryID: category),
+            filter: MovementQuery(period: period, searchText: "", categoryID: category, assetTradeKind: assetTradeKind),
             movements: repositories.movements,
             pageSize: pageSize,
             searchDelay: searchDelay
@@ -131,7 +142,8 @@ final class OperationListModel {
             searchText: searchText,
             kind: kind,
             categoryID: categoryID,
-            accountID: accountID
+            accountID: accountID,
+            assetTradeKind: assetTradeKind
         )
     }
 

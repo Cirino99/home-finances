@@ -193,29 +193,22 @@ struct StatisticsView: View {
 
     // MARK: Categorie
 
-    /// Una categoria apre i suoi movimenti nel periodo (S3). Acquisti e vendite non hanno una categoria da filtrare.
-    @ViewBuilder
+    /// Ogni riga apre i suoi movimenti nel periodo (S3): una categoria, o gli acquisti o le vendite di asset.
     private func categoryRow(_ row: CategoryTotal, currency: String) -> some View {
-        let content = CategoryBarRow(
-            row: row,
-            barLength: model.barLength(of: row),
-            share: model.share(of: row),
-            change: model.change(of: row),
-            comparison: model.comparison,
-            currency: currency,
-            showsDisclosure: row.category != nil
-        )
-        if let category = row.category {
-            Button {
-                open(.category(category.id, model.period))
-            } label: {
-                content
-            }
-            .buttonStyle(.plain)
-            .accessibilityHint("Mostra i movimenti")
-        } else {
-            content
+        Button {
+            open(model.route(for: row))
+        } label: {
+            CategoryBarRow(
+                row: row,
+                barLength: model.barLength(of: row),
+                share: model.share(of: row),
+                change: model.change(of: row),
+                comparison: model.comparison,
+                currency: currency
+            )
         }
+        .buttonStyle(.plain)
+        .accessibilityHint("Mostra i movimenti")
     }
 
     private func open(_ route: HistoryRoute) {
@@ -264,7 +257,6 @@ private struct CategoryBarRow: View {
     let change: PercentChange?
     let comparison: PeriodComparison?
     let currency: String
-    let showsDisclosure: Bool
     @ScaledMetric(relativeTo: .body) private var barHeight: CGFloat = 6
 
     var body: some View {
@@ -294,12 +286,10 @@ private struct CategoryBarRow: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
             }
-            if showsDisclosure {
-                Image(systemName: "chevron.right")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.tertiary)
-                    .accessibilityHidden(true)
-            }
+            Image(systemName: "chevron.right")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(.tertiary)
+                .accessibilityHidden(true)
         }
         .padding(.vertical, 4)
         .contentShape(Rectangle())

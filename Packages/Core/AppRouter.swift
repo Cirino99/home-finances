@@ -72,6 +72,9 @@ public enum HistoryRoute: Hashable, Sendable {
     case statistics(StatisticsPeriod)
     /// I movimenti di una categoria in un mese o in un anno, da una riga delle Statistiche (MIGLIORIE-GRAFICHE S3).
     case category(CategoryID, StatisticsPeriod)
+    /// Gli acquisti (`buy`) o le vendite (`sell`) di asset di un periodo, dalle righe "Acquisti di asset" e
+    /// "Vendite di asset" delle Statistiche con gli investimenti inclusi.
+    case assetTrades(AssetTradeKind, StatisticsPeriod)
 }
 
 /// Dettagli aperti dalla Home (§ 8.2): le ultime operazioni comprendono trasferimenti, acquisti e vendite.

@@ -247,6 +247,30 @@ struct AssetRepositoryTests {
         #expect(years.first?.totals == totals)
     }
 
+    /// Senza investimenti, come le Statistiche con "Includi investimenti" spento: solo le operazioni.
+    @Test func monthlyTotalsCanLeaveInvestmentsOut() async throws {
+        let fixture = try await Fixture()
+        let broker = try await fixture.addAccount("Broker", initialBalance: 100_000)
+        try await fixture.addOperation(.expense, amount: 1_000, on: "2026-12-02")
+        try await fixture.addOperation(.income, amount: 4_000, on: "2026-12-03")
+        let asset = try await fixture.addAsset(in: broker, first: try fixture.tradeDraft(.buy, 10, amount: 30_000, on: "2026-12-03"))
+        try await fixture.database.assets.createTrade(try fixture.tradeDraft(.sell, 5, amount: 20_000, on: "2026-12-04"), for: asset.id)
+        let operationsOnly = PeriodTotals(income: 4_000, expense: 1_000)
+
+        let months = try #require(
+            try await fixture.database.operations.observeMonthlyTotals(year: 2026, includingInvestments: false).firstValue()
+        )
+        #expect(months.first?.totals == operationsOnly)
+        let years = try #require(
+            try await fixture.database.operations.observeYearlyTotals(includingInvestments: false).firstValue()
+        )
+        #expect(years.first?.totals == operationsOnly)
+
+        // Di default, come nei segmenti Mesi e Anni, ci sono.
+        let withInvestments = try #require(try await fixture.database.operations.observeMonthlyTotals(year: 2026).firstValue())
+        #expect(withInvestments.first?.totals == PeriodTotals(income: 24_000, expense: 31_000))
+    }
+
     // MARK: Archiviazione
 
     @Test func archivedAssetCannotBeBoughtButCanBeSold() async throws {

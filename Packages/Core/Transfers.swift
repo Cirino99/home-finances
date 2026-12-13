@@ -236,6 +236,9 @@ public struct MovementQuery: Equatable, Sendable {
     public var categoryID: CategoryID?
     /// Operazioni del conto e trasferimenti in cui il conto è origine o destinazione.
     public var accountID: AccountID?
+    /// Solo gli acquisti o solo le vendite di asset: i movimenti di "Acquisti di asset" o "Vendite di asset" nelle
+    /// Statistiche (§ 8.10), che come le categorie si aprono. Esclude tutto il resto.
+    public var assetTradeKind: AssetTradeKind?
     public var limit: Int
     public var offset: Int
 
@@ -245,6 +248,7 @@ public struct MovementQuery: Equatable, Sendable {
         kind: MovementKind? = nil,
         categoryID: CategoryID? = nil,
         accountID: AccountID? = nil,
+        assetTradeKind: AssetTradeKind? = nil,
         limit: Int = MovementQuery.defaultPageSize,
         offset: Int = 0
     ) {
@@ -253,17 +257,18 @@ public struct MovementQuery: Equatable, Sendable {
         self.kind = kind
         self.categoryID = categoryID
         self.accountID = accountID
+        self.assetTradeKind = assetTradeKind
         self.limit = limit
         self.offset = offset
     }
 
     public var includesOperations: Bool {
-        kind == nil || kind?.operationKind != nil
+        (kind == nil || kind?.operationKind != nil) && assetTradeKind == nil
     }
 
     /// Una categoria scelta esclude i trasferimenti, che non ne hanno.
     public var includesTransfers: Bool {
-        (kind == nil || kind == .transfer) && categoryID == nil
+        (kind == nil || kind == .transfer) && categoryID == nil && assetTradeKind == nil
     }
 
     /// Acquisti e vendite di asset: nemmeno loro hanno una categoria.
@@ -273,7 +278,7 @@ public struct MovementQuery: Equatable, Sendable {
 
     /// Trasferimenti di asset, sotto "Investimenti" come acquisti e vendite (PIANO-ASSET § 5.3).
     public var includesAssetTransfers: Bool {
-        includesAssetTrades
+        includesAssetTrades && assetTradeKind == nil
     }
 }
 

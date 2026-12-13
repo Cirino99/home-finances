@@ -212,3 +212,25 @@ extension HistoryModelsTests {
         return try #require(model.rows.first)
     }
 }
+
+/// Anche "Acquisti di asset" e "Vendite di asset" si aprono, come le categorie (§ 8.10).
+extension HistoryModelsTests {
+    @Test func everyStatisticsRowOpensItsMovements() async throws {
+        let period = StatisticsPeriod.month(try month(2026, 12))
+        let model = try statisticsModel(period)
+        let buys = CategoryTotal(category: nil, kind: .expense, amount: 200, count: 1)
+        let sells = CategoryTotal(category: nil, kind: .income, amount: 120, count: 1)
+        let groceries = CategoryTotal(category: expense, kind: .expense, amount: 50, count: 1)
+
+        #expect(model.route(for: buys) == .assetTrades(.buy, period))
+        #expect(model.route(for: sells) == .assetTrades(.sell, period))
+        #expect(model.route(for: groceries) == .category(expense.id, period))
+
+        // La vista dei soli acquisti non ha i filtri Tipo e Categoria, che li escluderebbero.
+        let list = OperationListModel(period: period, category: nil, assetTradeKind: .buy, repositories: repositories)
+        #expect(!list.showsKindAndCategoryFilters)
+        #expect(list.isCategoryView)
+        #expect(!list.isMonthView)
+        #expect(list.query.assetTradeKind == .buy)
+    }
+}

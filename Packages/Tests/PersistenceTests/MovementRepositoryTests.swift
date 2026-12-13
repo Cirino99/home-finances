@@ -302,3 +302,39 @@ extension MovementRepositoryTests {
         #expect(months == [YearMonth(year: 2026, month: 11), YearMonth(year: 2025, month: 3)].compactMap(\.self))
     }
 }
+
+/// Solo acquisti o solo vendite di asset, da "Acquisti di asset" e "Vendite di asset" nelle Statistiche (§ 8.10).
+extension MovementRepositoryTests {
+    @Test func assetTradeKindKeepsOnlyThoseTrades() async throws {
+        let fixture = try await Fixture()
+        let broker = try await fixture.addAccount("Broker", initialBalance: 1_000)
+        try await fixture.addOperation(.expense, amount: 50, on: "2026-11-03")
+        try await fixture.addTransfer(amount: 100, on: "2026-11-04", from: broker, to: fixture.account)
+        let asset = try await fixture.database.assets.createAsset(
+            AssetDraft(name: "ETF", symbol: "ETF", kind: .etf),
+            in: broker.id,
+            firstTrade: AssetTradeDraft(
+                kind: .buy, quantity: 2 * AssetUnits.perUnit, amount: 200, date: try #require(Day(string: "2026-11-02"))
+            )
+        )
+        _ = try await fixture.database.assets.createTrade(
+            AssetTradeDraft(kind: .sell, quantity: AssetUnits.perUnit, amount: 120, date: try #require(Day(string: "2026-11-05"))),
+            for: asset.id
+        )
+        let november = StatisticsPeriod.month(try #require(YearMonth(year: 2026, month: 11)))
+        let movements = fixture.database.movements
+
+        let buys = try #require(try await movements.observeMovements(MovementQuery(period: november, assetTradeKind: .buy)).firstValue())
+        #expect(buys.count == 1)
+        #expect(buys.first?.signedAmount(for: nil) == -200)
+
+        let sells = try #require(try await movements.observeMovements(MovementQuery(period: november, assetTradeKind: .sell)).firstValue())
+        #expect(sells.count == 1)
+        #expect(sells.first?.signedAmount(for: nil) == 120)
+
+        // Il totale del giorno segue lo stesso filtro.
+        let totals = try #require(try await movements.observeDayTotals(MovementQuery(assetTradeKind: .buy)).firstValue())
+        let expectedTotal: Int64 = -200
+        #expect(totals.values.reduce(0, +) == expectedTotal)
+    }
+}

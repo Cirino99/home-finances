@@ -151,6 +151,14 @@ final class StatisticsModel {
         return currentComparisonTotals?.change(of: CategoryTotal(category: row.category, kind: row.kind, amount: compared, count: 0))
     }
 
+    /// Dove porta una riga (S3): i movimenti della categoria, o gli acquisti o le vendite di asset, nel periodo.
+    func route(for row: CategoryTotal) -> HistoryRoute {
+        if let category = row.category {
+            return .category(category.id, period)
+        }
+        return .assetTrades(row.kind == .expense ? .buy : .sell, period)
+    }
+
     /// Quota di `row` sul totale del tipo, tra 0 e 1.
     func share(of row: CategoryTotal) -> Double {
         total > 0 ? Double(row.amount) / Double(total) : 0
@@ -344,9 +352,12 @@ final class StatisticsModel {
         }
     }
 
+    /// Con o senza acquisti e vendite di asset, come "Includi investimenti": la vista la riavvia quando cambia.
     func observeMonthlyTotals() async {
         do {
-            for try await value in repositories.operations.observeMonthlyTotals(year: nil) {
+            for try await value in repositories.operations.observeMonthlyTotals(
+                year: nil, includingInvestments: includesInvestments
+            ) {
                 monthlyTotals = value
             }
         } catch {
@@ -354,9 +365,10 @@ final class StatisticsModel {
         }
     }
 
+    /// Come `observeMonthlyTotals()`.
     func observeYearlyTotals() async {
         do {
-            for try await value in repositories.operations.observeYearlyTotals() {
+            for try await value in repositories.operations.observeYearlyTotals(includingInvestments: includesInvestments) {
                 yearlyTotals = value
             }
         } catch {

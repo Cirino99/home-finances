@@ -29,10 +29,12 @@ public protocol OperationRepository: Sendable {
     /// Ultime operazioni in assoluto, per data e poi per creazione.
     func observeRecent(limit: Int) -> AsyncThrowingStream<[OperationListItem], any Error>
     func observeTotals(for month: YearMonth) -> AsyncThrowingStream<PeriodTotals, any Error>
-    /// Mesi con almeno un'operazione, dal più recente; solo di `year` se indicato.
-    func observeMonthlyTotals(year: Int?) -> AsyncThrowingStream<[MonthTotals], any Error>
-    /// Anni con almeno un'operazione, dal più recente.
-    func observeYearlyTotals() -> AsyncThrowingStream<[YearTotals], any Error>
+    /// Mesi con almeno un'operazione, dal più recente; solo di `year` se indicato. Con `includingInvestments` anche
+    /// acquisti (tra le uscite) e vendite (tra le entrate) di asset, come i totali del § 6.4; senza, come le
+    /// Statistiche con "Includi investimenti" spento (MIGLIORIE-GRAFICHE S4).
+    func observeMonthlyTotals(year: Int?, includingInvestments: Bool) -> AsyncThrowingStream<[MonthTotals], any Error>
+    /// Anni con almeno un'operazione, dal più recente; `includingInvestments` come per i mesi.
+    func observeYearlyTotals(includingInvestments: Bool) -> AsyncThrowingStream<[YearTotals], any Error>
     /// Entrate e uscite del periodo per categoria, dalla più alta (§ 8.10). Solo le categorie con almeno
     /// un'operazione nel periodo; acquisti e vendite di asset in due righe senza categoria. Con più intervalli
     /// i totali sono la somma su tutti, come serve alla media del confronto (MIGLIORIE-GRAFICHE G2, S3).
@@ -261,6 +263,16 @@ public struct MovementDeleter: Sendable {
 }
 
 public extension OperationRepository {
+    /// Con acquisti e vendite di asset, come i totali di Home e dei segmenti Mesi e Anni (§ 6.4).
+    func observeMonthlyTotals(year: Int?) -> AsyncThrowingStream<[MonthTotals], any Error> {
+        observeMonthlyTotals(year: year, includingInvestments: true)
+    }
+
+    /// Con acquisti e vendite di asset, come i totali del segmento Anni (§ 6.4).
+    func observeYearlyTotals() -> AsyncThrowingStream<[YearTotals], any Error> {
+        observeYearlyTotals(includingInvestments: true)
+    }
+
     /// Totali per categoria di un mese o di un anno (§ 8.10).
     func observeCategoryTotals(for period: StatisticsPeriod) -> AsyncThrowingStream<[CategoryTotal], any Error> {
         observeCategoryTotals(in: [period.range])

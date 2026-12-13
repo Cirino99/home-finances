@@ -101,6 +101,16 @@ struct OperationListView: View {
         _model = State(initialValue: OperationListModel(period: period, category: category, repositories: repositories))
     }
 
+    /// Gli acquisti o le vendite di asset di un mese o di un anno, da "Acquisti di asset" o "Vendite di asset" nelle
+    /// Statistiche (§ 8.10).
+    init(assetTrades kind: AssetTradeKind, period: StatisticsPeriod, repositories: HistoryRepositories) {
+        selection = nil
+        searchText = nil
+        _model = State(initialValue: OperationListModel(
+            period: period, category: nil, assetTradeKind: kind, repositories: repositories
+        ))
+    }
+
     var body: some View {
         @Bindable var model = model
         HistoryList(selection: selection) {
@@ -202,12 +212,17 @@ struct OperationListView: View {
         Day(containing: Date())
     }
 
-    /// "Spesa · Dicembre 2026" per i movimenti di una categoria (S3), che seguono le pillole; `nil` nelle altre
-    /// viste, che hanno il titolo da chi le mostra.
+    /// "Spesa · Dicembre 2026" per i movimenti di una categoria (S3), o "Acquisti di asset · Dicembre 2026", che seguono
+    /// i filtri; `nil` nelle altre viste, che hanno il titolo da chi le mostra.
     private var categoryViewTitle: String? {
         guard model.isCategoryView else { return nil }
+        let subject: String? = switch model.assetTradeKind {
+        case .buy: String(localized: "Acquisti di asset")
+        case .sell: String(localized: "Vendite di asset")
+        case .opening, nil: model.categories.first(where: { $0.id == model.categoryID })?.name
+        }
         let parts = [
-            model.categories.first(where: { $0.id == model.categoryID })?.name,
+            subject,
             model.period.map(Self.periodTitle),
         ].compactMap(\.self)
         return parts.isEmpty ? String(localized: "Movimenti") : parts.joined(separator: " · ")
@@ -278,16 +293,19 @@ struct OperationListView: View {
         @Bindable var model = model
         return ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                MenuPill(String(localized: "Tipo"), value: model.kind.map(Self.kindTitle), onClear: { model.kind = nil }) {
-                    Picker("Tipo", selection: $model.kind) {
-                        Text("Tutti").tag(MovementKind?.none)
-                        ForEach([MovementKind.income, .expense, .transfer, .investment], id: \.self) { kind in
-                            Text(Self.kindTitle(kind)).tag(MovementKind?.some(kind))
+                // Con i soli acquisti o le sole vendite di asset Tipo e Categoria escluderebbero tutto.
+                if model.showsKindAndCategoryFilters {
+                    MenuPill(String(localized: "Tipo"), value: model.kind.map(Self.kindTitle), onClear: { model.kind = nil }) {
+                        Picker("Tipo", selection: $model.kind) {
+                            Text("Tutti").tag(MovementKind?.none)
+                            ForEach([MovementKind.income, .expense, .transfer, .investment], id: \.self) { kind in
+                                Text(Self.kindTitle(kind)).tag(MovementKind?.some(kind))
+                            }
                         }
+                        .pickerStyle(.inline)
                     }
-                    .pickerStyle(.inline)
                 }
-                if !model.visibleCategories.isEmpty || model.categoryID != nil {
+                if model.showsKindAndCategoryFilters, !model.visibleCategories.isEmpty || model.categoryID != nil {
                     MenuPill(
                         String(localized: "Categoria"),
                         value: model.categories.first { $0.id == model.categoryID }?.name,
@@ -331,18 +349,21 @@ struct OperationListView: View {
     private var filterMenu: some View {
         @Bindable var model = model
         return Menu {
-            Picker(selection: $model.kind) {
-                Text("Tutte").tag(MovementKind?.none)
-                Label("Entrate", systemImage: "arrow.down.circle").tag(MovementKind?.some(.income))
-                Label("Uscite", systemImage: "arrow.up.circle").tag(MovementKind?.some(.expense))
-                Label("Trasferimenti", systemImage: "arrow.left.arrow.right").tag(MovementKind?.some(.transfer))
-                Label("Investimenti", systemImage: "chart.line.uptrend.xyaxis").tag(MovementKind?.some(.investment))
-            } label: {
-                Label("Tipo", systemImage: "arrow.up.arrow.down")
+            // Con i soli acquisti o le sole vendite di asset Tipo e Categoria escluderebbero tutto.
+            if model.showsKindAndCategoryFilters {
+                Picker(selection: $model.kind) {
+                    Text("Tutte").tag(MovementKind?.none)
+                    Label("Entrate", systemImage: "arrow.down.circle").tag(MovementKind?.some(.income))
+                    Label("Uscite", systemImage: "arrow.up.circle").tag(MovementKind?.some(.expense))
+                    Label("Trasferimenti", systemImage: "arrow.left.arrow.right").tag(MovementKind?.some(.transfer))
+                    Label("Investimenti", systemImage: "chart.line.uptrend.xyaxis").tag(MovementKind?.some(.investment))
+                } label: {
+                    Label("Tipo", systemImage: "arrow.up.arrow.down")
+                }
+                .pickerStyle(.menu)
             }
-            .pickerStyle(.menu)
             // Trasferimenti e investimenti non hanno categoria (§ 8.3).
-            if model.kind != .transfer, model.kind != .investment {
+            if model.showsKindAndCategoryFilters, model.kind != .transfer, model.kind != .investment {
                 Picker(selection: $model.categoryID) {
                     Text("Tutte").tag(CategoryID?.none)
                     ForEach(model.visibleCategories) { category in

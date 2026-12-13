@@ -140,8 +140,9 @@ private struct MacStatisticsContent: View {
         .toolbar { toolbarContent }
         .modifier(StatisticsObservations(model: model, acceptsPendingPeriod: true))
         .task(id: model.period) { await model.observePreviousTotals() }
-        .task { await model.observeMonthlyTotals() }
-        .task { await model.observeYearlyTotals() }
+        // Andamento e tabelle di mesi e anni seguono "Includi investimenti", come il resto delle Statistiche.
+        .task(id: model.includesInvestments) { await model.observeMonthlyTotals() }
+        .task(id: model.includesInvestments) { await model.observeYearlyTotals() }
         .onChange(of: model.granularity) {
             if model.granularity == .month { bottomTable = .categories }
         }
@@ -308,7 +309,8 @@ private struct MacStatisticsContent: View {
         .padding(.vertical, 14)
     }
 
-    /// Le categorie in barre ordinate, con la variazione (S3). Un clic apre i movimenti, come il doppio clic nella tabella.
+    /// Le categorie in barre ordinate, con la variazione (S3). Un clic apre i movimenti, come il doppio clic nella tabella,
+    /// anche per acquisti e vendite di asset.
     @ViewBuilder
     private var categoryBars: some View {
         if model.rows.isEmpty {
@@ -352,17 +354,13 @@ private struct MacStatisticsContent: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(row.name)
         .accessibilityValue(accessibilityValue(row, change: change))
-        if let category = row.category {
-            Button {
-                open(category.id)
-            } label: {
-                content
-            }
-            .buttonStyle(.plain)
-            .accessibilityHint("Mostra i movimenti")
-        } else {
+        Button {
+            open(model.route(for: row))
+        } label: {
             content
         }
+        .buttonStyle(.plain)
+        .accessibilityHint("Mostra i movimenti")
     }
 
     private func changeText(_ change: PercentChange?) -> String {
@@ -500,18 +498,18 @@ private struct MacStatisticsContent: View {
             .customizationID("change")
         }
         .contextMenu(forSelectionType: CategoryTotal.ID.self) { ids in
-            if let category = category(in: ids) {
-                Button("Mostra i movimenti") { open(category) }
+            if let route = route(for: ids) {
+                Button("Mostra i movimenti") { open(route) }
             }
         } primaryAction: { ids in
-            if let category = category(in: ids) { open(category) }
+            if let route = route(for: ids) { open(route) }
         }
     }
 
-    /// La categoria di una sola riga scelta; nessuna per acquisti e vendite di asset.
-    private func category(in ids: Set<CategoryTotal.ID>) -> CategoryID? {
-        guard ids.count == 1, let id = ids.first else { return nil }
-        return model.rows.first { $0.id == id }?.category?.id
+    /// Dove porta una sola riga scelta: la categoria, o gli acquisti o le vendite di asset.
+    private func route(for ids: Set<CategoryTotal.ID>) -> HistoryRoute? {
+        guard ids.count == 1, let id = ids.first, let row = model.rows.first(where: { $0.id == id }) else { return nil }
+        return model.route(for: row)
     }
 
     private func periodTable(_ rows: [StatisticsPeriodRow], title: LocalizedStringKey) -> some View {
@@ -566,9 +564,9 @@ private struct MacStatisticsContent: View {
 
     // MARK: Azioni
 
-    /// I movimenti di una categoria nel periodo, sopra le Statistiche: "Indietro" riporta qui.
-    private func open(_ category: CategoryID) {
-        router.historyPath = [.category(category, model.period)]
+    /// I movimenti di una riga nel periodo, sopra le Statistiche: "Indietro" riporta qui.
+    private func open(_ route: HistoryRoute) {
+        router.historyPath = [route]
     }
 
     /// Un mese si apre nei Movimenti; un anno mostra i suoi mesi.

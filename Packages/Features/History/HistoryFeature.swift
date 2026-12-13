@@ -93,6 +93,8 @@ struct HistoryDestination: View {
                 .navigationTitle("Statistiche")
         case .category(let id, let period):
             OperationListView(category: id, period: period, repositories: repositories)
+        case .assetTrades(let kind, let period):
+            OperationListView(assetTrades: kind, period: period, repositories: repositories)
         }
     }
 }

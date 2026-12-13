@@ -357,6 +357,10 @@ struct GRDBMovementRepository: MovementRepository {
 
         if query.includesAssetTrades {
             var conditions = ["t.kind IN ('buy', 'sell')"]
+            if let tradeKind = query.assetTradeKind {
+                conditions = ["t.kind = ?"]
+                arguments += [tradeKind.rawValue]
+            }
             if let period = query.period {
                 conditions.append("t.date BETWEEN ? AND ?")
                 arguments += [period.firstDay.string, period.lastDay.string]

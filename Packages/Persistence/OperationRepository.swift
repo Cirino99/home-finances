@@ -121,9 +121,10 @@ struct GRDBOperationRepository: OperationRepository {
         }
     }
 
-    func observeMonthlyTotals(year: Int?) -> AsyncThrowingStream<[MonthTotals], any Error> {
-        database.observe { db in
-            var sql = "SELECT substr(date, 1, 7) AS period, \(Self.totalsColumns) FROM \(Self.cashFlows)"
+    func observeMonthlyTotals(year: Int?, includingInvestments: Bool) -> AsyncThrowingStream<[MonthTotals], any Error> {
+        let flows = Self.flows(includingInvestments: includingInvestments)
+        return database.observe { db in
+            var sql = "SELECT substr(date, 1, 7) AS period, \(Self.totalsColumns) FROM \(flows)"
             var arguments = StatementArguments()
             if let year {
                 sql += " WHERE date BETWEEN ? AND ?"
@@ -140,11 +141,12 @@ struct GRDBOperationRepository: OperationRepository {
         }
     }
 
-    func observeYearlyTotals() -> AsyncThrowingStream<[YearTotals], any Error> {
-        database.observe { db in
+    func observeYearlyTotals(includingInvestments: Bool) -> AsyncThrowingStream<[YearTotals], any Error> {
+        let flows = Self.flows(includingInvestments: includingInvestments)
+        return database.observe { db in
             let sql = """
                 SELECT substr(date, 1, 4) AS period, \(Self.totalsColumns)
-                FROM \(Self.cashFlows) GROUP BY period ORDER BY period DESC
+                FROM \(flows) GROUP BY period ORDER BY period DESC
                 """
             return try Row.fetchAll(db, sql: sql).map { row in
                 let period: String = row["period"]
@@ -212,6 +214,13 @@ struct GRDBOperationRepository: OperationRepository {
          SELECT CASE kind WHEN 'buy' THEN 'expense' ELSE 'income' END, amount, date
          FROM asset_trade WHERE kind IN ('buy', 'sell'))
         """
+
+    /// Senza acquisti e vendite di asset: le sole operazioni, con le stesse colonne.
+    private static let operationFlows = "(SELECT kind, amount, date FROM operation)"
+
+    private static func flows(includingInvestments: Bool) -> String {
+        includingInvestments ? cashFlows : operationFlows
+    }
 
     private static let totalsColumns = """
         COALESCE(SUM(CASE WHEN kind = 'income' THEN amount END), 0) AS income, \

@@ -4,8 +4,10 @@
 
 > Documento base per lo sviluppo. Raccoglie le decisioni prese su piattaforme, stack, sicurezza, modello dati, navigazione e schermate.
 > Le voci marcate **[DA CONFERMARE]** sono proposte non ancora approvate.
-> Versione 1.36 — 13 dicembre 2026
+> Versione 1.38 — 13 dicembre 2026
 > **Modifiche:**
+> - 1.38 — nelle Statistiche del Mac l'andamento di 12 mesi e le tabelle di mesi e anni seguono "Includi investimenti"; i segmenti Mesi e Anni contano sempre acquisti e vendite (§ 8.10).
+> - 1.37 — nelle Statistiche anche "Acquisti di asset" e "Vendite di asset" si aprono, sui soli acquisti o sole vendite del periodo, su iPhone, iPad e Mac (§ 8.3, § 8.10).
 > - 1.36 — migliorie grafiche, passo 9b (M4): sul Mac data con il `DatePicker` di sistema e PIN senza tastierino; annuncio VoiceOver per il PIN errato e il blocco; Impostazioni in fondo alla sidebar dell'iPad (§ 7.4, § 8.1, § 8.5).
 > - 1.35 — migliorie grafiche, passo 9a (G4): Storico con ricerca sempre in vista, filtro Periodo (mese o anno qualsiasi con movimenti) e totale netto di ogni giorno; filtri nel menu su iPhone e iPad, a pillola sul Mac, anche nei Movimenti (§ 8.3).
 > - 1.34 — migliorie grafiche, passo 8b (C2): patrimonio con l'andamento a fine mese (6 mesi su iPhone e iPad, 12 sul Mac), asset valutati con l'ultimo prezzo noto o al costo di carico; riquadro Patrimonio nel Riepilogo del Mac, aperto dal totale in fondo alla sidebar; grafico del conto del Mac con il valore degli asset (§ 6.4, § 8.2, § 8.7).
@@ -647,7 +649,7 @@ Il database viene aperto e migrato all'avvio. Il passo della valuta compare finc
 - doppio clic modifica in un foglio, ⌫ elimina, il menu contestuale ha Modifica…, Esporta in CSV… ed Elimina; con più righe selezionate si eliminano (una sola conferma) o si esportano insieme;
 - inspector a destra, aperto la prima volta e poi come lo si lascia: il dettaglio del movimento scelto, con testata compatta e Modifica… ed Elimina in fondo; con più righe, quante sono, entrate, uscite ed "Elimina N movimenti…"; senza selezione, "Nessuna selezione".
 
-**Movimenti di una categoria** (MIGLIORIE-GRAFICHE S3): da una riga delle Statistiche, o da una categoria in Home. È la vista del segmento Operazioni filtrata sulla categoria e su un mese o un anno, con titolo "Spesa · Dicembre 2026" e senza riepilogo in testa.
+**Movimenti di una categoria** (MIGLIORIE-GRAFICHE S3): da una riga delle Statistiche, o da una categoria in Home. Le righe "Acquisti di asset" e "Vendite di asset" aprono allo stesso modo i soli acquisti o le sole vendite (`MovementQuery.assetTradeKind`). È la vista del segmento Operazioni filtrata sulla categoria e su un mese o un anno, con titolo "Spesa · Dicembre 2026" e senza riepilogo in testa.
 
 ### 8.4 Dettaglio operazione
 
@@ -829,7 +831,7 @@ Quanto è entrato o uscito in un periodo, categoria per categoria.
 - **Riepilogo:** "Uscite di dicembre" con il totale, e la variazione sulla media degli ultimi 3 mesi, o sull'anno precedente nella vista Anno ([CONFRONTO-MEDIA.md](CONFRONTO-MEDIA.md)). Toccando la variazione si apre la spiegazione; su Mac è anche il tooltip.
 - **Includi investimenti** (S4): spento di default e ricordato tra un'apertura e l'altra; compare solo se il periodo ha acquisti (tra le uscite) o vendite (tra le entrate), con il loro importo. Vale anche per il confronto e per il report CSV.
 - **Categorie in barre ordinate**, dalla più alta, con la barra relativa alla categoria più alta: icona, nome, importo, numero di movimenti, quota sul totale e variazione sulla propria media ("↑ 12%", "↓ 20%", "= media", "nuova"). Le categorie archiviate compaiono come le altre. Toccando una categoria si aprono i suoi movimenti nel periodo (§ 8.3).
-- Acquisti e vendite di asset, se inclusi, non hanno categoria: compaiono come "Acquisti di asset" tra le uscite e "Vendite di asset" tra le entrate, nel colore degli investimenti. Con l'interruttore acceso la somma delle righe è il totale del periodo, uguale a quello dei segmenti Mesi e Anni. I trasferimenti non contano.
+- Acquisti e vendite di asset, se inclusi, non hanno categoria: compaiono come "Acquisti di asset" tra le uscite e "Vendite di asset" tra le entrate, nel colore degli investimenti. Si aprono come le categorie, sui soli acquisti o sole vendite del periodo ("Acquisti di asset · Dicembre 2026"), senza i filtri Tipo e Categoria. Con l'interruttore acceso la somma delle righe è il totale del periodo, uguale a quello dei segmenti Mesi e Anni. I trasferimenti non contano.
 - Il saldo del mese, in Home e nei segmenti Mesi e Anni, conta sempre acquisti e vendite (§ 6.4): la liquidità cambia comunque. Cambia solo come le Statistiche dividono le spese.
 - Lettura reattiva come le altre (§ 6.3): una modifica si vede subito.
 - Toolbar: **Esporta CSV** crea il report del periodo mostrato (§ 10.5); disattivato se il periodo non ha entrate né uscite.
@@ -838,7 +840,7 @@ Quanto è entrato o uscito in un periodo, categoria per categoria.
 
 - Toolbar: **Mese | Anno**, ‹ periodo › (il periodo è un menu), **Uscite | Entrate**, **Esporta CSV…**.
 - Riepilogo su una riga: totale, variazione sulla media in percentuale e in euro, la media, la casella "Includi investimenti" con l'importo.
-- Due riquadri: le categorie in barre con la variazione, e l'andamento di entrate e uscite (i 12 mesi fino a quello mostrato, o i mesi dell'anno; con i totali del § 6.4).
+- Due riquadri: le categorie in barre con la variazione, e l'andamento di entrate e uscite (i 12 mesi fino a quello mostrato, o i mesi dell'anno). Come il resto delle Statistiche, l'andamento e le tabelle di mesi e anni seguono "Includi investimenti"; i segmenti Mesi e Anni di iPhone e iPad contano invece sempre acquisti e vendite (§ 6.4).
 - Tabella delle categorie con Movimenti, Importo, Quota, media e Variazione, ordinabili; la colonna del periodo precedente è facoltativa e nascosta di default. Doppio clic: i movimenti della categoria.
 - Vista Anno: tabelle Categorie | Mesi | Anni. Doppio clic su un mese lo apre nei Movimenti; su un anno ne mostra i mesi.
 
